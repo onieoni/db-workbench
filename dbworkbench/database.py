@@ -1,0 +1,227 @@
+"""Drivers, metadata and explicit preview/apply transaction boundary."""
+import contextlib
+import hashlib
+import json
+import secrets
+import ssl
+import threading
+import time
+from datetime import datetime, timezone, timedelta
+import pymysql
+from sqlglot import exp
+from sqlglot.optimizer.scope import traverse_scope
+from .sql_policy import analyze
+from .tunnel import target
+
+def now(): return datetime.now(timezone.utc).isoformat()
+def fingerprint(rows):
+    return hashlib.sha256(json.dumps(sorted(json.dumps(list(r),default=str,ensure_ascii=False) for r in rows),ensure_ascii=False).encode()).hexdigest()
+
+class PendingChanges:
+    def __init__(self,ttl=300): self.ttl=ttl; self.items={}; self.lock=threading.Lock()
+    def add(self,connection,revision,payload):
+        with self.lock:
+            self.items={k:v for k,v in self.items.items() if v[2]>time.time()}
+            token=secrets.token_urlsafe(32)
+            self.items[token]=(connection,revision,time.time()+self.ttl,payload)
+            return token
+    def take(self,token,connection,revision):
+        with self.lock: item=self.items.pop(token,None)
+        if item is None or item[:2]!=(connection,revision) or item[2]<=time.time():
+            raise ValueError('미리보기가 만료되었거나 연결이 변경됐습니다. 다시 미리보기 하세요.')
+        return item[3]
+
+class VerifiedTLSConnection(pymysql.connections.Connection):
+    def _request_authentication(self):
+        if not self.server_capabilities & pymysql.constants.CLIENT.SSL:
+            raise ValueError('서버가 TLS를 지원하지 않아 인증 정보를 전송하지 않았습니다.')
+        return super()._request_authentication()
+
+class TunnelTLSContext(ssl.SSLContext):
+    def wrap_socket(self,*args,**kwargs):
+        kwargs['server_hostname']=self.original_host
+        return super().wrap_socket(*args,**kwargs)
+
+@contextlib.contextmanager
+def session(config,password,readonly=True):
+    with target(config) as (host,port):
+        if config['engine']=='mariadb':
+            import pymysql
+            tls=None
+            if config.get('tls')=='verify':
+                tls=TunnelTLSContext(ssl.PROTOCOL_TLS_CLIENT); tls.original_host=config['host']
+                tls.load_verify_locations(config['caFile']) if config.get('caFile') else tls.load_default_certs()
+            driver=VerifiedTLSConnection if tls else pymysql.connect
+            conn=driver(host=host,port=port,user=config['user'],password=password,database=config['database'],
+                charset='utf8mb4',connect_timeout=10,read_timeout=20,write_timeout=20,autocommit=False,ssl=tls,local_infile=False)
+            try:
+                with conn.cursor() as cur:
+                    cur.execute('SET SESSION max_statement_time=15')
+                    cur.execute('SET SESSION innodb_lock_wait_timeout=3')
+                    if not readonly: cur.execute('SET SESSION TRANSACTION ISOLATION LEVEL SERIALIZABLE')
+                    cur.execute('START TRANSACTION READ ONLY' if readonly else 'START TRANSACTION')
+                yield conn
+            finally:
+                with contextlib.suppress(Exception): conn.rollback()
+                with contextlib.suppress(Exception): conn.close()
+        else:
+            import psycopg
+            opts=dict(host=config['host'] if config.get('tls')=='verify' else host,port=port,user=config['user'],password=password,
+                dbname=config['database'],connect_timeout=10,sslmode='verify-full' if config.get('tls')=='verify' else 'disable',
+                options='-c statement_timeout=15000 -c lock_timeout=3000')
+            if host!=config['host'] and config.get('tls')=='verify': opts['hostaddr']=host
+            if config.get('caFile') and config.get('tls')=='verify': opts['sslrootcert']=config['caFile']
+            conn=psycopg.connect(**opts); conn.read_only=readonly
+            try:
+                # Explicit search path avoids accidentally reading an unrelated schema.
+                from psycopg import sql
+                schemas=config.get('allowedSchemas') or ['public']
+                conn.execute(sql.SQL('SET LOCAL search_path TO {}').format(sql.SQL(',').join(sql.Identifier(s) for s in schemas)))
+                yield conn
+            finally:
+                with contextlib.suppress(Exception): conn.rollback()
+                with contextlib.suppress(Exception): conn.close()
+
+def fetch(conn,sql,params=None,limit=501):
+    with conn.cursor() as cur:
+        cur.execute(sql,params)
+        cols=[d[0] for d in cur.description] if cur.description else []
+        rows=cur.fetchmany(limit) if cols else []
+        return {'columns':cols,'rows':[list(r) for r in rows],'truncated':len(rows)>500,'rowCount':min(len(rows),500)}
+
+def records(conn,sql,params=()):
+    with conn.cursor() as cur:
+        cur.execute(sql,params)
+        names=[d[0].lower() for d in cur.description]
+        return [dict(zip(names,row)) for row in cur.fetchall()]
+
+def qualify_read(conn,c,p):
+    tree=p['tree'].copy()
+    tables=[node for scope in traverse_scope(tree) for node in scope.sources.values() if isinstance(node,exp.Table)]
+    schemas=c.get('allowedSchemas') or ([c['database']] if c['engine']=='mariadb' else ['public'])
+    for table in tables:
+        if table.db: continue
+        if c['engine']=='mariadb':
+            if c['database'] not in schemas:raise ValueError('기본 데이터베이스가 허용 목록에 없습니다.')
+            chosen=c['database']
+        else:
+            marks=','.join(['%s']*len(schemas))
+            found=records(conn,'SELECT table_schema,table_name FROM information_schema.tables WHERE table_name=%s AND table_schema IN ('+marks+')',[table.name]+schemas)
+            chosen=next((s for s in schemas if any(r['table_schema']==s for r in found)),None)
+            if not chosen:raise ValueError('허용된 스키마에서 테이블을 찾을 수 없습니다: '+table.name)
+        table.set('db',exp.to_identifier(chosen,quoted=True))
+    return tree.sql(dialect='mysql' if c['engine']=='mariadb' else 'postgres')
+
+class Database:
+    def __init__(self,store): self.store=store; self.pending=PendingChanges()
+    def config(self,cid): return self.store.connection(cid)
+    def policy(self,cid,sql):
+        c=self.config(cid)
+        schemas=c.get('allowedSchemas') or ([c['database']] if c['engine']=='mariadb' else ['public'])
+        p=analyze(sql,c['engine'],schemas)
+        if p['kind']!='read' and not p['schema']:
+            table=next(p['tree'].find_all(exp.Table))
+            table.set('db',exp.to_identifier(c['database'] if c['engine']=='mariadb' else schemas[0],quoted=True))
+            p=analyze(p['tree'].sql(dialect='mysql' if c['engine']=='mariadb' else 'postgres'),c['engine'],schemas)
+        return p
+    def test(self,cid):
+        c=self.config(cid)
+        with session(c,self.store.password(cid)) as conn:
+            r=fetch(conn,'SELECT VERSION()'); return {'ok':True,'version':r['rows'][0][0]}
+    def query(self,cid,sql):
+        c=self.config(cid); p=self.policy(cid,sql)
+        if p['kind']!='read': raise ValueError('변경 SQL은 미리보기 후 적용하세요.')
+        with session(c,self.store.password(cid)) as conn: r=fetch(conn,qualify_read(conn,c,p))
+        r['rows']=r['rows'][:500]
+        return r
+    def schema(self,cid):
+        c=self.config(cid); schemas=c.get('allowedSchemas') or ([c['database']] if c['engine']=='mariadb' else ['public'])
+        marks=','.join(['%s']*len(schemas)); result={}
+        with session(c,self.store.password(cid)) as conn:
+            cols=records(conn,f'''SELECT table_schema,table_name,column_name,data_type,is_nullable,column_default
+              FROM information_schema.columns WHERE table_schema IN ({marks}) ORDER BY table_schema,table_name,ordinal_position''',schemas)
+            for col in cols:
+                key=(col['table_schema'],col['table_name'])
+                t=result.setdefault(key,{'schema':key[0],'name':key[1],'columns':[],'primaryKey':[],'foreignKeys':[],'indexes':[]})
+                t['columns'].append({'name':col['column_name'],'type':col['data_type'],'nullable':col['is_nullable']=='YES','default':col['column_default']})
+            keys=records(conn,f'''SELECT k.table_schema,k.table_name,k.column_name FROM information_schema.table_constraints t
+              JOIN information_schema.key_column_usage k ON t.constraint_name=k.constraint_name AND t.table_schema=k.table_schema AND t.table_name=k.table_name
+              WHERE t.constraint_type='PRIMARY KEY' AND t.table_schema IN ({marks}) ORDER BY k.ordinal_position''',schemas)
+            for k in keys:
+                if (k['table_schema'],k['table_name']) in result:result[(k['table_schema'],k['table_name'])]['primaryKey'].append(k['column_name'])
+            if c['engine']=='mariadb':
+                fks=records(conn,f'''SELECT table_schema,table_name,column_name,referenced_table_schema,referenced_table_name,referenced_column_name
+                  FROM information_schema.key_column_usage WHERE referenced_table_name IS NOT NULL AND table_schema IN ({marks})''',schemas)
+                indexes=records(conn,f'''SELECT table_schema,table_name,index_name,column_name,non_unique FROM information_schema.statistics
+                  WHERE table_schema IN ({marks}) ORDER BY index_name,seq_in_index''',schemas)
+            else:
+                fks=records(conn,f'''SELECT k.table_schema,k.table_name,k.column_name,ccu.table_schema AS referenced_table_schema,
+                 ccu.table_name AS referenced_table_name,ccu.column_name AS referenced_column_name
+                 FROM information_schema.key_column_usage k JOIN information_schema.referential_constraints rc
+                 ON k.constraint_schema=rc.constraint_schema AND k.constraint_name=rc.constraint_name
+                 JOIN information_schema.key_column_usage ccu ON ccu.constraint_schema=rc.unique_constraint_schema
+                 AND ccu.constraint_name=rc.unique_constraint_name AND ccu.ordinal_position=k.position_in_unique_constraint
+                 WHERE k.table_schema IN ({marks})''',schemas)
+                indexes=records(conn,f'''SELECT schemaname AS table_schema,tablename AS table_name,indexname AS index_name,indexdef
+                 FROM pg_catalog.pg_indexes WHERE schemaname IN ({marks})''',schemas)
+            for field,items in [('foreignKeys',fks),('indexes',indexes)]:
+                for row in items:
+                    t=result.get((row['table_schema'],row['table_name']))
+                    if t is not None: t[field].append(row)
+        output={'tables':list(result.values()),'collectedAt':now()}
+        self.store.write(cid,'schema',output); return output
+    def _safe_write(self,c,conn,p):
+        schema=p['schema'] or (c['database'] if c['engine']=='mariadb' else (c.get('allowedSchemas') or ['public'])[0])
+        table=p['table']
+        if c['engine']=='mariadb':
+            info=records(conn,'SELECT engine,table_type FROM information_schema.tables WHERE table_schema=%s AND table_name=%s',(schema,table))
+            if not info or info[0]['engine']!='InnoDB' or info[0]['table_type']!='BASE TABLE': raise ValueError('변경은 InnoDB 기본 테이블만 지원합니다.')
+            triggers=records(conn,'SELECT trigger_name FROM information_schema.triggers WHERE event_object_schema=%s AND event_object_table=%s',(schema,table))
+            fks=records(conn,'''SELECT constraint_name FROM information_schema.key_column_usage WHERE referenced_table_name IS NOT NULL
+             AND ((table_schema=%s AND table_name=%s) OR (referenced_table_schema=%s AND referenced_table_name=%s))''',(schema,table,schema,table))
+            if triggers or fks: raise ValueError('트리거 또는 FK가 연결된 테이블 변경은 첫 버전에서 지원하지 않습니다.')
+        else:
+            info=records(conn,'''SELECT c.oid,c.relkind FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON c.relnamespace=n.oid
+             WHERE n.nspname=%s AND c.relname=%s''',(schema,table))
+            if not info or info[0]['relkind']!='r':raise ValueError('변경은 일반 테이블만 지원합니다.')
+            oid=info[0]['oid']
+            triggers=records(conn,'SELECT oid FROM pg_catalog.pg_trigger WHERE tgrelid=%s OR tgconstrrelid=%s',(oid,oid))
+            rules=records(conn,'SELECT oid FROM pg_catalog.pg_rewrite WHERE ev_class=%s',(oid,))
+            inherits=records(conn,'SELECT inhrelid FROM pg_catalog.pg_inherits WHERE inhrelid=%s OR inhparent=%s',(oid,oid))
+            if triggers or rules or inherits: raise ValueError('트리거·FK·규칙·상속이 있는 테이블 변경은 첫 버전에서 지원하지 않습니다.')
+        pk=records(conn,'''SELECT k.column_name FROM information_schema.table_constraints t JOIN information_schema.key_column_usage k
+         ON t.constraint_name=k.constraint_name AND t.table_schema=k.table_schema AND t.table_name=k.table_name
+         WHERE t.constraint_type='PRIMARY KEY' AND t.table_schema=%s AND t.table_name=%s''',(schema,table))
+        if not pk: raise ValueError('기본키가 있는 테이블만 변경할 수 있습니다.')
+    def preview(self,cid,sql):
+        c=self.config(cid)
+        if not c.get('allowWrites'): raise ValueError('연결 설정에서 데이터 변경을 허용해야 합니다.')
+        p=self.policy(cid,sql)
+        if p['kind']=='read':raise ValueError('조회는 실행 버튼을 사용하세요.')
+        with session(c,self.store.password(cid)) as conn:
+            self._safe_write(c,conn,p)
+            r={'columns':p['columns'],'rows':p['rows'],'rowCount':p['rowCount']} if p['kind']=='insert' else fetch(conn,p['preview'],limit=101)
+        if len(r['rows'])>100:raise ValueError('변경 대상이 100행을 초과합니다. WHERE 범위를 줄이세요.')
+        payload={'sql':p['sql'],'fingerprint':fingerprint(r['rows'])}
+        token=self.pending.add(cid,c['revision'],payload)
+        return {**r,'token':token,'sql':p['sql'],'kind':p['kind'],'expiresAt':(datetime.now(timezone.utc)+timedelta(seconds=300)).isoformat(),
+                'notice':'아직 변경하지 않았습니다. 적용 시 대상을 재확인합니다. INSERT 기본값과 자동 생성 키는 실행 시 결정됩니다.'}
+    def confirm(self,cid,token):
+        c=self.config(cid); payload=self.pending.take(token,cid,c['revision'])
+        if not c.get('allowWrites'):raise ValueError('이 연결은 변경이 비활성화되어 있습니다.')
+        p=self.policy(cid,payload['sql'])
+        with session(c,self.store.password(cid),readonly=False) as conn:
+            if c['engine']=='postgres':
+                with conn.cursor() as cur:cur.execute('LOCK TABLE '+p['target']+' IN SHARE ROW EXCLUSIVE MODE')
+            self._safe_write(c,conn,p)
+            if p['kind']!='insert':
+                r=fetch(conn,p['preview']+' FOR UPDATE',limit=101)
+                if len(r['rows'])>100 or fingerprint(r['rows'])!=payload['fingerprint']:
+                    raise ValueError('미리보기 이후 대상 데이터가 바뀌었습니다. 다시 미리보기 하세요.')
+            with conn.cursor() as cur:
+                cur.execute(p['sql']); count=cur.rowcount
+                if count<0 or count>100:raise ValueError('변경 행 수가 허용 범위를 벗어나 롤백했습니다.')
+            try: conn.commit()
+            except Exception as e:
+                raise ValueError('커밋 결과를 확인하지 못했습니다. 자동 재실행하지 말고 실제 DB 상태를 먼저 확인하세요.') from e
+        return {'affectedRows':count}

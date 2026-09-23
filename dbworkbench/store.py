@@ -1,0 +1,178 @@
+"""Per-connection private local state. Passwords never enter JSON files."""
+import copy
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+import tempfile
+import threading
+import uuid
+
+class Store:
+    def __init__(self, root):
+        self.root = Path(root).expanduser()
+        if self.root.is_symlink(): raise ValueError('State directory cannot be a symlink')
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(str(self.root), 0o700)
+        self.lock = threading.RLock()
+        self._passwords = {}
+    def _id(self, ident):
+        try:
+            if str(uuid.UUID(ident)) != ident: raise ValueError()
+        except (ValueError, TypeError, AttributeError): raise ValueError('Invalid connection ID')
+        return ident
+    def _load(self, path, default):
+        if path.is_symlink(): raise ValueError('State files cannot be symlinks')
+        if not path.exists(): return copy.deepcopy(default)
+        return json.loads(path.read_text(encoding='utf-8'))
+    def _save(self, path, value):
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if path.parent.is_symlink() or path.is_symlink(): raise ValueError('State files cannot be symlinks')
+        fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix='.write-')
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                json.dump(value, f, ensure_ascii=False); f.flush(); os.fsync(f.fileno())
+            os.replace(tmp, str(path))
+        finally:
+            if os.path.exists(tmp): os.unlink(tmp)
+    def _configs(self): return self._load(self.root/'connections.json', [])
+    def _public(self, c):
+        result = copy.deepcopy(c)
+        result['hasPassword'] = bool(self._passwords.get(c['id'])) or bool(c.get('savePassword'))
+        return result
+    def connections(self):
+        with self.lock: return [self._public(c) for c in self._configs()]
+    def connection(self, ident):
+        self._id(ident)
+        with self.lock:
+            for c in self._configs():
+                if c['id'] == ident: return self._public(c)
+        raise ValueError('Connection not found')
+    @staticmethod
+    def _port(value):
+        if isinstance(value, bool): raise ValueError('Port must be 1–65535')
+        try: port = int(value)
+        except (ValueError, TypeError): raise ValueError('Invalid port')
+        if not 1 <= port <= 65535: raise ValueError('Port must be 1–65535')
+        return port
+    def _keyring(self):
+        if sys.platform != 'darwin': raise ValueError('Persistent passwords require macOS Keychain')
+        try:
+            from keyring.backends.macOS import Keyring
+            return Keyring()
+        except (ImportError, RuntimeError): raise ValueError('macOS Keychain support is unavailable')
+    def _keychain_call(self, method, ident, *args):
+        try: return getattr(self._keyring(),method)('db-workbench',ident,*args)
+        except Exception: raise ValueError('macOS Keychain operation failed; check Keychain access') from None
+    def save_connection(self, data):
+        with self.lock:
+            ident = data.get('id') or str(uuid.uuid4()); self._id(ident)
+            old = self.connection(ident) if data.get('id') else {}
+            merged = dict(old, **data)
+            engine = merged.get('engine','mariadb')
+            if engine not in ('mariadb','postgres'): raise ValueError('Unsupported engine')
+            c = {k:str(merged.get(k,'')) for k in ('name','company','project','host','database','user','caFile','sourceRoot')}
+            c.update(id=ident, revision=str(uuid.uuid4()), engine=engine,
+                     environment=merged.get('environment','development'),port=self._port(merged.get('port',3306 if engine=='mariadb' else 5432)),
+                     allowWrites=merged.get('allowWrites',False) is True, tls=merged.get('tls','disable'), savePassword=merged.get('savePassword',False) is True)
+            if c['environment'] not in ('development','staging','production'): raise ValueError('Invalid environment')
+            if c['tls'] not in ('disable','verify'): raise ValueError('Invalid TLS mode')
+            if not c['host'] or '\x00' in c['host']: raise ValueError('Host is required')
+            schemas = merged.get('allowedSchemas', [c['database']] if engine=='mariadb' else ['public'])
+            if not isinstance(schemas,list) or not schemas or any(not isinstance(s,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_$]*',s) for s in schemas): raise ValueError('Allowed schemas must be identifier names')
+            if engine=='mariadb' and c['database'] not in schemas: raise ValueError('MariaDB default database must be in allowed schemas')
+            c['allowedSchemas'] = schemas
+            paths = merged.get('sourcePaths',[])
+            if not isinstance(paths,list) or any(not isinstance(p,str) or Path(p).is_absolute() or '..' in Path(p).parts for p in paths): raise ValueError('Source paths must stay inside source root')
+            if c['sourceRoot']:
+                root = Path(c['sourceRoot']).expanduser()
+                if not root.is_absolute() or not root.is_dir() or root.is_symlink(): raise ValueError('Source root must be an existing absolute directory')
+                c['sourceRoot'] = str(root.resolve())
+            elif paths: raise ValueError('Source root required')
+            c['sourcePaths'] = paths
+            ssh = merged.get('ssh',{})
+            if not isinstance(ssh,dict): raise ValueError('Invalid SSH settings')
+            c['ssh'] = {k:str(ssh.get(k,'')) for k in ('host','user','keyFile')}
+            c['ssh'].update(enabled=ssh.get('enabled',False) is True, port=self._port(ssh.get('port',22)))
+            if ssh.get('password'): raise ValueError('SSH supports keys or agent authentication only')
+            if c['ssh']['enabled'] and not c['ssh']['host']: raise ValueError('SSH host required')
+            password = str(data['password']) if 'password' in data else self.password(ident) if old else ''
+            if c['savePassword']: self._keychain_call('set_password',ident,password)
+            elif old.get('savePassword'):
+                self._keychain_call('delete_password',ident)
+            self._passwords[ident] = password
+            configs = [v for v in self._configs() if v['id'] != ident]; configs.append(c)
+            self._save(self.root/'connections.json', configs)
+            if old and any(old.get(key)!=c.get(key) for key in ('engine','host','port','database','user','allowedSchemas','ssh')):
+                self.write(ident,'schema',{})
+                self.write(ident,'messages',[])
+            if old and (old.get('sourceRoot')!=c['sourceRoot'] or old.get('sourcePaths')!=c['sourcePaths']):
+                self.write(ident,'source-snapshots',[])
+                self.write(ident,'sources',{'files':[],'changed':[],'removed':[],'indexedAt':None})
+            return self._public(c)
+    def password(self, ident):
+        self._id(ident)
+        with self.lock:
+            if ident in self._passwords: return self._passwords[ident]
+            c = self.connection(ident)
+            if c.get('savePassword'):
+                password=self._keychain_call('get_password',ident) or ''
+                self._passwords[ident]=password
+                return password
+            return ''
+    def delete_connection(self, ident):
+        with self.lock:
+            c = self.connection(ident)
+            if c.get('savePassword'): self._keychain_call('delete_password',ident)
+            self._save(self.root/'connections.json',[x for x in self._configs() if x['id'] != ident])
+            self._passwords.pop(ident,None)
+            p = self.root/ident
+            if p.is_symlink(): p.unlink()
+            elif p.exists(): shutil.rmtree(p)
+    def _path(self, ident, key):
+        self._id(ident)
+        if not re.fullmatch(r'[a-z][a-z0-9_-]*',key): raise ValueError('Invalid state key')
+        if (self.root/ident).is_symlink(): raise ValueError('Invalid state directory')
+        return self.root/ident/(key+'.json')
+    def read(self, ident, key, default=None):
+        with self.lock:
+            path = self._path(ident,key); self.connection(ident)
+            return self._load(path,default)
+    def write(self, ident, key, value):
+        with self.lock:
+            path = self._path(ident,key); self.connection(ident); self._save(path,value)
+    def _note_path(self, ident, note_id):
+        self._id(ident); self._id(note_id)
+        directory = self.root/ident/'knowledge'
+        if (self.root/ident).is_symlink() or directory.is_symlink(): raise ValueError('Invalid note directory')
+        path = directory/(note_id+'.md')
+        if path.is_symlink(): raise ValueError('Note files cannot be symlinks')
+        return path
+    def notes(self, ident):
+        with self.lock:
+            result=[]
+            for note in self.read(ident,'notes',[]):
+                path=self._note_path(ident,note['id'])
+                if path.exists():
+                    if path.stat().st_size>1000000: raise ValueError('Note file is too large')
+                    body=path.read_text(encoding='utf-8')
+                else: body=note.get('body','')
+                result.append(dict(note,body=body))
+            return result
+    def save_note(self, ident, title, body, note_id=None):
+        with self.lock:
+            if len(str(body)) > 100000: raise ValueError('Note is too large')
+            note = {'id':self._id(note_id) if note_id else str(uuid.uuid4()),'title':str(title)[:300],'body':str(body)}
+            notes = [n for n in self.notes(ident) if n['id'] != note['id']]; notes.append(note)
+            path=self._note_path(ident,note['id'])
+            path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+            fd,tmp=tempfile.mkstemp(dir=str(path.parent),prefix='.note-')
+            try:
+                with os.fdopen(fd,'w',encoding='utf-8') as f:
+                    f.write(note['body']); f.flush(); os.fsync(f.fileno())
+                os.replace(tmp,str(path))
+            finally:
+                if os.path.exists(tmp): os.unlink(tmp)
+            self.write(ident,'notes',[{'id':n['id'],'title':n['title']} for n in notes]); return note

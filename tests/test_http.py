@@ -1,0 +1,49 @@
+import json,tempfile,threading,unittest,urllib.request,urllib.error
+from dbworkbench.server import make_server
+class HTTPTests(unittest.TestCase):
+ def setUp(self):
+  self.tmp=tempfile.TemporaryDirectory(); self.server=make_server(self.tmp.name,0)
+  threading.Thread(target=self.server.serve_forever,daemon=True).start()
+  self.url='http://127.0.0.1:'+str(self.server.server_port)
+ def tearDown(self):self.server.shutdown();self.server.server_close();self.tmp.cleanup()
+ def request(self,path,data=None,headers=None):
+  h={'X-DB-Workbench':'1','Content-Type':'application/json'};h.update(headers or {})
+  r=urllib.request.Request(self.url+path,data=json.dumps(data).encode() if data is not None else None,headers=h)
+  return urllib.request.urlopen(r)
+ def test_round_trip_excludes_password_and_notes_separate(self):
+  c=json.load(self.request('/api/connections',{'name':'test','host':'localhost','database':'test','user':'u','password':'secret'}))
+  state=json.load(self.request('/api/state'));self.assertNotIn('secret',json.dumps(state));self.assertEqual(len(state['connections']),1)
+  self.request('/api/connections/'+c['id']+'/notes',{'title':'Rule','body':'Only active rows'})
+  d=json.load(self.request('/api/connections/'+c['id']));self.assertEqual(d['notes'][0]['body'],'Only active rows')
+ def test_cross_origin_and_host_rejected(self):
+  for headers in [{'Origin':'https://evil.example'},{'Host':'evil.example'},{'X-DB-Workbench':''}]:
+   with self.subTest(headers=headers),self.assertRaises(urllib.error.HTTPError) as e:self.request('/api/state',headers=headers)
+   self.assertEqual(e.exception.code,403)
+ def test_read_does_not_accept_writes(self):
+  c=json.load(self.request('/api/connections',{'host':'localhost','database':'test'}))
+  with self.assertRaises(urllib.error.HTTPError) as e:self.request('/api/connections/'+c['id']+'/query',{'sql':'DELETE FROM t WHERE id=1'})
+  self.assertEqual(e.exception.code,400)
+ def test_unknown_routes_and_bad_json(self):
+  with self.assertRaises(urllib.error.HTTPError) as e:self.request('/api/not-here')
+  self.assertEqual(e.exception.code,404)
+
+class AuditFailureTests(unittest.TestCase):
+ def test_completed_write_stays_success_when_final_audit_fails(self):
+  from dbworkbench.server import App
+  from unittest.mock import patch
+  with tempfile.TemporaryDirectory() as root:
+   app=App(root);c=app.store.save_connection({'host':'localhost','database':'test'})
+   effects=[]
+   def commit(*args):effects.append('committed');return {'affectedRows':1}
+   with patch.object(app.db,'confirm',commit),patch.object(app,'audit',side_effect=[None,OSError('disk full')]):
+    result=app.action(c['id'],'confirm',{'token':'test'})
+   self.assertEqual(effects,['committed']);self.assertEqual(result['affectedRows'],1);self.assertIn('auditWarning',result)
+ def test_cannot_write_when_intent_cannot_be_recorded(self):
+  from dbworkbench.server import App
+  from unittest.mock import patch
+  with tempfile.TemporaryDirectory() as root:
+   app=App(root);c=app.store.save_connection({'host':'localhost','database':'test'})
+   effects=[]
+   with patch.object(app.db,'confirm',lambda *args: effects.append('committed')),patch.object(app,'audit',side_effect=OSError('disk full')):
+    with self.assertRaises(OSError):app.action(c['id'],'confirm',{'token':'test'})
+   self.assertEqual(effects,[])

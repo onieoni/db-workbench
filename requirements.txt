@@ -1,0 +1,4 @@
+pymysql==1.1.2
+psycopg[binary]==3.2.13
+sqlglot==27.29.0
+keyring==25.6.0
