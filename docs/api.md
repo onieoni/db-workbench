@@ -89,3 +89,13 @@ Execute responses include a server-generated `requestId`; natural-language user/
 `POST /connections/{id}/clear-chat` resets only that connection's messages. It does not clear request/audit history, notes or database data. Existing single-use confirmation checks remain authoritative.
 
 Clients keep the active result during dialogue, failed execution and write previews. Create a result tab only when `result` exists; `message` alone belongs to conversation. Result links are page-local navigation, never automatic replay.
+
+## Local release updates
+
+All routes retain the loopback Host/Origin and `X-DB-Workbench: 1` checks. POST requests require a JSON object. The repository is fixed to `onieoni/db-workbench`; clients cannot provide a repository, URL, shell command or token.
+
+- `GET /api/updates`: cached status without network access. `currentVersion`, `status` (`unchecked`, `current`, `available`, `unavailable`); valid releases also include `latestVersion`, plain-text `notes`, `releaseUrl`.
+- `POST /api/updates/check` with `{ "force": false }`: query stable GitHub release metadata through locally authenticated `gh`. Success cache: four hours; unavailable cache: five minutes; forced checks: minimum 60 seconds. Concurrent checks return the existing snapshot. Failure is `unavailable`, never a false `current`.
+- `POST /api/updates/download` with `{ "version": "0.1.0" }`: only the last validated release is accepted. Downloads versioned ZIP and `SHA256SUMS` from the fixed private repository into a temporary directory. Returns verified `application/zip` attachment; checksum mismatch, invalid versions or CLI failures return a sanitized error. No extraction, installation or restart occurs.
+
+Update checks do not send connection settings, query text, schema information, results or notes to GitHub. `gh` authentication uses the local login store; arbitrary CLI stderr and environment tokens are not returned to the browser.

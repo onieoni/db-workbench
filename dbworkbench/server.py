@@ -12,6 +12,7 @@ from .knowledge import Knowledge, redact
 from .database import Database, now
 from . import providers, requests
 from .analysis import Analysis
+from .updates import Updates
 
 STATIC=Path(__file__).parent/'static'
 DEFAULT_SOURCE='/Users/selee/dev/davinci-ragllm-documents/src_docs'
@@ -19,7 +20,7 @@ DEFAULT_SOURCE='/Users/selee/dev/davinci-ragllm-documents/src_docs'
 class App:
     def __init__(self,root):
         self.store=Store(root); self.db=Database(self.store); self.analysis=Analysis(self); self.knowledge=Knowledge(self.store,self.analysis)
-        self.locks={}; self.lock=threading.Lock()
+        self.locks={}; self.lock=threading.Lock(); self.updates=Updates()
     def connection_lock(self,cid):
         with self.lock:return self.locks.setdefault(cid,threading.RLock())
     def test_connection(self,data):
@@ -156,9 +157,11 @@ class App:
 class Handler(BaseHTTPRequestHandler):
     server_version='DBWorkbench/0.1'
     def log_message(self,*args):pass
-    def respond(self,status,body,content_type='application/json; charset=utf-8'):
+    def respond(self,status,body,content_type='application/json; charset=utf-8',filename=None):
         if not isinstance(body,bytes):body=json.dumps(body,ensure_ascii=False,default=str).encode()
-        self.send_response(status);self.send_header('Content-Type',content_type);self.send_header('Content-Length',str(len(body)))
+        self.send_response(status);
+        if filename:self.send_header('Content-Disposition','attachment; filename="'+filename+'"')
+        self.send_header('Content-Type',content_type);self.send_header('Content-Length',str(len(body)))
         self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff')
         self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         self.end_headers()
@@ -185,6 +188,13 @@ class Handler(BaseHTTPRequestHandler):
                     data=json.loads(self.rfile.read(n))
                     if not isinstance(data,dict):raise ValueError('JSON 객체가 필요합니다.')
                 a=self.server.app
+                if path=='/api/updates' and self.command=='GET':self.respond(200,a.updates.status());return
+                if path=='/api/updates/check' and self.command=='POST':
+                    if type(data.get('force',False)) is not bool:raise ValueError('확인 옵션을 확인하세요.')
+                    self.respond(200,a.updates.check(force=data.get('force',False)));return
+                if path=='/api/updates/download' and self.command=='POST':
+                    filename,body=a.updates.download(data.get('version'))
+                    self.respond(200,body,'application/zip',filename=filename);return
                 if path=='/api/state' and self.command=='GET':
                     self.respond(200,{'connections':a.store.connections(),'providers':providers.available(),'defaultSource':DEFAULT_SOURCE});return
                 if path=='/api/connections/test' and self.command=='POST':
@@ -205,7 +215,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.respond(200,result);return
                 raise LookupError('API를 찾지 못했습니다.')
             if self.command!='GET':raise LookupError('페이지를 찾지 못했습니다.')
-            asset={'/':'index.html','/static/app.js':'app.js','/static/sql-completion.js':'sql-completion.js','/static/editor-completion.js':'editor-completion.js','/static/style.css':'style.css','/static/conversation.js':'conversation.js'}.get(path)
+            asset={'/':'index.html','/static/app.js':'app.js','/static/sql-completion.js':'sql-completion.js','/static/editor-completion.js':'editor-completion.js','/static/style.css':'style.css','/static/conversation.js':'conversation.js','/static/updates.js':'updates.js'}.get(path)
             if not asset:raise LookupError('페이지를 찾지 못했습니다.')
             file=STATIC/asset
             self.respond(200,file.read_bytes(),(mimetypes.guess_type(file.name)[0] or 'text/plain')+'; charset=utf-8')

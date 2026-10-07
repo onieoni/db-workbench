@@ -47,3 +47,19 @@ class AuditFailureTests(unittest.TestCase):
    with patch.object(app.db,'confirm',lambda *args: effects.append('committed')),patch.object(app,'audit',side_effect=OSError('disk full')):
     with self.assertRaises(OSError):app.action(c['id'],'confirm',{'token':'test'})
    self.assertEqual(effects,[])
+
+class UpdateHTTPTests(HTTPTests):
+ def test_update_routes_and_binary_download(self):
+  from unittest.mock import patch
+  self.assertEqual(json.load(self.request('/api/updates'))['status'],'unchecked')
+  with patch.object(self.server.app.updates,'check',return_value={'currentVersion':'0.1.0','status':'current'}) as check:
+   self.assertEqual(json.load(self.request('/api/updates/check',{'force':True}))['status'],'current');check.assert_called_once_with(force=True)
+   with self.assertRaises(urllib.error.HTTPError):self.request('/api/updates/check',{'force':'true'})
+  with patch.object(self.server.app.updates,'download',return_value=('db-workbench-0.2.0.zip',b'archive')):
+   response=self.request('/api/updates/download',{'version':'0.2.0'})
+   self.assertEqual(response.read(),b'archive');self.assertEqual(response.headers['Content-Type'],'application/zip')
+   self.assertIn('db-workbench-0.2.0.zip',response.headers['Content-Disposition'])
+ def test_update_routes_reject_cross_origin(self):
+  for path in ('/api/updates/check','/api/updates/download'):
+   with self.assertRaises(urllib.error.HTTPError) as error:self.request(path,{},headers={'Origin':'https://evil.example'})
+   self.assertEqual(error.exception.code,403)

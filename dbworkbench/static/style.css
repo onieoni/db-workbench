@@ -238,3 +238,10 @@ th{background:#30373e;color:#b9c9d8}td{border-color:#3a4046}tr:hover td{backgrou
 @media(max-width:1150px) and (min-width:901px){.work-grid.chat-docked{grid-template-columns:minmax(0,1fr) 330px}#side-composer{padding:9px}}
 @media(max-width:900px){.work-grid.chat-docked{grid-template-columns:minmax(0,1fr)}.request-side-panel{position:static}.request-side-panel.chat-docked{height:760px;max-height:none;min-height:530px}#request-history-panel{max-height:420px}}
 @media(prefers-reduced-motion:reduce){.conversation-message{animation:none}}
+
+/* Quiet version indicator; never interrupts a query with an automatic modal. */
+.update-toolbar{display:flex;align-items:center;justify-content:space-between;gap:5px;margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
+#app-version{color:#9badc0;font-size:10px}.update-toolbar button{font-size:10px;padding:5px}
+.update-notice{margin-top:7px;width:100%;padding:9px 7px;border-color:#517d9e;background:#2c4356;color:#c5e3fa;font-size:11px;text-align:left;border-radius:8px}
+#update-dialog{max-width:560px}#update-status{font-size:13px;line-height:1.7}#update-notes{max-height:280px;overflow:auto;line-height:1.7}#update-dialog .panel-description{margin-top:18px}
+@media(max-width:700px){.sidebar-footer{display:block;padding-top:10px}.sidebar-footer>small,.sidebar-footer>.status-dot{display:none}.update-toolbar{margin-top:6px}.update-notice{width:auto;max-width:100%}}

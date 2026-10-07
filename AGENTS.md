@@ -12,3 +12,5 @@ Personal loopback-only Python app. See README.md and docs/superpowers/specs/2026
 - Default branch prefix for new work: codex/.
 
 - After completing and verifying a user-requested change in this repository, commit the scoped changes and push the current development branch to the personal GitHub remote. This is standing user authorization; do not ask again for each completed change. Preserve unrelated edits and never force-push. Release publication and app updates use a separate release workflow once configured; a development push alone is not a deployment.
+
+- Release process: see docs/releases.md. Only verified commits on `release` with a matching version tag publish source ZIPs. Preserve private repository visibility. Future release publication must follow the user-approved release scope; do not tag every development change. Never distribute app data, credentials or repository document content.
