@@ -59,7 +59,7 @@ def execute(app, cid, data):
     if 'connectionRevision' in data and data['connectionRevision'] != c['revision']:
         raise ValueError('연결 설정이 변경됐습니다. 화면을 갱신한 뒤 다시 요청하세요.')
     mode = classify(text, c['engine']) if mode == 'auto' else mode
-    if mode == 'ambiguous' and re.fullmatch(r'(?i)\s*(yes|no|ok|okay|sure|yep|nope)[.!]?\s*', text) and app.store.read(cid, 'messages', []):
+    if mode == 'ambiguous' and re.fullmatch(r'(?i)\s*(yes|no|ok|okay|sure|yep|nope)[.!]?\s*', text) and data.get('contextRequestId'):
         mode = 'natural'
     if mode == 'ambiguous':
         return {'needsInputType': True, 'message': '입력 의도를 확인해 주세요. SQL로 실행할까요, 자연어로 해석할까요?'}
@@ -71,7 +71,7 @@ def execute(app, cid, data):
     response = {'inputType': mode, 'requestId': entry['id']}
     try:
         if mode == 'natural':
-            response.update(app.action(cid, 'chat', {'question':text, 'provider':entry['provider'], 'executeRead':False, 'requestId':entry['id'], 'viewContext':data.get('viewContext')}))
+            response.update(app.action(cid, 'chat', {'question':text, 'provider':entry['provider'], 'executeRead':False, 'requestId':entry['id'], 'viewContext':data.get('viewContext'), 'contextRequestId':data.get('contextRequestId')}))
             statement = response['message'].get('sql')
         else:
             statement = text
@@ -89,6 +89,11 @@ def execute(app, cid, data):
                     response['result'] = app.action(cid, 'query', {'sql':policy['sql']})
             else:
                 response['preview'] = app.action(cid, 'preview', {'sql':policy['sql']})
+                # Bind the audit message to this exact approval, never to matching SQL.
+                with app.db.pending.lock:
+                    pending=app.db.pending.items.get(response['preview']['token'])
+                    if pending:
+                        pending[3]['conversationId']=response.get('message',{}).get('conversationId')
         entry['status'] = 'preview' if 'preview' in response else 'success'
         if 'message' in response:
             response['message']['executionStatus'] = entry['status']

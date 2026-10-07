@@ -59,7 +59,9 @@ def propose(provider, question, context, history, engine):
     recent=[{'role':str(m.get('role','')),'text':redact(str(m.get('text',''))[:4000]),'sql':redact(str(m.get('sql') or '')[:20000]),'viewSql':redact(str(m.get('viewSql') or '')[:20000]),'executionStatus':str(m.get('executionStatus') or ''),'executionError':redact(str(m.get('executionError') or '')[:1500])} for m in history[-10:] if isinstance(m,dict)]
     prompt=('You are a database assistant. Return only the required JSON object with text and sql. '
             'For explanation-only questions return sql null; SQL in the sql field will be executed for reads. '
-            'Continue the same task using prior dialogue, including brief answers such as yes or 그 사용자. '
+            'Only continue the task when supplied history or CURRENT VIEW provides explicit context. '
+            'With no history or CURRENT VIEW, treat the question as a new independent request. '
+            'Never invent prior domain filters. If a reference such as 그중 or 그 사용자 lacks context, ask what it refers to. '
             'CURRENT VIEW and historical viewSql identify what the user was looking at, but contain no result rows. '
             'Do not pretend to know displayed values or treat a viewed table as permission to modify all its rows. '
             'When the requested target, operation or business meaning is unclear, ask one concise follow-up question with sql null and tables []. '

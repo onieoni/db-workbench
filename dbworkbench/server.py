@@ -5,6 +5,7 @@ import mimetypes
 import os
 from pathlib import Path
 import threading
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 from .store import Store
@@ -96,12 +97,22 @@ class App:
             if not c['allowedSchemas']:raise ValueError('왼쪽 탐색기에서 조회할 DB/스키마를 먼저 선택하세요.')
             if c.get('sourceRoot'):self.knowledge.index_sources(cid)
             view_sql=self.view_context(cid,data.get('viewContext'))
-            history=s.read(cid,'messages',[])
+            messages=s.read(cid,'messages',[])
+            anchor=data.get('contextRequestId')
+            history=[]
+            conversation_id=str(uuid.uuid4())
+            if anchor is not None:
+                if not isinstance(anchor,str) or not anchor:
+                    raise ValueError('이어갈 요청을 확인하세요.')
+                source=next((m for m in messages if m.get('requestId')==anchor),None)
+                if source is None:raise ValueError('이어갈 대화를 찾지 못했습니다. 새 요청을 시작하세요.')
+                conversation_id=source.get('conversationId') or anchor
+                history=[m for m in messages if (m.get('conversationId') or m.get('requestId'))==conversation_id]
             recent='\n'.join(str(m.get(key) or '')[:4000] for m in history[-10:] for key in ('text','sql','viewSql'))
             context=self.knowledge.context(cid,question+'\n'+view_sql+'\n'+recent[:40000])
             if view_sql:context['text']+='\nCURRENT VIEW (SQL only; no result rows; context is not authorization to change all rows)\n'+redact(view_sql)
             request_id=data.get('requestId')
-            self.message(cid,{'role':'user','text':question,'at':now(),'requestId':request_id,'viewSql':view_sql})
+            self.message(cid,{'role':'user','text':question,'at':now(),'requestId':request_id,'conversationId':conversation_id,'viewSql':view_sql})
             try:
                 proposal=providers.propose(data.get('provider','codex'),question,context,history,c['engine'])
                 for _ in range(2):
@@ -113,13 +124,13 @@ class App:
                 sql=proposal.get('sql')
                 p=self.db.policy(cid,sql) if sql else None
                 message={'role':'assistant','text':proposal['text'],'sql':p['sql'] if p else None,
-                         'kind':('select' if p['kind']=='read' else p['kind']) if p else 'answer','sources':context['sources'],'at':now(),'requestId':request_id}
+                         'kind':('select' if p['kind']=='read' else p['kind']) if p else 'answer','sources':context['sources'],'at':now(),'requestId':request_id,'conversationId':conversation_id}
                 self.message(cid,message); response={'message':message}
                 if p and p['kind']=='read' and data.get('executeRead',True):
                     response['result']=self.action(cid,'query',{'sql':p['sql']})
                 return response
             except Exception as e:
-                self.message(cid,{'role':'assistant','text':'요청을 처리하지 못했습니다: '+self.safe_error(cid,e),'at':now(),'requestId':request_id,'executionStatus':'error'})
+                self.message(cid,{'role':'assistant','text':'요청을 처리하지 못했습니다: '+self.safe_error(cid,e),'at':now(),'requestId':request_id,'conversationId':conversation_id,'executionStatus':'error'})
                 raise
         sql='' if action=='cell-preview' else data.get('sql','')
         try:
@@ -130,7 +141,9 @@ class App:
             elif action=='confirm':
                 # Record the exact approved statement without exposing the token.
                 with self.db.pending.lock:
-                    pending=self.db.pending.items.get(data.get('token',''));sql=pending[3]['sql'] if pending and pending[0]==cid else ''
+                    pending=self.db.pending.items.get(data.get('token',''))
+                    sql=pending[3]['sql'] if pending and pending[0]==cid else ''
+                    conversation_id=pending[3].get('conversationId') if pending and pending[0]==cid else None
                 self.audit(cid,action,sql,'pending')
                 result=self.db.confirm(cid,data.get('token',''))
             else:raise LookupError('API를 찾지 못했습니다.')
@@ -140,7 +153,7 @@ class App:
             if action=='confirm':
                 # Confirmation remains owned by the server; never put approval tokens or rows in dialogue.
                 with contextlib.suppress(Exception):
-                    self.message(cid,{'role':'assistant','kind':'operation','executionStatus':'applied',
+                    self.message(cid,{'conversationId':conversation_id,'role':'assistant','kind':'operation','executionStatus':'applied',
                                       'text':'사용자가 미리보기를 확인하여 변경을 적용했습니다. 영향받은 행: '+str(result.get('affectedRows',0)),
                                       'sql':sql,'at':now()})
             return result

@@ -14,10 +14,7 @@ function resizeRequestInput(){
 const conversation=ConversationPanel.attach({
   onLayout:resizeRequestInput,
   onResult:id=>{if(state.busy||state.loadingConnection)return;state.activeResultId=id;renderResultTabs();},
-  onNew:()=>busy($('new-conversation'),'새 대화를 시작하는 중…',async()=>{
-    await api(route('/clear-chat'),{});state.preview=null;$('request-input').value='';
-    await refreshDetail();conversation.reset();resizeRequestInput();notice('새 대화를 시작했습니다. 조회 결과와 요청 히스토리는 유지됩니다.');
-  })
+  onNew:()=>{if(state.busy||state.loadingConnection)return;conversation.reset();notice('아래에서 새 요청을 시작하세요. 이전 대화 기록은 유지됩니다.');}
 });
 function syncConversation(){conversation.update(state.detail,state.resultTabs,activeResult());}
 function currentView(){const tab=activeResult(),c=state.detail?.connection;return tab?.response?.result&&tab.sql&&c?{connectionId:tab.connectionId,revision:tab.connectionRevision,sql:tab.sql}:null;}
@@ -333,6 +330,7 @@ function renderResultTabs(){
 }
 function renderActiveResult(){
   const tab=activeResult();
+  $('continue-result').hidden=!tab?.response?.result;
   $('result-edit-hint').hidden=true;$('result-title').textContent=tab?.title||'조회 결과';$('result-meta').textContent='';
   $('request-feedback').hidden=true;$('refresh-table').hidden=true;
   $('answer-text').textContent='';$('generated-sql').textContent='';state.generatedSql='';
@@ -373,7 +371,7 @@ function displayResponse(response,tab){
 function switchToQuery(){document.querySelector('[data-tab="query"]').click();}
 async function performRequest(button,action,payload){
   await busy(button,'요청을 처리하는 중… 자연어 요청은 최대 3분 정도 걸릴 수 있습니다.',async()=>{
-    resetOutput();switchToQuery();const input=payload.input;conversation.begin(input);
+    resetOutput();switchToQuery();const input=payload.input;conversation.begin(input,payload,button.id==='run-conversation');
     try{
       const response=await api(route('/'+action),payload);conversation.end();
       if(response.needsInputType){$('input-choice').hidden=false;notice(response.message);return;}
@@ -386,17 +384,31 @@ async function performRequest(button,action,payload){
         if(response.preview)showPreview(response.preview);
         notice(response.historyWarning||(response.preview?'변경 미리보기입니다. 아직 적용하지 않았습니다.':'대화에 답변이 도착했습니다.'));
       }
-      if(response.inputType==='natural'&&conversation.docked){$('request-input').value='';resizeRequestInput();}
+      if(response.inputType==='natural'&&(button.id==='run-conversation'||!response.result)){
+        const editor=button.id==='run-conversation'?$('conversation-input'):$('request-input');editor.value='';resizeRequestInput();
+      }
+      conversation.received(response);
     }catch(error){conversation.end();conversation.fail(input,error.message);throw error;}
     finally{try{await refreshDetail();}catch(error){notice('대화와 히스토리를 갱신하지 못했습니다: '+error.message,true);}}
   });
 }
-function submitRequest(inputType='auto'){
+function resultContext(){
+  const tab=activeResult();
+  return {contextRequestId:tab?.response?.inputType==='natural'?tab.requestId||null:null,viewContext:currentView()};
+}
+function submitRequest(inputType='auto',side=false){
   if(state.busy||state.loadingConnection)return;
   if(!hasScopes()){notice('탐색기에서 조회할 DB 또는 스키마를 먼저 선택하세요.',true);return;}
+  const input=$(side?'conversation-input':'request-input').value;
+  let context=side?conversation.context:{contextRequestId:null,viewContext:null};
+  if(!side&&inputType!=='sql'&&currentView()&&/^(그중|그 중|그 대상|그 사용자|이 결과|이 테이블|지금 화면|현재 결과)/.test(input.trim())){
+    if(!window.confirm('현재 결과를 기준으로 이어갈까요? 취소하면 내용을 수정할 수 있습니다.'))return;
+    context=resultContext();
+  }
   state.selectedTable=null;renderSchema();
-  return performRequest($('run-request'),'execute',{input:$('request-input').value,provider:$('provider').value,inputType,connectionRevision:state.detail.connection.revision,viewContext:currentView()});
+  return performRequest($(side?'run-conversation':'run-request'),'execute',{input,provider:$('provider').value,inputType:side?'natural':inputType,connectionRevision:state.detail.connection.revision,...context});
 }
+
 function browseTable(table,button){
   if(state.busy||state.loadingConnection)return;
   state.selectedTable=table;renderSchema();
@@ -405,7 +417,7 @@ function browseTable(table,button){
     const tab=newResultTab(table.schema+'.'+table.name,table);
     try{
       const response=await api(route('/browse'),{schema:table.schema,table:table.name});
-      $('request-input').value=response.sql;resizeRequestInput();tab.input=response.sql;displayResponse(response,tab);
+      $('request-input').value=response.sql;resizeRequestInput();tab.input=response.sql;displayResponse(response,tab);conversation.received(response);
     }catch(error){tab.status='error';tab.error=error.message;renderResultTabs();throw error;}
     finally{try{await refreshDetail();}catch(error){notice('히스토리를 갱신하지 못했습니다: '+error.message,true);}}
   });
@@ -480,6 +492,9 @@ $('start-analysis').onclick=()=>busy($('start-analysis'),'스키마 자동 분�
   state.detail.analysis=await api(route('/analysis-start'),{scopes,provider:$('provider').value});renderAnalysis();notice('분석을 시작했습니다. 진행 상태는 참조 & 개인 노트에서 확인할 수 있습니다.');
 });
 $('cancel-analysis').onclick=()=>busy($('cancel-analysis'),'분석 중단을 요청합니다.',async()=>{state.detail.analysis=await api(route('/analysis-cancel'),{});renderAnalysis();notice('현재 AI 응답 이후 분석을 중단합니다.');});
+$('continue-result').onclick=()=>{if(!state.busy&&!state.loadingConnection&&currentView())conversation.follow(resultContext());};
+$('conversation-form').onsubmit=event=>{event.preventDefault();submitRequest('natural',true);};
+$('conversation-input').addEventListener('keydown',event=>{if(!event.isComposing&&event.keyCode!==229&&event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();submitRequest('natural',true);}});
 $('request-form').onsubmit=event=>{event.preventDefault();submitRequest();};
 $('request-input').addEventListener('input',()=>{resizeRequestInput();state.preview=null;$('input-choice').hidden=true;applyPermissions();});
 $('request-input').addEventListener('keydown',event=>{if(!completion.composing&&!event.isComposing&&event.keyCode!==229&&!event.defaultPrevented&&event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();submitRequest();}});

@@ -66,7 +66,7 @@ Grid editing currently requires an allowed writable connection, known primary ke
 
 ## Conversation context and execution outcomes
 
-`POST /connections/{id}/execute` optionally accepts `connectionRevision` and `viewContext`:
+`POST /connections/{id}/execute` optionally accepts `connectionRevision`, `contextRequestId`, and `viewContext`:
 
 ```json
 {
@@ -82,7 +82,7 @@ Grid editing currently requires an allowed writable connection, known primary ke
 }
 ```
 
-The view descriptor must match the connection/revision and pass the normal SQL policy as a read. Extra row/column payloads are ignored; result rows are never added to model context. Omit or use null when no read result is active. Explicit SQL classification remains in force; short English acknowledgements such as `yes` are conversational only when prior dialogue exists.
+The view descriptor must match the connection/revision and pass the normal SQL policy as a read. Extra row/column payloads are ignored; result rows are never added to model context. Omit or use null for new independent requests, even when a read result is active. Explicit SQL classification remains in force; short English acknowledgements such as `yes` are conversational only when an explicit `contextRequestId` is supplied.
 
 Execute responses include a server-generated `requestId`; natural-language user/assistant messages carry the same ID. Assistant messages record `executionStatus` (`success`, `preview`, `error`) and optional `rowCount` or sanitized `executionError`. The query result/preview objects and approval tokens never enter messages. A successful explicit confirm adds a `kind: operation`, `executionStatus: applied` message with the approved SQL and affected row count. Failure to save this ancillary message does not cause a committed write to be retried.
 
@@ -99,3 +99,11 @@ All routes retain the loopback Host/Origin and `X-DB-Workbench: 1` checks. POST 
 - `POST /api/updates/download` with `{ "version": "0.1.0" }`: only the last validated release is accepted. Downloads versioned ZIP and `SHA256SUMS` from the fixed private repository into a temporary directory. Returns verified `application/zip` attachment; checksum mismatch, invalid versions or CLI failures return a sanitized error. No extraction, installation or restart occurs.
 
 Update checks do not send connection settings, query text, schema information, results or notes to GitHub. `gh` authentication uses the local login store; arbitrary CLI stderr and environment tokens are not returned to the browser.
+
+### Explicit conversation scope
+
+`execute` and `chat` start an independent request by default: no previous dialogue is included in knowledge retrieval or provider history. An optional `contextRequestId` anchors continuation to a stored message on the same connection. Only messages with that anchor's `conversationId` are used (at most ten reach the provider); legacy messages without a group are limited to that request. Unknown or malformed anchors are rejected before calling AI. Connection changes invalidate stored messages as before.
+
+Natural request messages persist `conversationId` alongside `requestId`. Starting a new request preserves the log. `viewContext` is supplied only on explicit result continuation and still validates the source connection/revision and read-only SQL; it never carries row values. Confirmation operation messages inherit their conversation from the exact server-owned preview token, not from SQL matching. Tokens remain transient and one-use.
+
+The UI's **새 조회** action returns attention to the bottom editor without calling `clear-chat`. That API remains available for explicit record clearing. Successful reads (including zero rows) return attention to the bottom; explanations, failures and previews preserve results and use the side input. Result tabs are created only for completed reads.

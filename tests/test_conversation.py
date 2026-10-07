@@ -43,7 +43,7 @@ class ConversationTests(unittest.TestCase):
             return dict(text='대상 사용자입니다.',sql="SELECT * FROM main.users WHERE login_id='sdp'")
         with patch('dbworkbench.providers.propose',side_effect=propose):
             first=self.run_input('이 사용자를 확인하고 싶어',viewContext=self.view(rows=[['PRIVATE_ROW']]))
-            second=self.run_input('yes',viewContext=self.view())
+            second=self.run_input('yes',contextRequestId=first['requestId'],viewContext=self.view())
         self.assertNotIn('result',first)
         self.assertEqual(second['result']['rows'],[[1,'sdp']])
         self.assertIn('CURRENT VIEW',seen[0][1]['text'])
@@ -83,8 +83,8 @@ class ConversationTests(unittest.TestCase):
 
     def test_clarification_to_delete_requires_confirm_and_reports_completed_operation(self):
         with patch('dbworkbench.providers.propose',side_effect=[dict(text='id 1 사용자인가요?',sql=None),dict(text='삭제 미리보기를 확인하세요.',sql='DELETE FROM main.users WHERE id=1')]):
-            self.run_input('sdp 사용자 삭제해줘',viewContext=self.view())
-            response=self.run_input('응 그 사용자만')
+            first=self.run_input('sdp 사용자 삭제해줘',viewContext=self.view())
+            response=self.run_input('응 그 사용자만',contextRequestId=first['requestId'])
         self.assertIn('preview',response)
         with sqlite3.connect(self.path) as c:self.assertEqual(c.execute('SELECT count(*) FROM users').fetchone()[0],1)
         self.assertEqual(self.app.detail(self.cid)['messages'][-1]['executionStatus'],'preview')
@@ -104,3 +104,45 @@ class ConversationTests(unittest.TestCase):
         self.assertEqual(message['executionStatus'],'error')
         self.assertIn('executionError',message)
         self.assertNotIn('rowCount',message)
+
+    def test_new_request_does_not_inherit_previous_domain_or_view(self):
+        seen=[]
+        def propose(provider,question,context,history,engine):
+            seen.append((context,history))
+            return dict(text='clinkers 도메인 설명' if len(seen)==1 else '일반 사용자 조회',sql=None)
+        with patch('dbworkbench.providers.propose',side_effect=propose):
+            self.run_input('clinkers 설명해줘',viewContext=self.view())
+            self.run_input('우선 유저정보 조회해줘')
+        self.assertEqual(seen[1][1],[])
+        self.assertNotIn('clinkers',seen[1][0]['text'])
+        self.assertNotIn('CURRENT VIEW',seen[1][0]['text'])
+        self.assertEqual(len(self.app.detail(self.cid)['messages']),4)
+
+    def test_continuation_selects_only_anchored_request_group(self):
+        seen=[]
+        def propose(provider,question,context,history,engine):
+            seen.append(history)
+            return dict(text='설명 '+question,sql=None)
+        with patch('dbworkbench.providers.propose',side_effect=propose):
+            first=self.run_input('clinkers 설명해줘')
+            self.run_input('다른 도메인 설명해줘')
+            self.run_input('그 조건 더 설명해줘',contextRequestId=first['requestId'])
+        self.assertEqual([m['text'] for m in seen[-1]],['clinkers 설명해줘','설명 clinkers 설명해줘'])
+        messages=self.app.detail(self.cid)['messages']
+        self.assertEqual(messages[-1]['conversationId'],messages[0]['conversationId'])
+        self.assertNotEqual(messages[2]['conversationId'],messages[0]['conversationId'])
+
+    def test_invalid_continuation_rejected_before_ai(self):
+        for anchor in ('missing',42,{}):
+            with self.subTest(anchor=anchor),patch('dbworkbench.providers.propose') as ai:
+                with self.assertRaises(ValueError):self.run_input('이어서 설명해줘',contextRequestId=anchor)
+                ai.assert_not_called()
+
+    def test_confirmation_belongs_to_its_preview_even_with_identical_sql(self):
+        with patch('dbworkbench.providers.propose',return_value=dict(text='변경 미리보기',sql="UPDATE main.users SET login_id='changed' WHERE id=1")):
+            first=self.run_input('첫 작업 수정해줘')
+            second=self.run_input('별도 작업 수정해줘')
+        self.app.action(self.cid,'confirm',{'token':first['preview']['token']})
+        operation=self.app.detail(self.cid)['messages'][-1]
+        self.assertEqual(operation['conversationId'],first['message']['conversationId'])
+        self.assertNotEqual(operation['conversationId'],second['message']['conversationId'])
