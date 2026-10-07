@@ -1,0 +1,69 @@
+"""Local browser fixture: real HTTP app/SQLite, synthetic metadata and AI responses."""
+import contextlib
+import re
+import sqlite3
+import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from dbworkbench.server import make_server
+from test_transactions import Connection, Cursor
+
+class BrowserCursor(Cursor):
+    def execute(self,sql,params=None):
+        # SQLite exercises transaction changes; PostgreSQL table locking is a vendor boundary double.
+        if sql.startswith("LOCK TABLE "):return self.raw.execute("SELECT 1")
+        if params is not None:sql=re.sub(r'%%|%s',lambda match:'%' if match[0]=='%%' else '?',sql)
+        return super().execute(sql,params)
+
+class BrowserConnection(Connection):
+    def cursor(self):return BrowserCursor(self.raw.cursor())
+
+with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
+    dbpath=Path(root)/'fixture.db'
+    with sqlite3.connect(dbpath) as conn:
+        conn.execute('CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT, amount INTEGER)')
+        conn.executemany('INSERT INTO orders VALUES (?,?,?)',[(i,'고객 '+str(i),i*1000) for i in range(1,151)])
+        conn.execute('CREATE TABLE empty_table (id INTEGER PRIMARY KEY)')
+    server=make_server(Path(root)/'state',0)
+    app=server.app
+    schema={'collectedAt':'2026-10-06T12:00:00+09:00','tables':[
+        dict(schema='main',name='orders',primaryKey=['id'],columns=[dict(name='id',type='integer',nullable=False),dict(name='customer',type='text',nullable=True),dict(name='amount',type='integer',nullable=True)]),
+        dict(schema='main',name='empty_table',primaryKey=['id'],columns=[dict(name='id',type='integer',nullable=False)])]}
+    for engine,name in [('mariadb','테스트 MariaDB'),('postgres','테스트 PostgreSQL')]:
+        c=app.store.save_connection(dict(name=name,engine=engine,host='localhost',database='main',allowedSchemas=['main'],allowWrites=True))
+        app.store.write(c['id'],'schema',schema)
+    @contextlib.contextmanager
+    def session(config,password,readonly=True):
+        conn=BrowserConnection(dbpath)
+        conn.raw.create_function('VERSION',0,lambda:'fixture '+config['host'])
+        if readonly:conn.raw.execute('PRAGMA query_only=ON')
+        try:yield conn
+        finally:conn.raw.rollback();conn.raw.close()
+    count=[0]
+    def propose(provider,question,context,history,engine):
+        count[0]+=1
+        if question=='없는 컬럼 조회해줘':return {'text':'조회합니다.','sql':'SELECT missing FROM main.orders'}
+        if question=='사용자 삭제해줘':return {'text':'id가 1인 사용자만 삭제할까요?','sql':None}
+        if question=='응 그 사용자만':
+            if any('id가 1인 사용자' in m.get('text','') for m in history):return {'text':'삭제 대상을 미리보기로 확인해 주세요.','sql':'DELETE FROM main.orders WHERE id=1'}
+            return {'text':'어떤 사용자를 말씀하시는지 알려주세요.','sql':None}
+        if question=='그 대상 조회해줘':return {'text':'조건에 맞는 사용자를 조회합니다.','sql':'SELECT * FROM main.orders WHERE id=1'}
+        if '설명' in question:return {'text':'테이블을 조회하는 SQL입니다.','sql':None}
+        return {'text':'현재 요청을 다시 해석했습니다.','sql':'SELECT '+str(count[0])+' AS generation'}
+    def describe(provider,tables,relations,engine):
+        return {t['schema']+'.'+t['name']:{'summary':'주문과 고객 정보의 구조 설명','notes':'동일 컬럼명 관계 후보를 확인하세요.'} for t in tables}
+    def collect_schema(cid):
+        selected=app.store.connection(cid)['allowedSchemas']
+        result={**schema,'tables':[t for t in schema['tables'] if t['schema'] in selected]}
+        app.store.write(cid,'schema',result)
+        return result
+    def discover_scopes(cid):
+        result={'schemas':['main','archive'],'collectedAt':schema['collectedAt']}
+        app.store.write(cid,'catalog',result)
+        return result
+    with patch('dbworkbench.providers.describe_tables',describe), patch('dbworkbench.database.session',session), patch('dbworkbench.providers.available',return_value={'codex':True,'claude':True}), patch('dbworkbench.providers.propose',propose), patch.object(app.db,'_safe_write',return_value=None), patch.object(app.db,'schema',side_effect=collect_schema), patch.object(app.db,'discover_scopes',side_effect=discover_scopes):
+        print(server.server_port,flush=True)
+        try:server.serve_forever()
+        finally:server.server_close()

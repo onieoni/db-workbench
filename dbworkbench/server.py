@@ -10,21 +10,31 @@ from urllib.parse import urlsplit
 from .store import Store
 from .knowledge import Knowledge, redact
 from .database import Database, now
-from . import providers
+from . import providers, requests
+from .analysis import Analysis
 
 STATIC=Path(__file__).parent/'static'
 DEFAULT_SOURCE='/Users/selee/dev/davinci-ragllm-documents/src_docs'
 
 class App:
     def __init__(self,root):
-        self.store=Store(root); self.knowledge=Knowledge(self.store); self.db=Database(self.store)
+        self.store=Store(root); self.db=Database(self.store); self.analysis=Analysis(self); self.knowledge=Knowledge(self.store,self.analysis)
         self.locks={}; self.lock=threading.Lock()
     def connection_lock(self,cid):
         with self.lock:return self.locks.setdefault(cid,threading.RLock())
+    def test_connection(self,data):
+        password=str(data.get('password',''))
+        try:
+            config,password,_=self.store.prepare_connection(data,for_test=True)
+            return self.db.test_config(config,password)
+        except Exception as error:
+            message=str(error)
+            if password:message=message.replace(password,'[REDACTED]')
+            raise ValueError(self.safe_error(data.get('id'),message)) from None
     def detail(self,cid):
         s=self.store
         return {'connection':s.connection(cid),'notes':s.notes(cid),'sources':s.read(cid,'sources',{}),
-                'schema':s.read(cid,'schema',{}),'messages':s.read(cid,'messages',[]),'history':s.read(cid,'history',[])}
+                'schema':s.read(cid,'schema',{}),'catalog':s.read(cid,'catalog',{}),'messages':s.read(cid,'messages',[]),'history':s.read(cid,'history',[]),'requests':s.read(cid,'requests',[]),'analysis':self.analysis.status(cid)}
     def audit(self,cid,kind,sql,status,**extra):
         with self.store.lock:
             entries=self.store.read(cid,'history',[])
@@ -33,8 +43,46 @@ class App:
     def message(self,cid,message):
         with self.store.lock:
             entries=self.store.read(cid,'messages',[]); entries.append(message); self.store.write(cid,'messages',entries[-200:])
+    def message_outcome(self,cid,request_id,status,row_count=None,error=None):
+        with self.store.lock:
+            messages=self.store.read(cid,'messages',[])
+            for message in messages:
+                if message.get('requestId')==request_id and message.get('role')=='assistant':
+                    message['executionStatus']=status
+                    if row_count is not None:message['rowCount']=row_count
+                    if error:message['executionError']=error
+            self.store.write(cid,'messages',messages)
+    def view_context(self,cid,value):
+        if value is None:return ''
+        c=self.store.connection(cid)
+        if not isinstance(value,dict) or value.get('connectionId')!=cid or value.get('revision')!=c['revision']:
+            raise ValueError('현재 조회 화면의 연결 설정이 일치하지 않습니다. 다시 조회하세요.')
+        sql=value.get('sql')
+        if not isinstance(sql,str) or not sql.strip() or len(sql)>20000:
+            raise ValueError('현재 조회 화면의 SQL을 확인하세요.')
+        policy=self.db.policy(cid,sql)
+        if policy['kind']!='read':raise ValueError('현재 화면 문맥에는 조회 SQL만 사용할 수 있습니다.')
+        return policy['sql']
     def action(self,cid,action,data):
         s=self.store
+        if action=='discover-scopes':return self.db.discover_scopes(cid)
+        if action=='select-scopes':
+            c=s.connection(cid); scopes=data.get('schemas')
+            known=set(s.read(cid,'catalog',{}).get('schemas',[]))|set(c['allowedSchemas'])
+            if not isinstance(scopes,list) or any(not isinstance(scope,str) or scope not in known for scope in scopes):
+                raise ValueError('DB 목록을 불러온 뒤 사용할 DB/스키마를 선택하세요.')
+            if len(scopes)!=len(set(scopes)):raise ValueError('중복 DB/스키마 선택입니다.')
+            if scopes==c['allowedSchemas']:return c
+            return s.save_connection({'id':cid,'allowedSchemas':scopes})
+        if action in ('execute','replay','browse'):
+            return getattr(requests,action)(self,cid,data)
+        if action=='analysis-start':return self.analysis.start(cid,data)
+        if action=='analysis-status':return self.analysis.status(cid)
+        if action=='analysis-cancel':return self.analysis.cancel(cid)
+        if action=='analysis-document':
+            document=next((d for d in self.analysis.documents(cid) if d['id']==data.get('id')),None)
+            if document is None:raise ValueError('분석 문서를 찾을 수 없습니다.')
+            return {'title':document['title'],'body':document['body']}
         if action=='test':return self.db.test(cid)
         if action=='schema':return self.db.schema(cid)
         if action=='sources':return self.knowledge.index_sources(cid)
@@ -44,27 +92,40 @@ class App:
             question=data.get('question','')
             if not isinstance(question,str) or not question.strip() or len(question)>10000:raise ValueError('질문을 1~10,000자로 입력하세요.')
             c=s.connection(cid)
+            if not c['allowedSchemas']:raise ValueError('왼쪽 탐색기에서 조회할 DB/스키마를 먼저 선택하세요.')
             if c.get('sourceRoot'):self.knowledge.index_sources(cid)
-            context=self.knowledge.context(cid,question)
+            view_sql=self.view_context(cid,data.get('viewContext'))
             history=s.read(cid,'messages',[])
-            self.message(cid,{'role':'user','text':question,'at':now()})
+            recent='\n'.join(str(m.get(key) or '')[:4000] for m in history[-10:] for key in ('text','sql','viewSql'))
+            context=self.knowledge.context(cid,question+'\n'+view_sql+'\n'+recent[:40000])
+            if view_sql:context['text']+='\nCURRENT VIEW (SQL only; no result rows; context is not authorization to change all rows)\n'+redact(view_sql)
+            request_id=data.get('requestId')
+            self.message(cid,{'role':'user','text':question,'at':now(),'requestId':request_id,'viewSql':view_sql})
             try:
                 proposal=providers.propose(data.get('provider','codex'),question,context,history,c['engine'])
+                for _ in range(2):
+                    if proposal.get('sql') or not proposal.get('tables'):break
+                    context=self.knowledge.expand_context(cid,context,proposal['tables'])
+                    proposal=providers.propose(data.get('provider','codex'),question,context,history,c['engine'])
+                if proposal.get('tables') and not proposal.get('sql'):
+                    proposal={'text':'상세 스키마를 추가로 확인했지만 조회 범위를 확정하지 못했습니다. 필요한 상품 또는 가격 기준을 조금 더 구체적으로 알려주세요.','sql':None}
                 sql=proposal.get('sql')
                 p=self.db.policy(cid,sql) if sql else None
                 message={'role':'assistant','text':proposal['text'],'sql':p['sql'] if p else None,
-                         'kind':('select' if p['kind']=='read' else p['kind']) if p else 'answer','sources':context['sources'],'at':now()}
+                         'kind':('select' if p['kind']=='read' else p['kind']) if p else 'answer','sources':context['sources'],'at':now(),'requestId':request_id}
                 self.message(cid,message); response={'message':message}
-                if p and p['kind']=='read':
+                if p and p['kind']=='read' and data.get('executeRead',True):
                     response['result']=self.action(cid,'query',{'sql':p['sql']})
                 return response
             except Exception as e:
-                self.message(cid,{'role':'assistant','text':'요청을 처리하지 못했습니다: '+self.safe_error(cid,e),'at':now()})
+                self.message(cid,{'role':'assistant','text':'요청을 처리하지 못했습니다: '+self.safe_error(cid,e),'at':now(),'requestId':request_id,'executionStatus':'error'})
                 raise
-        sql=data.get('sql','')
+        sql='' if action=='cell-preview' else data.get('sql','')
         try:
             if action=='query':result=self.db.query(cid,sql)
             elif action=='preview':result=self.db.preview(cid,sql)
+            elif action=='cell-preview':
+                result=self.db.cell_preview(cid,data);sql=result['sql']
             elif action=='confirm':
                 # Record the exact approved statement without exposing the token.
                 with self.db.pending.lock:
@@ -75,6 +136,12 @@ class App:
             try: self.audit(cid,action,sql,'success',rowCount=result.get('affectedRows',result.get('rowCount')))
             except Exception:
                 result['auditWarning']='작업은 완료됐지만 실행 기록 저장에 실패했습니다. 같은 변경을 다시 실행하지 마세요.'
+            if action=='confirm':
+                # Confirmation remains owned by the server; never put approval tokens or rows in dialogue.
+                with contextlib.suppress(Exception):
+                    self.message(cid,{'role':'assistant','kind':'operation','executionStatus':'applied',
+                                      'text':'사용자가 미리보기를 확인하여 변경을 적용했습니다. 영향받은 행: '+str(result.get('affectedRows',0)),
+                                      'sql':sql,'at':now()})
             return result
         except Exception as e:
             with contextlib.suppress(Exception):self.audit(cid,action,sql,'error',error=self.safe_error(cid,e))
@@ -120,6 +187,9 @@ class Handler(BaseHTTPRequestHandler):
                 a=self.server.app
                 if path=='/api/state' and self.command=='GET':
                     self.respond(200,{'connections':a.store.connections(),'providers':providers.available(),'defaultSource':DEFAULT_SOURCE});return
+                if path=='/api/connections/test' and self.command=='POST':
+                    with a.connection_lock(data.get('id','new')): result=a.test_connection(data)
+                    self.respond(200,result);return
                 if path=='/api/connections' and self.command=='POST':
                     with a.connection_lock(data.get('id','new')): result=a.store.save_connection(data)
                     self.respond(200,result);return
@@ -135,7 +205,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.respond(200,result);return
                 raise LookupError('API를 찾지 못했습니다.')
             if self.command!='GET':raise LookupError('페이지를 찾지 못했습니다.')
-            asset={'/':'index.html','/static/app.js':'app.js','/static/style.css':'style.css'}.get(path)
+            asset={'/':'index.html','/static/app.js':'app.js','/static/sql-completion.js':'sql-completion.js','/static/editor-completion.js':'editor-completion.js','/static/style.css':'style.css','/static/conversation.js':'conversation.js'}.get(path)
             if not asset:raise LookupError('페이지를 찾지 못했습니다.')
             file=STATIC/asset
             self.respond(200,file.read_bytes(),(mimetypes.guess_type(file.name)[0] or 'text/plain')+'; charset=utf-8')

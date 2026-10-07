@@ -11,6 +11,7 @@ import pymysql
 from sqlglot import exp
 from sqlglot.optimizer.scope import traverse_scope
 from .sql_policy import analyze
+from .cell_edits import CellEdits, row_fingerprint
 from .tunnel import target
 
 def now(): return datetime.now(timezone.utc).isoformat()
@@ -52,7 +53,7 @@ def session(config,password,readonly=True):
                 tls=TunnelTLSContext(ssl.PROTOCOL_TLS_CLIENT); tls.original_host=config['host']
                 tls.load_verify_locations(config['caFile']) if config.get('caFile') else tls.load_default_certs()
             driver=VerifiedTLSConnection if tls else pymysql.connect
-            conn=driver(host=host,port=port,user=config['user'],password=password,database=config['database'],
+            conn=driver(host=host,port=port,user=config['user'],password=password,database=config['database'] or None,
                 charset='utf8mb4',connect_timeout=10,read_timeout=20,write_timeout=20,autocommit=False,ssl=tls,local_infile=False)
             try:
                 with conn.cursor() as cur:
@@ -67,12 +68,15 @@ def session(config,password,readonly=True):
         else:
             import psycopg
             opts=dict(host=config['host'] if config.get('tls')=='verify' else host,port=port,user=config['user'],password=password,
-                dbname=config['database'],connect_timeout=10,sslmode='verify-full' if config.get('tls')=='verify' else 'disable',
-                options='-c statement_timeout=15000 -c lock_timeout=3000')
+                dbname=config['database'],connect_timeout=10,sslmode='verify-full' if config.get('tls')=='verify' else 'disable')
             if host!=config['host'] and config.get('tls')=='verify': opts['hostaddr']=host
             if config.get('caFile') and config.get('tls')=='verify': opts['sslrootcert']=config['caFile']
-            conn=psycopg.connect(**opts); conn.read_only=readonly
+            conn=psycopg.connect(**opts)
             try:
+                conn.read_only=readonly
+                # Transaction-local settings also work with proxies rejecting startup options.
+                conn.execute('SET LOCAL statement_timeout = 15000')
+                conn.execute('SET LOCAL lock_timeout = 3000')
                 # Explicit search path avoids accidentally reading an unrelated schema.
                 from psycopg import sql
                 schemas=config.get('allowedSchemas') or ['public']
@@ -102,6 +106,7 @@ def qualify_read(conn,c,p):
     for table in tables:
         if table.db: continue
         if c['engine']=='mariadb':
+            if not c['database']:raise ValueError('기본 데이터베이스가 없습니다. DB명.테이블명으로 지정하거나 연결 설정에서 기본 DB를 선택하세요.')
             if c['database'] not in schemas:raise ValueError('기본 데이터베이스가 허용 목록에 없습니다.')
             chosen=c['database']
         else:
@@ -113,33 +118,59 @@ def qualify_read(conn,c,p):
     return tree.sql(dialect='mysql' if c['engine']=='mariadb' else 'postgres')
 
 class Database:
-    def __init__(self,store): self.store=store; self.pending=PendingChanges()
+    def __init__(self,store): self.store=store; self.pending=PendingChanges(); self.cell_edits=CellEdits()
     def config(self,cid): return self.store.connection(cid)
     def policy(self,cid,sql):
         c=self.config(cid)
-        schemas=c.get('allowedSchemas') or ([c['database']] if c['engine']=='mariadb' else ['public'])
+        schemas=c.get('allowedSchemas',[])
+        if not schemas:raise ValueError('왼쪽 탐색기에서 조회할 DB/스키마를 먼저 선택하세요.')
         p=analyze(sql,c['engine'],schemas)
         if p['kind']!='read' and not p['schema']:
+            if c['engine']=='mariadb' and not c['database']:
+                raise ValueError('기본 데이터베이스가 없습니다. DB명.테이블명으로 지정하거나 연결 설정에서 기본 DB를 선택하세요.')
             table=next(p['tree'].find_all(exp.Table))
             table.set('db',exp.to_identifier(c['database'] if c['engine']=='mariadb' else schemas[0],quoted=True))
             p=analyze(p['tree'].sql(dialect='mysql' if c['engine']=='mariadb' else 'postgres'),c['engine'],schemas)
         return p
     def test(self,cid):
-        c=self.config(cid)
-        with session(c,self.store.password(cid)) as conn:
+        return self.test_config(self.config(cid),self.store.password(cid))
+    def test_config(self,config,password):
+        with session(config,password) as conn:
             r=fetch(conn,'SELECT VERSION()'); return {'ok':True,'version':r['rows'][0][0]}
+    def discover_scopes(self,cid):
+        c=self.config(cid)
+        with session(c,self.store.password(cid),readonly=True) as conn:
+            rows=records(conn,'SELECT schema_name AS name FROM information_schema.schemata ORDER BY schema_name')
+        def visible(name):
+            return (name not in ('information_schema','mysql','performance_schema','sys') if c['engine']=='mariadb'
+                    else name!='information_schema' and not name.startswith('pg_'))
+        names=sorted({r['name'] for r in rows if isinstance(r.get('name'),str) and visible(r['name'])})
+        output={'schemas':names,'collectedAt':now()}
+        self.store.write(cid,'catalog',output)
+        return output
     def query(self,cid,sql):
         c=self.config(cid); p=self.policy(cid,sql)
         if p['kind']!='read': raise ValueError('변경 SQL은 미리보기 후 적용하세요.')
-        with session(c,self.store.password(cid)) as conn: r=fetch(conn,qualify_read(conn,c,p))
+        with session(c,self.store.password(cid)) as conn:
+            qualified=qualify_read(conn,c,p);r=fetch(conn,qualified)
         r['rows']=r['rows'][:500]
+        # Editing is optional: absent/stale metadata must never break a successful read.
+        with contextlib.suppress(Exception):
+            self.cell_edits.attach(c,qualified,r,self.store.read(cid,'schema',{}))
         return r
     def schema(self,cid):
-        c=self.config(cid); schemas=c.get('allowedSchemas') or ([c['database']] if c['engine']=='mariadb' else ['public'])
+        c=self.config(cid); schemas=c.get('allowedSchemas',[])
+        if not schemas:
+            output={'tables':[],'collectedAt':now()}
+            self.store.write(cid,'schema',output)
+            return output
         marks=','.join(['%s']*len(schemas)); result={}
         with session(c,self.store.password(cid)) as conn:
-            cols=records(conn,f'''SELECT table_schema,table_name,column_name,data_type,is_nullable,column_default
-              FROM information_schema.columns WHERE table_schema IN ({marks}) ORDER BY table_schema,table_name,ordinal_position''',schemas)
+            cols=records(conn,f'''SELECT col.table_schema,col.table_name,col.column_name,col.data_type,col.is_nullable,col.column_default
+              FROM information_schema.columns col JOIN information_schema.tables tbl
+              ON tbl.table_schema=col.table_schema AND tbl.table_name=col.table_name
+              WHERE col.table_schema IN ({marks}) AND tbl.table_type='BASE TABLE'
+              ORDER BY col.table_schema,col.table_name,col.ordinal_position''',schemas)
             for col in cols:
                 key=(col['table_schema'],col['table_name'])
                 t=result.setdefault(key,{'schema':key[0],'name':key[1],'columns':[],'primaryKey':[],'foreignKeys':[],'indexes':[]})
@@ -193,16 +224,28 @@ class Database:
          ON t.constraint_name=k.constraint_name AND t.table_schema=k.table_schema AND t.table_name=k.table_name
          WHERE t.constraint_type='PRIMARY KEY' AND t.table_schema=%s AND t.table_name=%s''',(schema,table))
         if not pk: raise ValueError('기본키가 있는 테이블만 변경할 수 있습니다.')
-    def preview(self,cid,sql):
+    def cell_preview(self,cid,data):
+        sql,expected=self.cell_edits.update(self.config(cid),data)
+        return self.preview(cid,sql,expected_row=expected)
+    def preview(self,cid,sql,expected_row=None):
         c=self.config(cid)
         if not c.get('allowWrites'): raise ValueError('연결 설정에서 데이터 변경을 허용해야 합니다.')
         p=self.policy(cid,sql)
         if p['kind']=='read':raise ValueError('조회는 실행 버튼을 사용하세요.')
         with session(c,self.store.password(cid)) as conn:
             self._safe_write(c,conn,p)
-            r={'columns':p['columns'],'rows':p['rows'],'rowCount':p['rowCount']} if p['kind']=='insert' else fetch(conn,p['preview'],limit=101)
+            parameters=expected_row.get('parameters') if expected_row else None
+            if parameters:r=fetch(conn,parameters['previewSql'],parameters['previewParams'],limit=101)
+            else:r={'columns':p['columns'],'rows':p['rows'],'rowCount':p['rowCount']} if p['kind']=='insert' else fetch(conn,p['preview'],limit=101)
         if len(r['rows'])>100:raise ValueError('변경 대상이 100행을 초과합니다. WHERE 범위를 줄이세요.')
+        if expected_row is not None and (r['columns']!=expected_row['columns'] or len(r['rows'])!=1
+                or row_fingerprint(r['rows'][0])!=row_fingerprint(expected_row['row'])):
+            raise ValueError('조회 이후 대상 데이터가 바뀌었습니다. 다시 조회한 뒤 편집하세요.')
         payload={'sql':p['sql'],'fingerprint':fingerprint(r['rows'])}
+        if expected_row is not None:
+            payload['cellColumns']=list(expected_row['columns'])
+            payload['cellFingerprint']=row_fingerprint(r['rows'][0])
+            payload['cellParameters']=parameters
         token=self.pending.add(cid,c['revision'],payload)
         return {**r,'token':token,'sql':p['sql'],'kind':p['kind'],'expiresAt':(datetime.now(timezone.utc)+timedelta(seconds=300)).isoformat(),
                 'notice':'아직 변경하지 않았습니다. 적용 시 대상을 재확인합니다. INSERT 기본값과 자동 생성 키는 실행 시 결정됩니다.'}
@@ -215,11 +258,18 @@ class Database:
                 with conn.cursor() as cur:cur.execute('LOCK TABLE '+p['target']+' IN SHARE ROW EXCLUSIVE MODE')
             self._safe_write(c,conn,p)
             if p['kind']!='insert':
-                r=fetch(conn,p['preview']+' FOR UPDATE',limit=101)
-                if len(r['rows'])>100 or fingerprint(r['rows'])!=payload['fingerprint']:
+                parameters=payload.get('cellParameters')
+                r=(fetch(conn,parameters['previewSql']+' FOR UPDATE',parameters['previewParams'],limit=101) if parameters
+                   else fetch(conn,p['preview']+' FOR UPDATE',limit=101))
+                if len(r['rows'])>100 or fingerprint(r['rows'])!=payload['fingerprint'] or (
+                        'cellColumns' in payload and (len(r['rows'])!=1 or r['columns']!=payload['cellColumns']
+                            or row_fingerprint(r['rows'][0])!=payload['cellFingerprint'])):
                     raise ValueError('미리보기 이후 대상 데이터가 바뀌었습니다. 다시 미리보기 하세요.')
             with conn.cursor() as cur:
-                cur.execute(p['sql']); count=cur.rowcount
+                parameters=payload.get('cellParameters')
+                if parameters:cur.execute(parameters['updateSql'],parameters['updateParams'])
+                else:cur.execute(p['sql'])
+                count=cur.rowcount
                 if count<0 or count>100:raise ValueError('변경 행 수가 허용 범위를 벗어나 롤백했습니다.')
             try: conn.commit()
             except Exception as e:

@@ -66,7 +66,7 @@ class Store:
     def _keychain_call(self, method, ident, *args):
         try: return getattr(self._keyring(),method)('db-workbench',ident,*args)
         except Exception: raise ValueError('macOS Keychain operation failed; check Keychain access') from None
-    def save_connection(self, data):
+    def prepare_connection(self, data, for_test=False):
         with self.lock:
             ident = data.get('id') or str(uuid.uuid4()); self._id(ident)
             old = self.connection(ident) if data.get('id') else {}
@@ -80,9 +80,18 @@ class Store:
             if c['environment'] not in ('development','staging','production'): raise ValueError('Invalid environment')
             if c['tls'] not in ('disable','verify'): raise ValueError('Invalid TLS mode')
             if not c['host'] or '\x00' in c['host']: raise ValueError('Host is required')
-            schemas = merged.get('allowedSchemas', [c['database']] if engine=='mariadb' else ['public'])
-            if not isinstance(schemas,list) or not schemas or any(not isinstance(s,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_$]*',s) for s in schemas): raise ValueError('Allowed schemas must be identifier names')
-            if engine=='mariadb' and c['database'] not in schemas: raise ValueError('MariaDB default database must be in allowed schemas')
+            c['database'] = c['database'].strip()
+            if engine=='postgres' and not c['database']: raise ValueError('PostgreSQL 연결에는 데이터베이스 이름이 필요합니다.')
+            defaults = ([c['database']] if c['database'] else []) if engine=='mariadb' else ['public']
+            schemas = merged.get('allowedSchemas', defaults)
+            # Real schema names may need identifier quoting (spaces, hyphens).
+            # SQL generation quotes identifiers; metadata queries bind names as values.
+            if not isinstance(schemas,list) or any(not isinstance(s,str) or not s.strip() or len(s)>128 or any(ord(ch)<32 or ord(ch)==127 for ch in s) for s in schemas):
+                raise ValueError('DB/스키마 이름은 비어 있거나 제어 문자를 포함할 수 없습니다.')
+            # MariaDB server connections can be saved before choosing query scope.
+            if not schemas and not (engine=='mariadb' and not c['database']):
+                raise ValueError('조회할 데이터베이스/스키마를 하나 이상 지정하세요.')
+            if engine=='mariadb' and c['database'] and c['database'] not in schemas: raise ValueError('MariaDB default database must be in allowed schemas')
             c['allowedSchemas'] = schemas
             paths = merged.get('sourcePaths',[])
             if not isinstance(paths,list) or any(not isinstance(p,str) or Path(p).is_absolute() or '..' in Path(p).parts for p in paths): raise ValueError('Source paths must stay inside source root')
@@ -98,13 +107,27 @@ class Store:
             c['ssh'].update(enabled=ssh.get('enabled',False) is True, port=self._port(ssh.get('port',22)))
             if ssh.get('password'): raise ValueError('SSH supports keys or agent authentication only')
             if c['ssh']['enabled'] and not c['ssh']['host']: raise ValueError('SSH host required')
-            password = str(data['password']) if 'password' in data else self.password(ident) if old else ''
+            if for_test and not data.get('password'):
+                # A blank password may reuse credentials only for the same endpoint.
+                identity=('engine','host','port','database','user','ssh','tls','caFile')
+                if old and any(old.get(key)!=c.get(key) for key in identity):
+                    raise ValueError('접속 대상이 변경되었습니다. 테스트할 비밀번호를 직접 입력하세요.')
+                password=self.password(ident) if old else ''
+            else:
+                password = str(data['password']) if 'password' in data else self.password(ident) if old else ''
+            return c,password,old
+    def save_connection(self, data):
+        with self.lock:
+            c,password,old=self.prepare_connection(data)
+            ident=c['id']
             if c['savePassword']: self._keychain_call('set_password',ident,password)
             elif old.get('savePassword'):
                 self._keychain_call('delete_password',ident)
             self._passwords[ident] = password
             configs = [v for v in self._configs() if v['id'] != ident]; configs.append(c)
             self._save(self.root/'connections.json', configs)
+            if old and any(old.get(key)!=c.get(key) for key in ('engine','host','port','database','user','ssh','tls','caFile')):
+                self.write(ident,'catalog',{})
             if old and any(old.get(key)!=c.get(key) for key in ('engine','host','port','database','user','allowedSchemas','ssh')):
                 self.write(ident,'schema',{})
                 self.write(ident,'messages',[])

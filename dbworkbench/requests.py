@@ -1,0 +1,134 @@
+"""Unified requests and replay metadata. Result rows and approval tokens stay transient."""
+import contextlib
+import difflib
+import re
+import uuid
+import sqlglot
+from sqlglot import exp
+from .database import now
+
+SQL_STARTS = {'SELECT','WITH','INSERT','UPDATE','DELETE','REPLACE','CREATE','ALTER','DROP',
+              'TRUNCATE','EXPLAIN','SHOW','DESCRIBE','DESC','SET','CALL','GRANT','REVOKE',
+              'BEGIN','COMMIT','ROLLBACK','COPY','VALUES','USE','EXEC','MERGE'}
+
+
+def classify(text, engine):
+    # Use the tokenizer so comments, quoted identifiers and strings are not prose signals.
+    try:
+        tokens = sqlglot.Dialect.get_or_raise('mysql' if engine == 'mariadb' else 'postgres').tokenizer().tokenize(text)
+    except Exception:
+        first = re.match(r'\s*([A-Za-z]+)', text)
+        return 'sql' if first and first[1].upper() in SQL_STARTS else 'ambiguous'
+    if not tokens:
+        return 'sql'
+    first = tokens[0].text.upper()
+    if re.match(r'(?i)^\s*(?:(?:show|give|tell)\s+me\b|(?:explain|describe)\s+(?:this|the|how|why)\b)', text):
+        return 'natural'
+    if first in SQL_STARTS:
+        # A request about SQL can start with its keyword; do not silently execute it.
+        if any(re.search(r'(설명|보여|알려|해줘|해주세요|싶어)', t.text) and
+               t.token_type.name == 'VAR' for t in tokens):
+            return 'ambiguous'
+        return 'sql'
+    if (first == '(' and any(t.text.upper() in SQL_STARTS for t in tokens[1:3])) or difflib.get_close_matches(first, SQL_STARTS, n=1, cutoff=0.8):
+        return 'sql'
+    if re.search(r'[가-힣]', text) or re.match(r'(?i)^(please|show|find|list|what|how|why|which|give|tell|can|could|explain)\b', text):
+        return 'natural'
+    if re.search(r'(?i)\bFROM\s+\S+|\bWHERE\s+\S+\s*=', text):
+        return 'sql'
+    # Short names and otherwise unclear input require an explicit choice, not a guess.
+    return 'ambiguous'
+
+
+def save_entry(app, cid, entry):
+    with app.store.lock:
+        entries = app.store.read(cid, 'requests', [])
+        entries = [e for e in entries if e['id'] != entry['id']]
+        entries.append(entry)
+        app.store.write(cid, 'requests', entries[-500:])
+
+
+def execute(app, cid, data):
+    text = data.get('input', '')
+    if not isinstance(text, str) or not text.strip() or len(text) > 20000:
+        raise ValueError('SQL 또는 자연어 요청을 1~20,000자로 입력하세요.')
+    mode = data.get('inputType', 'auto')
+    if mode not in ('auto', 'sql', 'natural'):
+        raise ValueError('입력 유형을 확인하세요.')
+    c = app.store.connection(cid)
+    if 'connectionRevision' in data and data['connectionRevision'] != c['revision']:
+        raise ValueError('연결 설정이 변경됐습니다. 화면을 갱신한 뒤 다시 요청하세요.')
+    mode = classify(text, c['engine']) if mode == 'auto' else mode
+    if mode == 'ambiguous' and re.fullmatch(r'(?i)\s*(yes|no|ok|okay|sure|yep|nope)[.!]?\s*', text) and app.store.read(cid, 'messages', []):
+        mode = 'natural'
+    if mode == 'ambiguous':
+        return {'needsInputType': True, 'message': '입력 의도를 확인해 주세요. SQL로 실행할까요, 자연어로 해석할까요?'}
+    entry = dict(id=str(uuid.uuid4()), at=now(), input=text, inputType=mode,
+                 provider=data.get('provider', 'codex') if mode == 'natural' else None,
+                 connectionRevision=c['revision'], status='pending', sql=None)
+    # Persist intent before starting an operation; never include result/preview objects.
+    save_entry(app, cid, entry)
+    response = {'inputType': mode, 'requestId': entry['id']}
+    try:
+        if mode == 'natural':
+            response.update(app.action(cid, 'chat', {'question':text, 'provider':entry['provider'], 'executeRead':False, 'requestId':entry['id'], 'viewContext':data.get('viewContext')}))
+            statement = response['message'].get('sql')
+        else:
+            statement = text
+        if statement:
+            entry['sql'] = statement
+            policy = app.db.policy(cid, statement)
+            response['sql'] = policy['sql']
+            # Display-only formatting; execution and approval continue to use sql.
+            response['formattedSql'] = policy['tree'].sql(
+                dialect='mysql' if c['engine']=='mariadb' else 'postgres', pretty=True, indent=2)
+            entry['sql'] = policy['sql']
+            entry['formattedSql'] = response['formattedSql']
+            if policy['kind'] == 'read':
+                if 'result' not in response:
+                    response['result'] = app.action(cid, 'query', {'sql':policy['sql']})
+            else:
+                response['preview'] = app.action(cid, 'preview', {'sql':policy['sql']})
+        entry['status'] = 'preview' if 'preview' in response else 'success'
+        if 'message' in response:
+            response['message']['executionStatus'] = entry['status']
+            if 'result' in response: response['message']['rowCount'] = response['result']['rowCount']
+    except Exception as error:
+        entry['status'] = 'error'
+        entry['error'] = app.safe_error(cid, error)
+        with contextlib.suppress(Exception):
+            save_entry(app, cid, entry)
+            app.message_outcome(cid, entry['id'], 'error', error=entry['error'])
+        raise
+    try:
+        save_entry(app, cid, entry)
+        app.message_outcome(cid, entry['id'], entry['status'], row_count=response.get('result', {}).get('rowCount'))
+    except Exception:
+        response['historyWarning'] = '요청은 처리했지만 히스토리를 갱신하지 못했습니다.'
+    return response
+
+
+def replay(app, cid, data):
+    entry = next((e for e in app.store.read(cid, 'requests', []) if e['id'] == data.get('requestId')), None)
+    if entry is None:
+        raise ValueError('이 연결에서 요청 기록을 찾지 못했습니다.')
+    if entry['connectionRevision'] != app.store.connection(cid)['revision']:
+        raise ValueError('연결 설정이 바뀐 기록입니다. 내용을 입력창에 복사한 후 대상 DB를 확인해 실행하세요.')
+    return execute(app, cid, {'input':entry['input'], 'inputType':entry['inputType'], 'provider':entry.get('provider')})
+
+
+def browse(app, cid, data):
+    c = app.store.connection(cid)
+    schema, name = data.get('schema'), data.get('table')
+    if not isinstance(schema, str) or not isinstance(name, str) or schema not in c['allowedSchemas']:
+        raise ValueError('허용된 스키마의 테이블을 선택하세요.')
+    table = next((t for t in app.store.read(cid, 'schema', {}).get('tables', [])
+                  if t['schema'] == schema and t['name'] == name), None)
+    if table is None:
+        raise ValueError('테이블 목록을 갱신한 후 다시 선택하세요.')
+    query = exp.select('*').from_(exp.Table(this=exp.to_identifier(name, quoted=True),
+                                         db=exp.to_identifier(schema, quoted=True))).limit(100)
+    if table.get('primaryKey'):
+        query = query.order_by(*(exp.column(key, quoted=True) for key in table['primaryKey']))
+    sql = query.sql(dialect='mysql' if c['engine'] == 'mariadb' else 'postgres')
+    return execute(app, cid, {'input':sql, 'inputType':'sql'})

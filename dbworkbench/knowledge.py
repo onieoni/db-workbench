@@ -25,7 +25,7 @@ def redact(text):
     return text
 
 class Knowledge:
-    def __init__(self, store): self.store = store
+    def __init__(self, store, analysis=None): self.store = store; self.analysis = analysis
     def index_sources(self, ident):
         c = self.store.connection(ident)
         prior = self.store.read(ident,'sources',{})
@@ -70,6 +70,12 @@ class Knowledge:
         return result
     def context(self, ident, question):
         words=set(re.findall(r'\w+',question.lower()))
+        # Keep original terms as well as simple Korean noun+particle variants.
+        for word in list(words):
+            if re.fullmatch(r'[가-힣]+',word):
+                for suffix in ('들을','들의','에서','으로','에게','에는','보다','은','는','을','를','의','이','가','도','들'):
+                    if word.endswith(suffix) and len(word)-len(suffix)>=2:
+                        words.add(word[:-len(suffix)]);break
         blocks=[]
         for f in self.store.read(ident,'source-snapshots',[]):
             for chunk in [f['text'][i:i+3500] for i in range(0,len(f['text']),3500)]:
@@ -78,9 +84,16 @@ class Knowledge:
         for n in self.store.notes(ident):
             text=n['title']+'\n'+n['body']; score=sum(text.lower().count(w) for w in words if len(w)>1)
             blocks.append((score+1,'PERSONAL NOTE '+n['title'],text,'note:'+n['id']))
-        ranked_blocks=sorted(blocks,key=lambda b:b[0],reverse=True)
+        if self.analysis:
+            for document in self.analysis.documents(ident,valid_only=True):
+                for start in range(0,len(document['body']),3500):
+                    chunk=document['title']+'\n'+document['body'][start:start+3500]
+                    score=sum(chunk.lower().count(w) for w in words if len(w)>1)
+                    blocks.append((score+2,'AUTO ANALYSIS '+document['title'],chunk,'analysis:'+document['id']))
+        ranked_blocks=sorted(blocks,key=lambda b:(b[1].startswith('PERSONAL NOTE') and b[0]>1,b[0]),reverse=True)
         matched_docs=' '.join(b[2] for b in ranked_blocks[:8] if b[0]>0).lower()
-        tables=self.store.read(ident,'schema',{}).get('tables',[])
+        from .analysis import structure
+        tables=[structure(t) for t in self.store.read(ident,'schema',{}).get('tables',[])]
         def table_score(table):
             name=str(table.get('name','')).lower()
             names=set(re.findall(r'\w+',name))
@@ -120,11 +133,26 @@ class Knowledge:
                 value=redact(json.dumps(reduced,ensure_ascii=False,separators=(',',':')))
                 if len(value)<remaining-80: details+=value+'\n[Some columns omitted: detail budget]\n'
             else: continue
-        text='ALLOWED SCHEMAS: '+json.dumps(self.store.connection(ident)['allowedSchemas'])+'\n'+redact(names+columns)+details
-        sources=[]
+        documents='';sources=[]
         for _,label,body,path in ranked_blocks:
-            remaining=28000-len(text)
-            if remaining<200: break
-            text+='\n'+label+'\n'+redact(body)[:min(3500,remaining-100)]+'\n'
-            if path not in sources: sources.append(path)
+            remaining=9000-len(documents)
+            if remaining<200:break
+            documents+='\n'+label+'\n'+redact(body)[:min(3500,remaining-len(label)-20)]+'\n'
+            if path not in sources:sources.append(path)
+        text='ALLOWED SCHEMAS: '+json.dumps(self.store.connection(ident)['allowedSchemas'])+'\n'+documents+'\n'+redact(names+columns)+details
         return {'text':text[:28000],'sources':sources}
+
+    def expand_context(self,ident,context,requested):
+        from .analysis import structure
+        if not isinstance(requested,list) or not requested or len(requested)>8:raise ValueError('추가 스키마 요청 범위를 확인하세요.')
+        config=self.store.connection(ident)
+        tables={(t['schema'],t['name']):t for t in self.store.read(ident,'schema',{}).get('tables',[])}
+        selected=[]
+        for request in requested:
+            if not isinstance(request,dict):raise ValueError('추가 스키마 요청 형식이 올바르지 않습니다.')
+            key=(request.get('schema'),request.get('name'))
+            if key[0] not in config['allowedSchemas'] or key not in tables:raise ValueError('AI가 요청한 테이블이 수집된 허용 스키마에 없습니다. 테이블 목록을 갱신하세요.')
+            selected.append(structure(tables[key]))
+        extra='\nREQUESTED SCHEMA (complete collected columns)\n'+redact(json.dumps(selected,ensure_ascii=False))
+        if len(context['text'])+len(extra)>120000:raise ValueError('추가 스키마가 너무 큽니다. 조회 범위를 줄여 주세요.')
+        return {'text':context['text']+extra,'sources':list(context['sources'])}

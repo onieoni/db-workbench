@@ -8,7 +8,22 @@ SAFE_FUNCTIONS = {'COUNT','SUM','AVG','MIN','MAX','COALESCE','IF','IFNULL','NULL
  'SUBSTRING','REPLACE','ABS','ROUND','CEIL','CEILING','FLOOR','MOD','CAST','TRY_CAST',
  'DATE','DATE_TRUNC','DATE_ADD','DATE_SUB','DATEDIFF','DATE_DIFF','EXTRACT','YEAR','MONTH','DAY',
  'CURRENT_DATE','CURRENT_TIMESTAMP','CURRENT_TIME','NOW','TIME_TO_STR','STR_TO_TIME',
- 'ROW_NUMBER','RANK','DENSE_RANK','LAG','LEAD','FIRST_VALUE','LAST_VALUE','GREATEST','LEAST'}
+ 'ROW_NUMBER','RANK','DENSE_RANK','LAG','LEAD','FIRST_VALUE','LAST_VALUE','GREATEST','LEAST',
+ # SQLGlot normalizes PostgreSQL STRING_AGG/BOOL_AND/BOOL_OR to these names.
+ 'GROUP_CONCAT','ARRAY_AGG','LOGICAL_AND','LOGICAL_OR'}
+
+def read_function_examples(engine):
+    """Dialect-specific expressions shared with the AI prompt and policy tests."""
+    common = ('COUNT(*)', 'MIN(price)', 'MAX(price)', 'ROUND(AVG(price), 2)',
+              'COALESCE(price, 0)', 'NULLIF(price, 0)',
+              'CASE WHEN price IS NOT NULL THEN price ELSE 0 END',
+              'ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY price DESC)')
+    if engine == 'mariadb':
+        return common + ("GROUP_CONCAT(DISTINCT name ORDER BY name SEPARATOR ', ')",)
+    if engine == 'postgres':
+        return common + ("STRING_AGG(DISTINCT name, ', ' ORDER BY name)",
+                         'ARRAY_AGG(price ORDER BY price)', 'BOOL_AND(price > 0)', 'BOOL_OR(price > 0)')
+    raise ValueError('Unsupported DB engine')
 
 def literal(node):
     return isinstance(node,(exp.Literal,exp.Null,exp.Boolean)) or (isinstance(node,exp.Neg) and isinstance(node.this,exp.Literal) and not node.this.is_string)
@@ -37,7 +52,9 @@ def analyze(sql, engine, schemas=None):
             raise ValueError('잠금·변수·외부 동작이 포함된 SQL은 지원하지 않습니다.')
         if isinstance(node,exp.Dot) and any(isinstance(n,exp.Func) for n in node.walk()):
             raise ValueError('스키마 지정 함수는 지원하지 않습니다.')
-        if isinstance(node,exp.Func):
+        # SQLGlot models logical/conditional syntax as Func subclasses; operands are still
+        # visited by tree.walk() and must pass the normal safety checks.
+        if isinstance(node,exp.Func) and not isinstance(node,(exp.And,exp.Or,exp.Case,exp.Exists)):
             name=node.name.upper() if isinstance(node,exp.Anonymous) else node.sql_name().upper()
             if name not in SAFE_FUNCTIONS: raise ValueError('지원하지 않는 함수입니다: '+name)
         if isinstance(node,exp.Table):

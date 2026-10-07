@@ -1,8 +1,8 @@
 # HTTP API (all JSON, errors {error:string})
 All API calls use header X-DB-Workbench: 1. POST requests send application/json. GET /api/state returns {connections:[],providers:{codex:bool,claude:bool},defaultSource:string}. Password excluded from GETs.
-Connection fields: id (generated), name, company, project, environment (development/staging/production), engine (mariadb/postgres), host, port, database, allowedSchemas (array, MariaDB default database must be included; PostgreSQL defaults public), user, password (write only, omitted retains), savePassword (bool), allowWrites (bool), tls (disable/verify), caFile, sourceRoot, sourcePaths (array of relative paths), ssh:{enabled,host,port,user,keyFile}.
+Connection fields: id (generated), name, company, project, environment (development/staging/production), engine (mariadb/postgres), host, port, database (optional for MariaDB, required for PostgreSQL), allowedSchemas (array, nonempty MariaDB default database must be included; PostgreSQL defaults public), user, password (write only, omitted retains), savePassword (bool), allowWrites (bool), tls (disable/verify), caFile, sourceRoot, sourcePaths (array of relative paths), ssh:{enabled,host,port,user,keyFile}.
 POST /api/connections body connection -> saved connection. DELETE /api/connections/:id removes config/local data, never remote DB/source.
-GET /api/connections/:id -> {connection,notes:[{id,title,body}],sources:{files:[],changed:[],removed:[],indexedAt},schema:{tables:[],collectedAt},messages:[],history:[]}
+GET /api/connections/:id -> {connection,notes:[{id,title,body}],sources:{files:[],changed:[],removed:[],indexedAt},schema:{tables:[],collectedAt},messages:[],history:[],requests:[],analysis:{scopes:[],job:{}}}
 POST /api/connections/:id/test {} -> {ok:true,version:string}
 POST /api/connections/:id/schema {} -> schema object; tables [{schema,name,columns:[{name,type,nullable,default}],primaryKey:[],foreignKeys:[],indexes:[]}]
 POST /api/connections/:id/sources {} -> {files:[{path,hash}],changed:[],removed:[],indexedAt}
@@ -15,3 +15,77 @@ POST /api/connections/:id/clear-chat {} -> {ok:true}
 Chat runs SELECT automatically after validation. Writes return proposal; preview/confirm are UI actions. Long CLI calls may take 180s; UI shows busy. Read result rows not sent back to models. Source folder default only suggested, never attached to all new connections automatically.
 
 Successful execution may include auditWarning if final local history persistence failed. Confirm records pending intent before any write, and a post-commit history error must not become a failed-commit response.
+
+## Explorer scope selection
+
+MariaDB allows saving `database:"", allowedSchemas:[]` before choosing databases. An empty scope blocks SQL execution and AI queries; schema refresh returns an empty snapshot without contacting the DB. Discovery is allowed and never grants query scope automatically.
+
+- Detail additionally includes `catalog:{schemas:[string],collectedAt}` or `{}` before discovery.
+- `POST /api/connections/:id/discover-scopes {}` lists visible non-system DBs for MariaDB or schemas in the connected PostgreSQL DB, and caches the catalog. Returns the catalog without modifying the connection revision or allowlist. No table data is read.
+- `POST /api/connections/:id/select-scopes {schemas:[string]}` selects names from the discovered catalog or current allowlist and returns the updated connection. Duplicates and unknown names are rejected. An explicit MariaDB default DB must remain selected. Scope changes generate a new revision and invalidate old schema/messages and approval tokens; personal notes remain. An unchanged selection preserves the revision.
+- Physical connection changes clear the cached catalog. Metadata collection includes only `BASE TABLE` objects, not views. Names requiring quoting (e.g. spaces/hyphens) are accepted; metadata binds parameters and generated SQL quotes identifiers.
+
+## Unified workspace
+
+- `POST /api/connections/:id/execute {input,provider?,inputType?:"auto"|"sql"|"natural"}`: returns `{inputType,sql?,formattedSql?,message?,result?,preview?}`. Ambiguous input returns `{needsInputType:true,message}` without executing or recording a request. SQL-looking input never falls back to AI on validation failure. Natural language uses the existing proposal adapter; read SQL executes automatically, writes create a preview only.
+- `POST /api/connections/:id/replay {requestId}`: locates the request in this connection only and verifies its configuration revision. Replays the original input/type/provider, not cached results. Natural language generates a new proposal with current knowledge and time. Writes get a fresh preview/token, never automatic confirmation.
+- `POST /api/connections/:id/browse {schema,table}`: requires the table to exist in the collected schema and belong to the connection allowlist. Builds quoted, engine-specific SELECT with LIMIT 100, ordered by primary key if available, and uses the same execute pipeline.
+
+`requests` contains up to 500 entries: `{id,at,input,inputType,provider,connectionRevision,status,sql,formattedSql?,error?}`. Status is pending/success/preview/error. Pending after interruption does not imply successful execution. Entries store neither result rows nor preview rows/tokens. Existing `history` remains the separate execution audit. `historyWarning` reports post-operation request-history persistence failure without reporting an already completed operation as failed.
+
+Browser history clicks only load the original `input` into the editor; they do not call `replay` or execute SQL. Execution starts on the explicit run action. `formattedSql` is a display-only, dialect-aware pretty rendering of the validated SQL; execution still uses `sql`. New request history entries retain the formatted value; older entries fall back to their original SQL.
+
+## Draft connection test and result tabs
+
+`POST /api/connections/test` accepts the same connection fields as save, with optional existing `id`, and returns `{ok:true,version}`. Validation and read-only connectivity testing use the draft values, without persisting connections, changing revisions, or writing Keychain entries. For existing connections an omitted/blank password reuses the saved secret only when engine/host/port/database/user/SSH/TLS identity is unchanged. An edited endpoint requires an explicit password. Test errors redact the supplied and cached passwords. The legacy saved-connection `/:id/test` remains available.
+
+The browser keeps result tabs only in page memory. Each execute/replay/browse opens a tab (ambiguous input creates no retained tab); switching tabs never executes SQL or changes the editor. Tabs hold display results, not approval tokens, and clear on connection change/reload. Closing tabs does not delete request history.
+
+## Structure analysis
+
+- `POST /api/connections/:id/analysis-start {scopes:[string],provider:"codex"|"claude"}` validates allowed scopes, starts a per-connection background job and returns status. Collection is metadata-only. Selected tables are described in bounded batches and published as an immutable Markdown generation plus an atomic `analysis.json` manifest. An existing active job prevents duplicates.
+- `POST /api/connections/:id/analysis-status {}` returns `{job:{state,phase?,done?,total?,cancel?,error?},scopes:[{name,at,provider,stale,files:[{id,title,table}]}]}`. Job states are idle/running/success/error/cancelled. Runtime jobs do not survive server restart; previously published docs do.
+- `POST /api/connections/:id/analysis-cancel {}` requests cancellation at the next checkpoint, including immediately before publication. A running CLI call may take up to 180 seconds to finish.
+- `POST /api/connections/:id/analysis-document {id}` returns `{title,body}` for a generated Markdown document in that connection. The UI renders it as text, never executable HTML.
+
+Generated files live in `<data-root>/<connection-id>/generated/<generation-uuid>/<sha256>.md`. Only the current manifest is retrieved; old generations remain on disk. Personal Markdown and configured baseline repos are untouched. Staleness uses target identity and fingerprints of all scopes involved in the document's relations, evaluated against the latest collected snapshot (no live monitoring). Outdated documents remain viewable but are excluded from prompts.
+
+Provider proposals may include `tables:[{schema,name}]` with `sql:null` to request full collected structure. The chat pipeline verifies allowlists and table existence, expands bounded context, and retries at most twice. Providers cannot execute introspection or arbitrary tools. Same-name relation candidates are not proven FK/cardinality constraints. Row data, credential configuration and column defaults are excluded from analysis inputs.
+
+
+## Grid cell editing
+
+Eligible `query` results include `edit: {token, schema, table, columns, values}`. This also appears at `result.edit` in `execute` and `browse` responses. `columns` lists supported editable non-PK fields as `{name,type,nullable}`; `values` contains exact strings or null aligned with all result rows/columns. Tokens bind a server-owned original row snapshot to a connection revision, live in memory for 15 minutes, and are bounded to 32 result snapshots. No editing metadata is persisted in request history.
+
+`POST /api/connections/{id}/cell-preview` accepts `{editToken,rowIndex,column,value,isNull}`. `value` is a string (maximum 10,000 characters), `isNull` is boolean, and `rowIndex` is a zero-based index into the displayed result. The server resolves the table/PK/original values from the token, validates the scalar type, checks that the whole original row is unchanged, and returns the existing flat preview response. It never applies a change. Client SQL, target names, keys and original values are not trusted.
+
+`POST .../confirm` still requires explicit user confirmation and a fresh one-use approval token. It revalidates the row and column layout in the write transaction. Cell values and PK predicates use driver parameters; literal SQL is retained for policy checks, preview and auditing. Existing per-engine transaction and `_safe_write` restrictions remain in force. The frontend refreshes the original read in the same tab after a successful commit and reports refresh failures separately from write success.
+
+Grid editing currently requires an allowed writable connection, known primary key, exact full-column metadata/result alignment and a direct single-table raw-star SELECT; joins, CTEs, derived queries, aggregation, DISTINCT and projected expressions remain read-only. This endpoint edits one non-PK scalar cell per confirmation.
+
+
+## Conversation context and execution outcomes
+
+`POST /connections/{id}/execute` optionally accepts `connectionRevision` and `viewContext`:
+
+```json
+{
+  "input": "그 사용자만 조회해줘",
+  "provider": "claude",
+  "inputType": "auto",
+  "connectionRevision": "current-revision",
+  "viewContext": {
+    "connectionId": "current-connection-id",
+    "revision": "current-revision",
+    "sql": "SELECT * FROM allowed_schema.users"
+  }
+}
+```
+
+The view descriptor must match the connection/revision and pass the normal SQL policy as a read. Extra row/column payloads are ignored; result rows are never added to model context. Omit or use null when no read result is active. Explicit SQL classification remains in force; short English acknowledgements such as `yes` are conversational only when prior dialogue exists.
+
+Execute responses include a server-generated `requestId`; natural-language user/assistant messages carry the same ID. Assistant messages record `executionStatus` (`success`, `preview`, `error`) and optional `rowCount` or sanitized `executionError`. The query result/preview objects and approval tokens never enter messages. A successful explicit confirm adds a `kind: operation`, `executionStatus: applied` message with the approved SQL and affected row count. Failure to save this ancillary message does not cause a committed write to be retried.
+
+`POST /connections/{id}/clear-chat` resets only that connection's messages. It does not clear request/audit history, notes or database data. Existing single-use confirmation checks remain authoritative.
+
+Clients keep the active result during dialogue, failed execution and write previews. Create a result tab only when `result` exists; `message` alone belongs to conversation. Result links are page-local navigation, never automatic replay.

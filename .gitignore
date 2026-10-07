@@ -4,3 +4,12 @@ __pycache__/
 .DS_Store
 .superpowers/
 .playwright/
+
+# Local credentials and application data
+.env
+.env.*
+!.env.example
+.db-workbench/
+*.db
+*.sqlite
+*.sqlite3

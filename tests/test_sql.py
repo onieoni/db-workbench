@@ -31,6 +31,96 @@ class PolicyTests(unittest.TestCase):
         analyze('SELECT * FROM allowed.t','postgres',['allowed'])
         with self.assertRaises(ValueError): analyze('SELECT * FROM secret.t','postgres',['allowed'])
 
+    def test_price_aggregates_preserve_dialect_and_ordering(self):
+        cases = [
+            ('mariadb', "SELECT GROUP_CONCAT(DISTINCT name ORDER BY name SEPARATOR ', ') FROM products", 'GROUP_CONCAT'),
+            ('postgres', "SELECT STRING_AGG(DISTINCT name, ', ' ORDER BY name) FROM products", 'STRING_AGG'),
+            ('postgres', 'SELECT ARRAY_AGG(DISTINCT price ORDER BY price) FROM products', 'ARRAY_AGG'),
+            ('postgres', 'SELECT BOOL_OR(price > 0), BOOL_AND(price > 0) FROM products', 'BOOL_OR'),
+        ]
+        for engine, sql, function in cases:
+            with self.subTest(engine=engine, sql=sql):
+                result = analyze(sql, engine)
+                self.assertEqual(result['kind'], 'read')
+                self.assertIn(function + '(', result['sql'])
+                if 'ORDER BY' in sql:
+                    self.assertIn('ORDER BY', result['sql'])
+                    self.assertIn('DISTINCT', result['sql'])
+                self.assertEqual(analyze(result['sql'], engine)['sql'], result['sql'])
+
+    def test_every_ai_expression_example_passes_the_actual_policy(self):
+        from dbworkbench.sql_policy import read_function_examples
+        for engine in ('mariadb', 'postgres'):
+            for expression in read_function_examples(engine):
+                with self.subTest(engine=engine, expression=expression):
+                    result = analyze('SELECT ' + expression + ' FROM products', engine)
+                    self.assertEqual(result['kind'], 'read')
+
+    def test_case_exists_and_common_price_query_shapes(self):
+        queries = [
+            "SELECT CASE WHEN price > 0 THEN price ELSE NULL END FROM products",
+            "SELECT * FROM products p WHERE EXISTS (SELECT 1 FROM prices r WHERE r.product_id=p.id AND r.price > 0)",
+            "SELECT COUNT(DISTINCT id), MIN(price), MAX(price), ROUND(AVG(price), 2) FROM products WHERE name LIKE '%carrot%'",
+            "WITH ranked AS (SELECT id, price, ROW_NUMBER() OVER (PARTITION BY id ORDER BY measured_at DESC) AS rn FROM prices) SELECT * FROM ranked WHERE rn=1 AND price IS NOT NULL",
+        ]
+        for engine in ('mariadb', 'postgres'):
+            for sql in queries:
+                with self.subTest(engine=engine, sql=sql):
+                    self.assertEqual(analyze(sql, engine)['kind'], 'read')
+
+    def test_new_read_constructs_keep_security_boundaries(self):
+        for engine in ('mariadb', 'postgres'):
+            aggregate = "GROUP_CONCAT({})" if engine == 'mariadb' else "STRING_AGG({}, ',')"
+            queries = [
+                'SELECT ' + aggregate.format('untrusted_function(name)') + ' FROM allowed.products',
+                'SELECT ' + aggregate.format("evil.lower(name)") + ' FROM allowed.products',
+                "SELECT CASE WHEN id=1 THEN untrusted_function(name) ELSE name END FROM allowed.products",
+                "SELECT * FROM allowed.products WHERE EXISTS (SELECT untrusted_function(name) FROM allowed.prices)",
+                "SELECT * FROM allowed.products WHERE EXISTS (SELECT 1 FROM secret.prices)",
+                "SELECT * FROM allowed.products WHERE EXISTS (SELECT 1 FROM allowed.prices FOR UPDATE)",
+                "DELETE FROM allowed.products WHERE EXISTS (SELECT 1 FROM allowed.prices)",
+                "UPDATE allowed.products SET price=CASE WHEN id=1 THEN 0 ELSE 100 END WHERE id=1",
+            ]
+            for sql in queries:
+                with self.subTest(engine=engine, sql=sql), self.assertRaises(ValueError):
+                    analyze(sql, engine, ['allowed'])
+
+    def test_boolean_operators_in_reads(self):
+        queries = [
+            "SELECT * FROM products WHERE price > 0 AND (name = 'carrot' OR name = 'onion')",
+            "SELECT * FROM products WHERE NOT (price = 0 OR name IS NULL)",
+            "SELECT p.id FROM products p JOIN prices r ON p.id = r.product_id AND r.price > 0",
+            "SELECT name, COUNT(*) FROM products GROUP BY name HAVING COUNT(*) > 1 AND MAX(price) > 0",
+        ]
+        for engine in ('mariadb', 'postgres'):
+            for sql in queries:
+                with self.subTest(engine=engine, sql=sql):
+                    result = analyze(sql, engine)
+                    self.assertEqual(result['kind'], 'read')
+                    self.assertIn('LIMIT 501', result['sql'])
+
+    def test_boolean_operators_in_write_previews(self):
+        for engine in ('mariadb', 'postgres'):
+            for statement, kind in (("UPDATE products SET price=100", 'update'),
+                                    ('DELETE FROM products', 'delete')):
+                with self.subTest(engine=engine, kind=kind):
+                    result = analyze(statement + " WHERE id=1 AND (status='new' OR status='old')", engine)
+                    self.assertEqual(result['kind'], kind)
+                    self.assertIn("id = 1 AND (status = 'new' OR status = 'old')", result['preview'])
+                    self.assertIn('LIMIT 101', result['preview'])
+
+    def test_boolean_conditions_still_inspect_nested_functions(self):
+        for engine, function in (('mariadb', 'SLEEP(4)'), ('postgres', "PG_READ_FILE('/tmp/x')")):
+            for operator in ('AND', 'OR'):
+                with self.subTest(engine=engine, operator=operator):
+                    with self.assertRaisesRegex(ValueError, '지원하지 않는 함수입니다: ' + function.split('(')[0]):
+                        analyze('SELECT * FROM products WHERE id=1 ' + operator + ' (' + function + ' IS NULL)', engine)
+
+    def test_boolean_write_conditions_still_reject_tautologies(self):
+        for engine in ('mariadb', 'postgres'):
+            with self.subTest(engine=engine), self.assertRaisesRegex(ValueError, 'WHERE 조건이 필요합니다'):
+                analyze('DELETE FROM products WHERE id=1 OR 1=1', engine)
+
 if __name__=='__main__': unittest.main()
 
 class QualifiedFunctionTests(unittest.TestCase):
