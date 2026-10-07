@@ -6,6 +6,8 @@ from sqlglot import exp
 SAFE_FUNCTIONS = {'COUNT','SUM','AVG','MIN','MAX','COALESCE','IF','IFNULL','NULLIF',
  'CONCAT','CONCAT_WS','LOWER','UPPER','LENGTH','CHAR_LENGTH','TRIM','LTRIM','RTRIM',
  'SUBSTRING','REPLACE','ABS','ROUND','CEIL','CEILING','FLOOR','MOD','CAST','TRY_CAST',
+ # Pure numeric built-ins used by Haversine radius queries in both dialects.
+ 'ASIN','SIN','COS','RADIANS','SQRT','POWER',
  'DATE','DATE_TRUNC','DATE_ADD','DATE_SUB','DATEDIFF','DATE_DIFF','EXTRACT','YEAR','MONTH','DAY',
  'CURRENT_DATE','CURRENT_TIMESTAMP','CURRENT_TIME','NOW','TIME_TO_STR','STR_TO_TIME',
  'ROW_NUMBER','RANK','DENSE_RANK','LAG','LEAD','FIRST_VALUE','LAST_VALUE','GREATEST','LEAST',
@@ -16,6 +18,7 @@ def read_function_examples(engine):
     """Dialect-specific expressions shared with the AI prompt and policy tests."""
     common = ('COUNT(*)', 'MIN(price)', 'MAX(price)', 'ROUND(AVG(price), 2)',
               'COALESCE(price, 0)', 'NULLIF(price, 0)',
+              'ASIN(LEAST(1, SQRT(POWER(SIN(RADIANS(angle)), 2))))', 'COS(RADIANS(angle))',
               'CASE WHEN price IS NOT NULL THEN price ELSE 0 END',
               'ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY price DESC)')
     if engine == 'mariadb':

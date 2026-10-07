@@ -56,6 +56,39 @@ class PolicyTests(unittest.TestCase):
                     result = analyze('SELECT ' + expression + ' FROM products', engine)
                     self.assertEqual(result['kind'], 'read')
 
+    def test_two_km_haversine_price_query(self):
+        # Synthetic coordinates and tables; no company database is contacted.
+        sql = """WITH nearby AS (
+            SELECT name, price, 6371 * 2 * ASIN(LEAST(1, SQRT(
+                POWER(SIN(RADIANS(latitude - 37) / 2), 2)
+                + COS(RADIANS(37)) * COS(RADIANS(latitude))
+                * POWER(SIN(RADIANS(longitude - 127) / 2), 2)
+            ))) AS distance_km FROM allowed.products
+        ) SELECT name, price, distance_km FROM nearby
+          WHERE name = 'carrot' AND distance_km <= 2 ORDER BY distance_km"""
+        for engine in ('postgres', 'mariadb'):
+            with self.subTest(engine=engine):
+                result = analyze(sql, engine, ['allowed'])
+                self.assertEqual(result['kind'], 'read')
+                self.assertIn('distance_km <= 2', result['sql'])
+                self.assertIn('LIMIT 501', result['sql'])
+                self.assertEqual(analyze(result['sql'], engine, ['allowed'])['sql'], result['sql'])
+
+    def test_distance_functions_preserve_security_boundaries(self):
+        queries = [
+            'SELECT ASIN(untrusted_function(latitude)) FROM allowed.products',
+            'SELECT evil.asin(latitude) FROM allowed.products',
+            'SELECT ASIN(latitude) FROM secret.products',
+            'SELECT ASIN(latitude) FROM allowed.products FOR UPDATE',
+            'UPDATE allowed.products SET price=ASIN(0) WHERE id=1',
+            'DELETE FROM allowed.products WHERE ASIN(latitude) < 1',
+            'INSERT INTO allowed.products (price) VALUES (ASIN(0))',
+        ]
+        for engine in ('postgres', 'mariadb'):
+            for sql in queries:
+                with self.subTest(engine=engine, sql=sql), self.assertRaises(ValueError):
+                    analyze(sql, engine, ['allowed'])
+
     def test_case_exists_and_common_price_query_shapes(self):
         queries = [
             "SELECT CASE WHEN price > 0 THEN price ELSE NULL END FROM products",
