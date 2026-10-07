@@ -10,3 +10,5 @@ Personal loopback-only Python app. See README.md and docs/superpowers/specs/2026
 - Run `.venv/bin/python -m unittest discover -s tests`, Python compilation, and `node --check dbworkbench/static/app.js` before completion.
 - Never use live company databases for tests without explicit target authorization. Offline transaction fixtures are not vendor integration tests.
 - Default branch prefix for new work: codex/.
+
+- After completing and verifying a user-requested change in this repository, commit the scoped changes and push the current development branch to the personal GitHub remote. This is standing user authorization; do not ask again for each completed change. Preserve unrelated edits and never force-push. Release publication and app updates use a separate release workflow once configured; a development push alone is not a deployment.
