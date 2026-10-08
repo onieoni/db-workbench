@@ -125,3 +125,11 @@ The UI's **새 조회** action returns attention to the bottom editor without ca
 | deactivate | `memoryId`, `expectedVersion`, `connectionRevision` → 새 이력 버전 생성 후 검색에서 제외 |
 
 최대 후보 3개, 테이블 8개, 테이블별 컬럼 32개, 근거 3개. 오래된 후보·연결·대상 버전은 HTTP 400으로 거절한다. 판정 작업은 대기열 30개·작업자 2개·DB별 동시 1개로 제한하며 종료된 작업은 자동 재전송하지 않는다. Jev 모델/정책 버전과 점수는 후보에 기록한다. 낮은 확신이나 실패는 직접 검토 없이는 승인할 수 없다.
+
+### 개선 피드백
+
+- `memory-feedback`: `connectionRevision`, `category`, `expected`(1–2000자)와 관련 대상을 보낸다. 대상은 `requestId`, 또는 `requestId+candidateId+candidateRevision`, 또는 `memoryId+version`이다. 유형은 `missed`, `unnecessary`, `wrong_target`, `not_used`, `wrong_query`다.
+- 서버가 해당 연결의 대상을 검증하고 당시 후보 내용·판정 또는 기억 버전을 기록한다. 요청만 연결하면 대화 원문은 복사하지 않는다. 동일 내용 재전송은 같은 기록을 반환한다.
+- `memory-feedback-update`: `connectionRevision`, `feedbackId`, `feedbackRevision`, `status`(`open/reviewing/resolved/deferred`), `note`(1–2000자). 오래된 revision은 거절하고 처리 이력을 보존한다.
+- `memory-status.feedback`: 기록 목록. 연결별 `memory-feedback.json`에 저장하며 최대 1000건, 건별 처리 이력 최대 100개다. 한도 도달 시 기존 자료를 삭제하지 않고 오류를 반환한다.
+- 피드백은 검색·기억 승인·Jev 프롬프트에 자동 포함되지 않는다. 조회 행·접속 정보·전체 대화는 자동 수집하지 않는다. 해결 표시는 수동 처리 기록이며 코드나 모델을 자동 변경하지 않는다.

@@ -84,7 +84,7 @@ class App:
                 self.memory_jobs.recover(cid)
                 return self.memory.status(cid)
             if action=='memory-document':return self.memory.document(cid,data.get('memoryId'),data.get('version'))
-            operations={'memory-accept':'accept','memory-edit':'edit','memory-dismiss':'dismiss','memory-revert':'revert','memory-review':'review','memory-deactivate':'deactivate'}
+            operations={'memory-feedback':'feedback','memory-feedback-update':'feedback_update','memory-accept':'accept','memory-edit':'edit','memory-dismiss':'dismiss','memory-revert':'revert','memory-review':'review','memory-deactivate':'deactivate'}
             if action in operations:return getattr(self.memory,operations[action])(cid,data)
             if action=='memory-retry':
                 with s.lock:

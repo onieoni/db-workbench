@@ -239,4 +239,47 @@ class MemoryStore:
                 try:self._read_version(cid,mid,version,meta)
                 except ValueError:valid=False
                 memories.append({'memoryId':mid,'version':version,'title':meta['title'],'tables':meta['tables'],'needsReview':not valid,'disabled':record.get('disabled',False),'versions':[int(v) for v in record['versions']]})
-            return {'candidates':candidates[-100:],'memories':memories}
+            return {'candidates':candidates[-100:],'memories':memories,'feedback':[{k:v for k,v in r.items() if k!='signature'} for r in self.store.read(cid,'memory-feedback',[])]}
+
+    def feedback(self,cid,data):
+        """Record an explicit user report, never promote it into query knowledge."""
+        with self.store.lock:
+            config=self.store.connection(cid)
+            if data.get('connectionRevision')!=config['revision']:raise ValueError('DB 설정이 변경되었습니다. 다시 확인하세요.')
+            category=data.get('category')
+            if category not in {'missed','unnecessary','wrong_target','not_used','wrong_query'}:raise ValueError('피드백 유형을 선택하세요.')
+            expected=self._clean(cid,data.get('expected'),2000)
+            manifest=self._manifest(cid);source={};request_id=data.get('requestId')
+            if data.get('candidateId'):
+                candidate=self._candidate(cid,manifest,data,False)
+                if request_id!=candidate['requestId']:raise ValueError('관련 요청이 일치하지 않습니다.')
+                source={k:copy.deepcopy(candidate[k]) for k in ('title','body','state','decision','targetId','targetVersion') if k in candidate}
+                source.update(candidateId=candidate['id'],candidateRevision=candidate['revision'])
+                if candidate.get('saved'):source.update(copy.deepcopy(candidate['saved']))
+            elif data.get('memoryId'):
+                doc=self.document(cid,data['memoryId'],data.get('version'))
+                if type(data.get('version')) is not int:raise ValueError('기억 버전을 선택하세요.')
+                source={k:copy.deepcopy(doc[k]) for k in ('memoryId','version','title','body')}
+                request_id=doc.get('requestId')
+            elif not request_id or not any(m.get('requestId')==request_id for m in self.store.read(cid,'messages',[])):
+                raise ValueError('관련 대화를 찾을 수 없습니다.')
+            reports=self.store.read(cid,'memory-feedback',[])
+            signature=digest({'connectionRevision':config['revision'],'requestId':request_id,'source':source,'category':category,'expected':expected})
+            duplicate=next((r for r in reports if r['signature']==signature),None)
+            if duplicate:return copy.deepcopy(duplicate)
+            if len(reports)>=1000:raise ValueError('피드백 저장 한도에 도달했습니다. 기존 기록을 확인하세요.')
+            report=dict(id=fresh(),revision=fresh(),at=now(),connectionRevision=config['revision'],requestId=request_id,category=category,expected=expected,status='open',history=[{'status':'open','at':now(),'note':''}],signature=signature,**source)
+            reports.append(report);self.store.write(cid,'memory-feedback',reports);return copy.deepcopy(report)
+
+    def feedback_update(self,cid,data):
+        with self.store.lock:
+            if data.get('connectionRevision')!=self.store.connection(cid)['revision']:raise ValueError('DB 설정이 변경되었습니다.')
+            reports=self.store.read(cid,'memory-feedback',[])
+            report=next((r for r in reports if r['id']==data.get('feedbackId')),None)
+            if not report or report['revision']!=data.get('feedbackRevision'):raise ValueError('피드백 기록이 변경되었습니다. 다시 확인하세요.')
+            status=data.get('status')
+            if status not in {'open','reviewing','resolved','deferred'}:raise ValueError('처리 상태를 확인하세요.')
+            note=self._clean(cid,data.get('note'),2000)
+            if len(report['history'])>=100:raise ValueError('처리 이력 한도에 도달했습니다.')
+            report['status']=status;report['revision']=fresh();report['history'].append({'status':status,'at':now(),'note':note})
+            self.store.write(cid,'memory-feedback',reports);return copy.deepcopy(report)
