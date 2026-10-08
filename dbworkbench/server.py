@@ -14,6 +14,7 @@ from .database import Database, now
 from . import providers, requests, location
 from .analysis import Analysis
 from .updates import Updates
+from .lookup_workflow import Lookups, script_request
 from .progress import Progress
 from .documents import Documents
 from .memory import MemoryStore
@@ -27,7 +28,7 @@ DEFAULT_SOURCE='/Users/selee/dev/davinci-ragllm-documents/src_docs'
 class App:
     def __init__(self,root):
         self.store=Store(root); self.db=Database(self.store); self.analysis=Analysis(self); self.knowledge=Knowledge(self.store,self.analysis)
-        self.locks={}; self.lock=threading.Lock(); self.updates=Updates(); self.progress=Progress()
+        self.locks={}; self.lock=threading.Lock(); self.updates=Updates(); self.progress=Progress(); self.lookups=Lookups(self)
         self.jev=JevClient()
         def secrets():
             try:return self.jev.secret_values()
@@ -193,6 +194,7 @@ class App:
             if interview_id:self.analysis.question(cid,interview_id)
             recent='\n'.join(str(m.get(key) or '')[:4000] for m in history for key in ('text','sql','viewSql'))
             context=self.knowledge.context(cid,question+'\n'+view_sql+'\n'+recent[:40000])
+            if script_request(question,history):context['text']+='\nOUTPUT MODE: produce INSERT statements as SELECT result strings only. Do not propose a write operation.'
             if view_sql:context['text']+='\nCURRENT VIEW (SQL only; no result rows; context is not authorization to change all rows)\n'+redact(view_sql)
             request_id=data.get('requestId')
             user_message={'role':'user','text':question,'at':now(),'requestId':request_id,'conversationId':conversation_id,'conversationRootRequestId':root_request,'viewSql':view_sql}
@@ -202,24 +204,44 @@ class App:
             evidence=[{'requestId':m['requestId'],'text':self.safe_text(cid,m['text'])} for m in history if m.get('role')=='user' and m.get('requestId')]
             evidence.append({'requestId':'CURRENT','text':self.safe_text(cid,question)})
             try:
-                self.progress.stage('model')
-                proposal=providers.propose(data.get('provider','codex'),question,context,history,c['engine'],memory_evidence=evidence,interview=bool(interview_id))
-                if interview_id:
-                    if proposal.get('sql'):proposal['text']='업무 확인 대화에서는 SQL을 실행하지 않습니다. 조회하려면 아래 입력창에서 새 요청을 시작하세요.'
-                    proposal={**proposal,'sql':None,'tables':[],'location':None}
-                for _ in range(2):
+                evidence_rows=[] if interview_id else self.lookups.get(cid,conversation_id)
+                binding=self.lookups.binding(cid);seen=set();lookup_count=0;lookup_choices=None
+                for attempt in range(4):
+                    self.progress.stage('model')
+                    proposal=providers.propose(data.get('provider','codex'),question,self.lookups.context(context,evidence_rows),history,c['engine'],memory_evidence=evidence,interview=bool(interview_id))
+                    if interview_id:
+                        if proposal.get('sql'):proposal['text']='업무 확인 대화에서는 SQL을 실행하지 않습니다. 조회하려면 아래 입력창에서 새 요청을 시작하세요.'
+                        proposal={**proposal,'sql':None,'tables':[],'location':None,'lookup':False};break
+                    if proposal.get('lookup'):
+                        if lookup_count>=2 or attempt==3:
+                            proposal={'text':'중간 확인 한도에 도달했습니다. 대상 이름이나 ID를 더 구체적으로 알려주세요.','sql':None};break
+                        sql=proposal.get('sql')
+                        if not sql or sql in seen:raise ValueError('같은 중간 조회를 반복했습니다. 대상이나 조건을 구체적으로 알려주세요.')
+                        if binding!=self.lookups.binding(cid):raise ValueError('DB 구조가 변경되었습니다. 새 질문으로 다시 확인하세요.')
+                        seen.add(sql);lookup_count+=1;self.progress.stage('lookup')
+                        found=self.lookups.run(cid,sql);evidence_rows=(evidence_rows+[found])[-2:]
+                        self.lookups.remember(cid,conversation_id,evidence_rows,binding)
+                        if found['tooMany'] or len(found['rows'])!=1:
+                            if found['tooMany']:clarification='일치하는 대상이 10개를 초과합니다. 이름·별칭 조건을 더 구체적으로 알려주세요.'
+                            elif not found['rows']:clarification='일치하는 대상을 찾지 못했습니다. 이름·별칭이나 ID를 확인해 주세요.'
+                            else:
+                                lookup_choices={'columns':found['columns'],'rows':found['rows']}
+                                clarification='여러 후보를 찾았습니다. 아래 임시 후보 목록에서 사용할 대상의 ID나 정확한 이름을 알려주세요.'
+                            proposal={'text':clarification,'sql':None};break
+                        continue
                     if proposal.get('sql') or not proposal.get('tables'):break
+                    if attempt==3:
+                        proposal={'text':'상세 스키마 확인 한도에 도달했습니다. 조회 범위를 더 구체적으로 알려주세요.','sql':None};break
                     self.progress.stage('schema')
                     context=self.knowledge.expand_context(cid,context,proposal['tables'])
-                    self.progress.stage('model')
-                    proposal=providers.propose(data.get('provider','codex'),question,context,history,c['engine'],memory_evidence=evidence,interview=bool(interview_id))
-                if proposal.get('tables') and not proposal.get('sql'):
-                    proposal={'text':'상세 스키마를 추가로 확인했지만 조회 범위를 확정하지 못했습니다. 필요한 상품 또는 가격 기준을 조금 더 구체적으로 알려주세요.','sql':None}
+                if binding!=self.lookups.binding(cid):raise ValueError('DB 구조가 변경되었습니다. 새 질문으로 다시 확인하세요.')
                 self.progress.stage('validation')
                 proposal=location.prepare(proposal,question,history,context,s.read(cid,'schema',{}),c['engine'])
                 sql=proposal.get('sql')
                 try:
                     p=self.db.policy(cid,sql) if sql else None
+                    if p and p['kind']!='read' and script_request(question,history):
+                        raise ValueError('INSERT 문장 생성 요청에는 DB 변경을 실행하지 않습니다. INSERT 문자열을 반환하는 SELECT로 요청해 주세요.')
                 except ValueError as error:
                     raise requests.RejectedProposal(str(error),self.safe_text(cid,sql)) from error
                 message={'role':'assistant','text':proposal['text'],'sql':p['sql'] if p else None,
@@ -233,6 +255,7 @@ class App:
                         message['memoryWarning']='기억 후보를 준비하지 못했습니다. 조회 결과에는 영향이 없습니다.'
                 elif proposal.get('memoryWarning'):message['memoryWarning']=proposal['memoryWarning']
                 self.message(cid,message); response={'message':message}
+                if lookup_choices:response['lookupChoices']=lookup_choices
                 if p and p['kind']=='read' and data.get('executeRead',True):
                     response['result']=self.action(cid,'query',{'sql':p['sql']})
                 return response

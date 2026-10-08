@@ -14,6 +14,8 @@ SAFE_FUNCTIONS = {'COUNT','SUM','AVG','MIN','MAX','COALESCE','IF','IFNULL','NULL
  # SQLGlot normalizes PostgreSQL STRING_AGG/BOOL_AND/BOOL_OR to these names.
  'GROUP_CONCAT','ARRAY_AGG','LOGICAL_AND','LOGICAL_OR'}
 
+ENGINE_FUNCTIONS={'mariadb':{'QUOTE'},'postgres':{'QUOTE_LITERAL','QUOTE_NULLABLE'}}
+
 def read_function_examples(engine):
     """Dialect-specific expressions shared with the AI prompt and policy tests."""
     common = ('COUNT(*)', 'MIN(price)', 'MAX(price)', 'ROUND(AVG(price), 2)',
@@ -23,9 +25,9 @@ def read_function_examples(engine):
               'CASE WHEN price IS NOT NULL THEN price ELSE 0 END',
               'ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY price DESC)')
     if engine == 'mariadb':
-        return common + ("GROUP_CONCAT(DISTINCT name ORDER BY name SEPARATOR ', ')",)
+        return common + ("QUOTE(name)", "GROUP_CONCAT(DISTINCT name ORDER BY name SEPARATOR ', ')",)
     if engine == 'postgres':
-        return common + ("STRING_AGG(DISTINCT name, ', ' ORDER BY name)",
+        return common + ("QUOTE_NULLABLE(name)", "QUOTE_LITERAL(name)", "STRING_AGG(DISTINCT name, ', ' ORDER BY name)",
                          'ARRAY_AGG(price ORDER BY price)', 'BOOL_AND(price > 0)', 'BOOL_OR(price > 0)')
     raise ValueError('Unsupported DB engine')
 
@@ -60,7 +62,7 @@ def analyze(sql, engine, schemas=None):
         # visited by tree.walk() and must pass the normal safety checks.
         if isinstance(node,exp.Func) and not isinstance(node,(exp.And,exp.Or,exp.Case,exp.Exists)):
             name=node.name.upper() if isinstance(node,exp.Anonymous) else node.sql_name().upper()
-            if name not in SAFE_FUNCTIONS: raise ValueError('지원하지 않는 함수입니다: '+name)
+            if name not in SAFE_FUNCTIONS | ENGINE_FUNCTIONS[engine]: raise ValueError('지원하지 않는 함수입니다: '+name)
         if isinstance(node,exp.Table):
             if not isinstance(node.this,exp.Identifier) or node.catalog: raise ValueError('지원하지 않는 테이블 참조입니다.')
             if schemas is not None and node.db and node.db not in schemas: raise ValueError('연결에 허용하지 않은 DB/스키마입니다: '+node.db)

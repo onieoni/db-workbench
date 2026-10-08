@@ -26,6 +26,10 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         conn.execute('CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT, amount INTEGER)')
         conn.executemany('INSERT INTO orders VALUES (?,?,?)',[(i,'고객 '+str(i),i*1000) for i in range(1,151)])
         conn.execute('CREATE TABLE empty_table (id INTEGER PRIMARY KEY)')
+        conn.execute('CREATE TABLE domain_master (domain_id INTEGER, domain_name TEXT, domain_alias TEXT)')
+        conn.execute("INSERT INTO domain_master VALUES (52,'aT','aT_2026'),(53,'bT','bT_2026')")
+        conn.execute('CREATE TABLE genai (domain_id INTEGER, label TEXT)')
+        conn.execute("INSERT INTO genai VALUES (52,'synthetic data')")
     server=make_server(Path(root)/'state',0)
     app=server.app
     app.memory_jobs.enabled=False
@@ -34,6 +38,8 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
     schema={'collectedAt':'2026-10-06T12:00:00+09:00','tables':[
         dict(schema='main',name='orders',primaryKey=['id'],columns=[dict(name='id',type='integer',nullable=False),dict(name='customer',type='text',nullable=True),dict(name='amount',type='integer',nullable=True)]),
         dict(schema='main',name='empty_table',primaryKey=['id'],columns=[dict(name='id',type='integer',nullable=False)])]}
+    if '--lookups' in sys.argv:
+        schema['tables'] += [dict(schema='main',name='domain_master',primaryKey=['domain_id'],columns=[dict(name=n,type='varchar',nullable=False) for n in ('domain_id','domain_name','domain_alias')]),dict(schema='main',name='genai',primaryKey=[],columns=[dict(name='domain_id',type='integer',nullable=False),dict(name='label',type='text',nullable=True)])]
     for engine,name in [('mariadb','테스트 MariaDB'),('postgres','테스트 PostgreSQL')]:
         c=app.store.save_connection(dict(name=name,engine=engine,host='localhost',database='main',allowedSchemas=['main'],allowWrites=True))
         app.store.write(c['id'],'schema',schema)
@@ -41,12 +47,19 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
     def session(config,password,readonly=True):
         conn=BrowserConnection(dbpath)
         conn.raw.create_function('VERSION',0,lambda:'fixture '+config['host'])
+        conn.raw.create_function('CONCAT',-1,lambda *args:None if None in args else ''.join(str(a) for a in args))
         if readonly:conn.raw.execute('PRAGMA query_only=ON')
         try:yield conn
         finally:conn.raw.rollback();conn.raw.close()
     count=[0]
     def propose(provider,question,context,history,engine,**kwargs):
         count[0]+=1
+        if question=='도메인 후보들 확인해줘':return {'text':'후보 확인','sql':'SELECT domain_id, domain_name, domain_alias FROM main.domain_master','lookup':True}
+        if question=='at 도메인 genai 데이터를 INSERT 쿼리로 뽑아줘':
+            if 'INTERMEDIATE LOOKUP EVIDENCE' in context['text']:
+                return {'text':'도메인 52의 INSERT 문장을 생성했습니다. DB는 변경하지 않았습니다.','sql':"SELECT CONCAT('INSERT INTO genai (domain_id,label) VALUES (', domain_id, ',', QUOTE(label), ');') AS insert_sql FROM main.genai WHERE domain_id=52",'lookup':False}
+            return {'text':'도메인 이름과 별칭을 확인합니다.','sql':"SELECT domain_id, domain_name, domain_alias FROM main.domain_master WHERE LOWER(domain_alias) LIKE '%at%'",'lookup':True}
+
         if question=='고객 정보는 orders에서 조회해':
             return {'text':'고객 정보의 조회 위치를 확인했습니다.','sql':None,'memoryCandidates':[{'title':'고객 정보 조회','body':'고객 정보는 main.orders에서 조회한다.','kind':'data_location','tables':[{'schema':'main','name':'orders','columns':['customer']}],'evidence':[{'requestId':'CURRENT','quote':question}]}]}
 

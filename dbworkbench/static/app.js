@@ -413,7 +413,7 @@ function endRequestProgress(label,failed=false){
   $('request-progress').dataset.state=failed?'error':'done';$('request-progress-label').textContent=label;
 }
 async function performRequest(button,action,payload){
-  await busy(button,'요청을 처리하는 중… 자연어 요청은 최대 3분 정도 걸릴 수 있습니다.',async()=>{
+  await busy(button,'요청을 처리하는 중… 필요한 대상 확인 후 최종 결과까지 이어갑니다.',async()=>{
     resetOutput();switchToQuery();const input=payload.input;conversation.begin(input,payload,button.id==='run-conversation');const progressId=beginRequestProgress(payload.inputType);
     try{
       const response=await api(route('/'+action),{...payload,progressId});conversation.end();

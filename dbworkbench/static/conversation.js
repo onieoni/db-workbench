@@ -2,6 +2,8 @@
 window.ConversationPanel={attach({onNew,onResult,onLayout}){
   const $=id=>document.getElementById(id),make=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;};
   let detail=null,tabs=[],current=null,key=null,docked=false,mode='history',pending=null,failure=null,blocked=false,requestBaseline=new Set(),context={contextRequestId:null,viewContext:null},focusTarget=null,focusAllowed=true;
+  const lookupChoices=new Map();
+  function clearChoices(){for(const entry of lookupChoices.values())clearTimeout(entry.timer);lookupChoices.clear();}
   const composer=$('query-composer'),grid=$('query-work-grid'),panel=$('request-side-panel'),log=$('conversation-messages');
   function fitPanel(){
     if(docked&&matchMedia('(min-width: 901px)').matches)panel.style.setProperty('--conversation-height',Math.max(480,innerHeight-Math.max(24,panel.getBoundingClientRect().top)-24)+'px');
@@ -47,6 +49,8 @@ window.ConversationPanel={attach({onNew,onResult,onLayout}){
     item.append(make('small',message.role==='user'?'나':message.kind==='operation'?'변경 기록':'AI','conversation-role'));
     item.append(make('div',message.text||'','conversation-text'));
     if(message.role!=='user'){
+      const choices=lookupChoices.get(message.requestId);
+      if(choices){const box=make('div',undefined,'lookup-choices');box.append(make('small','임시 확인 후보 · 10분 후 또는 새로고침 시 사라집니다.'));for(const row of choices.value.rows)box.append(make('p',choices.value.columns.map((name,index)=>name+'='+String(row[index]??'NULL')).join(' · ')));item.append(box);}
       const request=(detail?.requests||[]).find(r=>r.id===message.requestId),status=message.executionStatus||request?.status;
       if(message.sql||status==='error'){
         const labels={preview:'변경 미리보기 · 아직 적용한 기록이 아닙니다',error:'요청 실패',applied:'변경 적용 완료',pending:'실행 상태 확인 중'};
@@ -90,6 +94,13 @@ window.ConversationPanel={attach({onNew,onResult,onLayout}){
     get context(){return {...context};},
     follow(value){focusAllowed=true;context={...value};$('conversation-input').value='';show('conversation');render();revealAnchor();queueFocus('conversation-input');},
     received(response){
+      if(response.lookupChoices&&response.message?.requestId){
+        const id=response.message.requestId,entry={value:response.lookupChoices,timer:null};
+        entry.timer=setTimeout(()=>{if(lookupChoices.get(id)===entry){lookupChoices.delete(id);render();}},600000);
+        lookupChoices.set(id,entry);
+        while(lookupChoices.size>20){const oldest=lookupChoices.keys().next().value;clearTimeout(lookupChoices.get(oldest).timer);lookupChoices.delete(oldest);}
+        render();
+      }
       if(response.message?.requestId)context.contextRequestId=response.message.requestId;
       if(response.result){home();queueFocus('request-input');}
       else if(response.inputType==='natural'){show('conversation');queueFocus('conversation-input');}
@@ -97,7 +108,7 @@ window.ConversationPanel={attach({onNew,onResult,onLayout}){
     get docked(){return docked;},
     update(value,resultTabs,active){
       const next=value?.connection.id+':'+value?.connection.revision;
-      if(next!==key){key=next;pending=null;failure=null;context={contextRequestId:null,viewContext:null};focusTarget=null;$('conversation-input').value='';move(false,false);panel.classList.remove('chat-docked');grid.classList.remove('chat-docked');show('history',{animate:false});}
+      if(next!==key){clearChoices();key=next;pending=null;failure=null;context={contextRequestId:null,viewContext:null};focusTarget=null;$('conversation-input').value='';move(false,false);panel.classList.remove('chat-docked');grid.classList.remove('chat-docked');show('history',{animate:false});}
       detail=value;tabs=resultTabs;current=active;
       if(failure){const failed=(detail?.messages||[]).find(m=>m.role==='user'&&m.text===failure.input&&m.requestId&&!failure.baseline.has(m.requestId));if(failed)context.contextRequestId=failed.requestId;}
       render();
@@ -105,7 +116,7 @@ window.ConversationPanel={attach({onNew,onResult,onLayout}){
     begin(input,value,side=false){if(!side)$('conversation-input').value='';focusAllowed=true;context={contextRequestId:value.contextRequestId||null,viewContext:value.viewContext||null};focusTarget=null;requestBaseline=new Set((detail?.messages||[]).map(m=>m.requestId).filter(Boolean));pending=input;failure=null;if(docked)show('conversation');render();},
     end(){pending=null;},
     fail(input,error){pending=null;failure={input,error,baseline:new Set(requestBaseline)};show('conversation');queueFocus('conversation-input');render();},
-    reset(){focusAllowed=true;pending=null;failure=null;context={contextRequestId:null,viewContext:null};$('conversation-input').value='';home(true);render();},
+    reset(){clearChoices();focusAllowed=true;pending=null;failure=null;context={contextRequestId:null,viewContext:null};$('conversation-input').value='';home(true);render();},
     setBlocked(value){blocked=value;$('conversation-input').disabled=value;$('run-conversation').disabled=value||!detail?.connection?.allowedSchemas?.length;$('continue-result').disabled=value;if(!value)queueMicrotask(flushFocus);$('new-conversation').disabled=value;$('undock-conversation').disabled=value;for(const b of log.querySelectorAll('button'))b.disabled=value;}
   };
 }};
