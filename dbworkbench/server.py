@@ -30,6 +30,7 @@ class App:
             try:return self.jev.secret_values()
             except JevUnavailable:return []
         self.memory=MemoryStore(self.store,secrets)
+        self.knowledge.memory=self.memory
         self.memory_jobs=MemoryJobs(self.memory,self.jev.evaluate,enabled=AUTO_SUGGEST_ENABLED)
     def connection_lock(self,cid):
         with self.lock:return self.locks.setdefault(cid,threading.RLock())

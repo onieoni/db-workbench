@@ -202,6 +202,20 @@ class MemoryStore:
                 try:result.append(self._read_version(cid,mid,version,meta))
                 except ValueError:continue
             return result
+    def retrieve(self,cid,question,limit=8):
+        words=set(re.findall(r'\w+',question.lower()))
+        for word in list(words):
+            if re.fullmatch(r'[가-힣]+',word):
+                for suffix in ('들을','들의','에서','으로','에게','에는','보다','은','는','을','를','의','이','가','도','들'):
+                    if word.endswith(suffix) and len(word)-len(suffix)>=2:
+                        words.add(word[:-len(suffix)]);break
+        ranked=[]
+        for item in self.active(cid):
+            text=(item['title']+' '+item['body']+' '+ ' '.join(t['schema']+'.'+t['name'] for t in item['tables'])).lower()
+            score=sum(text.count(word) for word in words if len(word)>1)
+            if score:ranked.append((score,item))
+        return [item for _,item in sorted(ranked,key=lambda pair:pair[0],reverse=True)[:min(8,limit)]]
+
     def status(self,cid):
         with self.store.lock:
             manifest=self._manifest(cid);candidates=[];memories=[];config=self.store.connection(cid)

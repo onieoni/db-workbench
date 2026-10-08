@@ -25,7 +25,7 @@ def redact(text):
     return text
 
 class Knowledge:
-    def __init__(self, store, analysis=None): self.store = store; self.analysis = analysis
+    def __init__(self, store, analysis=None, memory=None): self.store = store; self.analysis = analysis; self.memory = memory
     def index_sources(self, ident):
         c = self.store.connection(ident)
         prior = self.store.read(ident,'sources',{})
@@ -90,7 +90,11 @@ class Knowledge:
                     chunk=document['title']+'\n'+document['body'][start:start+3500]
                     score=sum(chunk.lower().count(w) for w in words if len(w)>1)
                     blocks.append((score+2,'AUTO ANALYSIS '+document['title'],chunk,'analysis:'+document['id']))
-        ranked_blocks=sorted(blocks,key=lambda b:(b[1].startswith('PERSONAL NOTE') and b[0]>1,b[0]),reverse=True)
+        if self.memory:
+            for memory in self.memory.retrieve(ident,question):
+                text=memory['title']+'\n'+memory['body']+'\n'+json.dumps(memory['tables'],ensure_ascii=False)
+                blocks.append((100,'APPROVED MEMORY '+memory['title'],text,'memory:'+memory['memoryId']+':'+str(memory['version'])))
+        ranked_blocks=sorted(blocks,key=lambda b:(b[1].startswith('APPROVED MEMORY'),b[1].startswith('PERSONAL NOTE') and b[0]>1,b[0]),reverse=True)
         matched_docs=' '.join(b[2] for b in ranked_blocks[:8] if b[0]>0).lower()
         from .analysis import structure
         tables=[structure(t) for t in self.store.read(ident,'schema',{}).get('tables',[])]
