@@ -156,3 +156,7 @@ Jev의 `uncertain`, confidence < 0.75 또는 신규·수정·중복 후보의 gr
 ### Reviewed schema documents
 
 Connection-scoped POST actions `documents-inspect` (`body`), `documents-preview` (`connectionRevision`, `title`, `body`, `tables`), `documents-accept` (`connectionRevision`, `previewId`, `reviewed: true`), `documents-status`, `documents-disable` (`connectionRevision`, `id`, `revision`), `documents-export` (`id`). Tables use `{schema,name,columns}`. Preview binds immutable submitted text to current identity/schema and the current knowledge snapshot. Accept never takes replacement body text. Export returns `{filename,body}` for a local browser download, without connection credentials or identity. Pending drafts are capped at 20; imported records at 100 per connection. The immutable Markdown payload uses the existing private version-file writer; its separate `documents.json` manifest controls visibility. Disabled records remain available for inspection/export.
+
+### Request progress
+
+`execute` optionally accepts a fresh UUID `progressId`. POST `request-progress` with that ID reads `{stage,steps}` without waiting for the execution connection lock; existing loopback/origin/header checks apply. Steps contain fixed stage identifiers and labels only. Final execute responses include `progress` when requested. Unknown IDs return `waiting`; IDs are connection-scoped, duplicate IDs are rejected, completed records expire from the bounded in-memory registry after ten minutes on subsequent registration. This is operation status, not model reasoning or SQL content.

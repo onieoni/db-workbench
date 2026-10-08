@@ -14,6 +14,7 @@ from .database import Database, now
 from . import providers, requests, location
 from .analysis import Analysis
 from .updates import Updates
+from .progress import Progress
 from .documents import Documents
 from .memory import MemoryStore
 from .memory_jobs import MemoryJobs, AUTO_SUGGEST_ENABLED
@@ -26,7 +27,7 @@ DEFAULT_SOURCE='/Users/selee/dev/davinci-ragllm-documents/src_docs'
 class App:
     def __init__(self,root):
         self.store=Store(root); self.db=Database(self.store); self.analysis=Analysis(self); self.knowledge=Knowledge(self.store,self.analysis)
-        self.locks={}; self.lock=threading.Lock(); self.updates=Updates()
+        self.locks={}; self.lock=threading.Lock(); self.updates=Updates(); self.progress=Progress()
         self.jev=JevClient()
         def secrets():
             try:return self.jev.secret_values()
@@ -128,7 +129,11 @@ class App:
             if len(scopes)!=len(set(scopes)):raise ValueError('중복 DB/스키마 선택입니다.')
             if scopes==c['allowedSchemas']:return c
             return s.save_connection({'id':cid,'allowedSchemas':scopes})
-        if action in ('execute','replay','browse'):
+        if action in ('execute','replay'):
+            result=self.progress.run(cid,data.get('progressId'),lambda:getattr(requests,action)(self,cid,data))
+            if data.get('progressId'):result['progress']=self.progress.status(cid,data['progressId'])
+            return result
+        if action=='browse':
             return getattr(requests,action)(self,cid,data)
         if action=='analysis-defer':return self.analysis.defer(cid,data)
         if action=='analysis-interview':return self.analysis.interview(cid,data)
@@ -150,6 +155,7 @@ class App:
             question=self.safe_text(cid,question)
             c=s.connection(cid)
             if not c['allowedSchemas']:raise ValueError('왼쪽 탐색기에서 조회할 DB/스키마를 먼저 선택하세요.')
+            self.progress.stage('knowledge')
             if c.get('sourceRoot'):self.knowledge.index_sources(cid)
             view_sql=self.view_context(cid,data.get('viewContext'))
             messages=s.read(cid,'messages',[])
@@ -196,16 +202,20 @@ class App:
             evidence=[{'requestId':m['requestId'],'text':self.safe_text(cid,m['text'])} for m in history if m.get('role')=='user' and m.get('requestId')]
             evidence.append({'requestId':'CURRENT','text':self.safe_text(cid,question)})
             try:
+                self.progress.stage('model')
                 proposal=providers.propose(data.get('provider','codex'),question,context,history,c['engine'],memory_evidence=evidence,interview=bool(interview_id))
                 if interview_id:
                     if proposal.get('sql'):proposal['text']='업무 확인 대화에서는 SQL을 실행하지 않습니다. 조회하려면 아래 입력창에서 새 요청을 시작하세요.'
                     proposal={**proposal,'sql':None,'tables':[],'location':None}
                 for _ in range(2):
                     if proposal.get('sql') or not proposal.get('tables'):break
+                    self.progress.stage('schema')
                     context=self.knowledge.expand_context(cid,context,proposal['tables'])
+                    self.progress.stage('model')
                     proposal=providers.propose(data.get('provider','codex'),question,context,history,c['engine'],memory_evidence=evidence,interview=bool(interview_id))
                 if proposal.get('tables') and not proposal.get('sql'):
                     proposal={'text':'상세 스키마를 추가로 확인했지만 조회 범위를 확정하지 못했습니다. 필요한 상품 또는 가격 기준을 조금 더 구체적으로 알려주세요.','sql':None}
+                self.progress.stage('validation')
                 proposal=location.prepare(proposal,question,history,context,s.read(cid,'schema',{}),c['engine'])
                 sql=proposal.get('sql')
                 try:
@@ -322,6 +332,10 @@ class Handler(BaseHTTPRequestHandler):
                 parts=path.strip('/').split('/')
                 if len(parts) in (3,4) and parts[:2]==['api','connections']:
                     cid=parts[2]
+                    if len(parts)==4 and parts[3]=='request-progress' and self.command=='POST':
+                        # Progress reads must not wait behind the executing request's connection lock.
+                        a.store.connection(cid)
+                        self.respond(200,a.progress.status(cid,data.get('progressId')));return
                     with a.connection_lock(cid):
                         a.store.connection(cid)
                         if len(parts)==3 and self.command=='GET':result=a.detail(cid)

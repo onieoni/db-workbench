@@ -55,6 +55,10 @@ def save_entry(app, cid, entry):
         app.store.write(cid, 'requests', entries[-500:])
 
 
+def progress(app,stage):
+    tracker=getattr(app,'progress',None)
+    if tracker:tracker.stage(stage)
+
 def execute(app, cid, data):
     text = data.get('input', '')
     if not isinstance(text, str) or not text.strip() or len(text) > 20000:
@@ -89,6 +93,7 @@ def execute(app, cid, data):
             statement = text
         if statement:
             entry['sql'] = statement
+            progress(app,'validation')
             policy = app.db.policy(cid, statement)
             response['sql'] = policy['sql']
             # Display-only formatting; execution and approval continue to use sql.
@@ -98,8 +103,10 @@ def execute(app, cid, data):
             entry['formattedSql'] = response['formattedSql']
             if policy['kind'] == 'read':
                 if 'result' not in response:
+                    progress(app,'query')
                     response['result'] = app.action(cid, 'query', {'sql':policy['sql']})
             else:
+                progress(app,'preview')
                 response['preview'] = app.action(cid, 'preview', {'sql':policy['sql']})
                 # Bind the audit message to this exact approval, never to matching SQL.
                 with app.db.pending.lock:
