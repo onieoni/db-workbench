@@ -281,6 +281,9 @@ button.feedback-icon:hover,button.feedback-icon:focus-visible{color:#d9dee5;back
 .request-progress[data-state=pending] .request-progress-dot{animation:request-progress-pulse 1.4s ease-in-out infinite}.request-progress[data-state=error] .request-progress-dot{background:#e69a92}
 @keyframes request-progress-pulse{50%{opacity:.35;transform:scale(.8)}}
 @media(prefers-reduced-motion:reduce){.request-progress[data-state=pending] .request-progress-dot{animation:none}}
-.request-progress{flex-wrap:wrap}#request-progress-steps{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px 16px;padding:0;margin:2px 0 0 16px;list-style:none;color:var(--muted);font-size:11px}#request-progress-steps:empty{display:none}#request-progress-steps li+li:before{content:'›';margin-right:10px}#request-progress-steps li:last-child{color:#d9dee5}
 .main-context{display:flex;align-items:center;gap:8px;margin-bottom:8px;min-height:26px}.main-context small{overflow-wrap:anywhere}.main-context button{font-size:11px;padding:4px 8px;white-space:nowrap}.main-context button[hidden]{display:none}
 .lookup-choices{margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:8px}.lookup-choices p{margin:7px 0;font-size:12px;overflow-wrap:anywhere}
+
+.result-title-row{display:flex;align-items:center;gap:6px;min-width:0}.export-download{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:26px;height:26px;padding:4px;color:var(--muted)}.export-download:hover{color:#d9dee5}.export-download svg{pointer-events:none}
+.request-progress{transition:opacity .2s ease,transform .2s ease}.request-progress.is-leaving{opacity:0;transform:translateY(3px)}
+@media(prefers-reduced-motion:reduce){.request-progress{transition:none}}
