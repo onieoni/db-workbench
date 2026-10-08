@@ -112,7 +112,7 @@ def build(app,cid,scopes,provider,progress=None,expected_revision=None):
     at=datetime.now(timezone.utc).isoformat();generation=str(uuid.uuid4())
     parent=app.analysis.directory(cid);folder=parent/generation
     folder.mkdir(mode=0o700)
-    files=[];published=False
+    files=[];interviews=[];published=False
     try:
         for scope in scopes:
             scoped=[t for t in tables if t['schema']==scope]
@@ -123,6 +123,10 @@ def build(app,cid,scopes,provider,progress=None,expected_revision=None):
                 key=t['schema']+'.'+t['name'];info=descriptions[key]
                 related=[r for r in links if any(v['table']==key for v in r['targets'])]
                 body='# '+key+'\n\n분석 시각: '+at+'\n\n## AI 해석 (이름과 구조에 따른 추정)\n'+info['summary']+'\n\n## 특이점과 업무 확인 사항\n'+info['notes']
+                for number,question in enumerate(info.get('questions',[])):
+                    question=app.safe_text(cid,question).strip()
+                    if '[REDACTED' in question:continue
+                    interviews.append({'id':digest([generation,key,number]),'scope':scope,'table':t['name'],'question':question})
                 body+='\n\n'+relation_text(related)+'\n\n## 실제 수집 구조\n```json\n'+json.dumps(t,ensure_ascii=False,indent=2)+'\n```\n'
                 documents.append((scope,key,body,t['name']))
             for s,title,body,table in documents:
@@ -139,7 +143,7 @@ def build(app,cid,scopes,provider,progress=None,expected_revision=None):
             if any(scope_hash(latest,s)!=scope_hash(tables,s) for s in scopes):raise ValueError('분석 중 스키마가 변경되었습니다. 다시 분석하세요.')
             manifest=app.store.read(cid,'analysis',{'scopes':{}})
             for s in scopes:
-                manifest['scopes'][s]={'at':at,'provider':provider,'identity':identity(config),'schemaHash':scope_hash(tables,s),'dependencies':{scope:scope_hash(tables,scope) for scope in scopes},'files':[f for f in files if f['scope']==s]}
+                manifest['scopes'][s]={'at':at,'provider':provider,'identity':identity(config),'schemaHash':scope_hash(tables,s),'dependencies':{scope:scope_hash(tables,scope) for scope in scopes},'files':[f for f in files if f['scope']==s],'interviews':[q for q in interviews if q['scope']==s]}
             app.store.write(cid,'analysis',manifest)
             published=True
         return app.analysis.status(cid)
@@ -167,7 +171,40 @@ class Analysis:
             stale=value['identity']!=identity(config) or any(scope not in config['allowedSchemas'] or expected!=scope_hash(tables,scope) for scope,expected in dependencies.items())
             scopes.append({'name':name,'at':value['at'],'provider':value['provider'],'stale':stale,'files':[{k:f[k] for k in ('id','title','table')} for f in value['files']]})
         with self.lock:job=dict(self.jobs.get(cid,{'state':'idle'}))
-        return {'scopes':scopes,'job':job}
+        messages=self.app.store.read(cid,'messages',[]);interviews=[]
+        for scope in scopes:
+            if scope['stale']:continue
+            for question in manifest['scopes'][scope['name']].get('interviews',[]):
+                root=next((m for m in messages if m.get('analysisQuestionId')==question['id']),None)
+                answered=bool(root and any(m.get('role')=='user' and m.get('conversationId')==root['requestId'] for m in messages))
+                interviews.append({**question,'answered':answered,'requestId':root['requestId'] if root else None})
+        key=digest([identity(config),sorted(config['allowedSchemas']),[scope_hash(tables,s) for s in sorted(config['allowedSchemas'])]])
+        valid={s['name'] for s in scopes if not s['stale']}
+        needed=not config['allowedSchemas'] or any(s not in valid for s in config['allowedSchemas'])
+        deferred=self.app.store.read(cid,'analysis-guidance',{}).get('deferredKey')==key
+        return {'scopes':scopes,'job':job,'interviews':interviews,
+                'guidance':{'key':key,'show':needed and not deferred and job['state']!='running','needsScopes':not bool(config['allowedSchemas'])}}
+    def defer(self,cid,data):
+        if data.get('connectionRevision')!=self.app.store.connection(cid)['revision']:raise ValueError('DB 설정이 변경되었습니다.')
+        current=self.status(cid)
+        if data.get('key')!=current['guidance']['key']:raise ValueError('스키마가 변경되었습니다. 안내를 다시 확인하세요.')
+        self.app.store.write(cid,'analysis-guidance',{'deferredKey':data['key']})
+        return self.status(cid)
+    def question(self,cid,ident):
+        question=next((q for q in self.status(cid)['interviews'] if q['id']==ident),None)
+        if not question:raise ValueError('분석이나 스키마가 변경되었습니다. 현재 확인 질문을 선택하세요.')
+        return question
+    def interview(self,cid,data):
+        with self.app.store.lock:
+            if data.get('connectionRevision')!=self.app.store.connection(cid)['revision']:raise ValueError('DB 설정이 변경되었습니다.')
+            question=self.question(cid,data.get('id'))
+            if question['requestId']:return {'requestId':question['requestId']}
+            rid=str(uuid.uuid4())
+            self.app.message(cid,{'role':'assistant','kind':'schema_interview','requestId':rid,'conversationId':rid,
+                'analysisQuestionId':question['id'],'at':datetime.now(timezone.utc).isoformat(),
+                'text':'스키마 업무 확인 · '+question['scope']+'.'+question['table']+'\n'+question['question']+'\n모르거나 지금 확인하기 어려우면 건너뛰어도 됩니다. 답변의 지식은 별도 승인 후 기억합니다.'})
+            return {'requestId':rid}
+
     def documents(self,cid,valid_only=False):
         status=self.status(cid);valid={s['name'] for s in status['scopes'] if not valid_only or not s['stale']}
         manifest=self.app.store.read(cid,'analysis',{'scopes':{}});out=[]

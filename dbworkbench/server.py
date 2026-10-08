@@ -120,6 +120,8 @@ class App:
             return s.save_connection({'id':cid,'allowedSchemas':scopes})
         if action in ('execute','replay','browse'):
             return getattr(requests,action)(self,cid,data)
+        if action=='analysis-defer':return self.analysis.defer(cid,data)
+        if action=='analysis-interview':return self.analysis.interview(cid,data)
         if action=='analysis-start':return self.analysis.start(cid,data)
         if action=='analysis-status':return self.analysis.status(cid)
         if action=='analysis-cancel':return self.analysis.cancel(cid)
@@ -171,21 +173,27 @@ class App:
                                for m in providers.history_context(history)]
                     conversation_id=str(uuid.uuid4())
                     root_request=data.get('requestId')
+            interview_id=next((m.get('analysisQuestionId') or m.get('interviewQuestionId') for m in history if m.get('analysisQuestionId') or m.get('interviewQuestionId')),None)
+            if interview_id:self.analysis.question(cid,interview_id)
             recent='\n'.join(str(m.get(key) or '')[:4000] for m in history for key in ('text','sql','viewSql'))
             context=self.knowledge.context(cid,question+'\n'+view_sql+'\n'+recent[:40000])
             if view_sql:context['text']+='\nCURRENT VIEW (SQL only; no result rows; context is not authorization to change all rows)\n'+redact(view_sql)
             request_id=data.get('requestId')
             user_message={'role':'user','text':question,'at':now(),'requestId':request_id,'conversationId':conversation_id,'conversationRootRequestId':root_request,'viewSql':view_sql}
+            if interview_id:user_message['interviewQuestionId']=interview_id
             if inherited:user_message['inheritedHistory']=inherited
             self.message(cid,user_message)
             evidence=[{'requestId':m['requestId'],'text':self.safe_text(cid,m['text'])} for m in history if m.get('role')=='user' and m.get('requestId')]
             evidence.append({'requestId':'CURRENT','text':self.safe_text(cid,question)})
             try:
-                proposal=providers.propose(data.get('provider','codex'),question,context,history,c['engine'],memory_evidence=evidence)
+                proposal=providers.propose(data.get('provider','codex'),question,context,history,c['engine'],memory_evidence=evidence,interview=bool(interview_id))
+                if interview_id:
+                    if proposal.get('sql'):proposal['text']='업무 확인 대화에서는 SQL을 실행하지 않습니다. 조회하려면 아래 입력창에서 새 요청을 시작하세요.'
+                    proposal={**proposal,'sql':None,'tables':[],'location':None}
                 for _ in range(2):
                     if proposal.get('sql') or not proposal.get('tables'):break
                     context=self.knowledge.expand_context(cid,context,proposal['tables'])
-                    proposal=providers.propose(data.get('provider','codex'),question,context,history,c['engine'],memory_evidence=evidence)
+                    proposal=providers.propose(data.get('provider','codex'),question,context,history,c['engine'],memory_evidence=evidence,interview=bool(interview_id))
                 if proposal.get('tables') and not proposal.get('sql'):
                     proposal={'text':'상세 스키마를 추가로 확인했지만 조회 범위를 확정하지 못했습니다. 필요한 상품 또는 가격 기준을 조금 더 구체적으로 알려주세요.','sql':None}
                 proposal=location.prepare(proposal,question,history,context,s.read(cid,'schema',{}),c['engine'])
@@ -196,6 +204,7 @@ class App:
                     raise requests.RejectedProposal(str(error),self.safe_text(cid,sql)) from error
                 message={'role':'assistant','text':proposal['text'],'sql':p['sql'] if p else None,
                          'kind':('select' if p['kind']=='read' else p['kind']) if p else 'answer','sources':context['sources'],'at':now(),'requestId':request_id,'conversationId':conversation_id}
+                if interview_id:message['interviewQuestionId']=interview_id
                 if request_id and proposal.get('memoryCandidates'):
                     try:
                         candidates=self.memory.stage(cid,request_id,proposal['memoryCandidates'],history+[user_message],provider=data.get('provider','codex'))

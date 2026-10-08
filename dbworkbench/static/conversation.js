@@ -43,6 +43,7 @@ window.ConversationPanel={attach({onNew,onResult,onLayout}){
   }
   function bubble(message){
     const item=make('article',undefined,'conversation-message '+(message.role==='user'?'user':'assistant'));
+    if(message.requestId){item.dataset.requestId=message.requestId;if(message.requestId===context.contextRequestId)item.classList.add('conversation-anchor');}
     item.append(make('small',message.role==='user'?'나':message.kind==='operation'?'변경 기록':'AI','conversation-role'));
     item.append(make('div',message.text||'','conversation-text'));
     if(message.role!=='user'){
@@ -72,11 +73,12 @@ window.ConversationPanel={attach({onNew,onResult,onLayout}){
       log.append(bubble({role:'user',text:failure.input}));log.append(bubble({role:'assistant',text:failure.error,executionStatus:'error'}));
     }
     const name=detail?.connection?.name||'DB를 선택하세요';
-    const source=messages.find(m=>m.requestId===context.contextRequestId&&m.role==='user');
+    const source=messages.find(m=>m.requestId===context.contextRequestId&&m.role==='user')||messages.find(m=>m.requestId===context.contextRequestId);
     $('conversation-context').textContent=name+' · '+(source?.text||(context.viewContext?'선택한 조회 결과':'새 요청'));
     $('conversation-context').title=context.viewContext?'선택한 결과의 조회 SQL을 참조합니다. 결과 행은 전송하지 않습니다.':'현재 요청의 대화만 이어갑니다. 다른 요청의 조건은 포함하지 않습니다.';
     if(bottom||pending)log.scrollTop=log.scrollHeight;else log.scrollTop=old;
   }
+  function revealAnchor(){const target=log.querySelector('.conversation-anchor');if(target)log.scrollTop+=target.getBoundingClientRect().top-log.getBoundingClientRect().top-12;}
   $('side-conversation-tab').onclick=()=>show('conversation');$('side-history-tab').onclick=()=>show('history');
   for(const name of ['conversation','history'])$('side-'+name+'-tab').onkeydown=event=>{
     if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();const next=event.key==='Home'?'conversation':event.key==='End'?'history':name==='conversation'?'history':'conversation';show(next);$('side-'+next+'-tab').focus();}
@@ -86,7 +88,7 @@ window.ConversationPanel={attach({onNew,onResult,onLayout}){
   return {
     show,home,
     get context(){return {...context};},
-    follow(value){focusAllowed=true;context={...value};$('conversation-input').value='';show('conversation');render();queueFocus('conversation-input');},
+    follow(value){focusAllowed=true;context={...value};$('conversation-input').value='';show('conversation');render();revealAnchor();queueFocus('conversation-input');},
     received(response){
       if(response.message?.requestId)context.contextRequestId=response.message.requestId;
       if(response.result){home();queueFocus('request-input');}

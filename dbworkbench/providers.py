@@ -75,14 +75,14 @@ def history_context(history):
     return [{'role':str(m.get('role','')),'text':redact(str(m.get('text',''))[:40000]),'sql':redact(str(m.get('sql') or '')[:20000]),'viewSql':redact(str(m.get('viewSql') or '')[:20000]),'executionStatus':str(m.get('executionStatus') or ''),'executionError':redact(str(m.get('executionError') or '')[:1500])} for m in history if isinstance(m,dict)]
 
 
-def propose(provider, question, context, history, engine, *, memory_evidence=None):
+def propose(provider, question, context, history, engine, *, memory_evidence=None, interview=False):
     if provider not in ('codex','claude'): raise ValueError('Unsupported AI provider')
     if not isinstance(question,str) or not question.strip() or len(question)>10000: raise ValueError('Question must contain 1–10000 characters')
     executable=shutil.which(provider)
     if not executable: raise ValueError(provider+' CLI is not installed or not in PATH')
     content=context.get('text','') if isinstance(context,dict) else str(context)
     recent=history_context(history)
-    prompt=('You are a database assistant. Return only the required JSON object with text and sql. '
+    prompt=(('This is a schema interview: ask or explain business meaning, extract grounded memory candidates. Return sql null and tables []; do not propose data queries or writes. ' if interview else '')+'You are a database assistant. Return only the required JSON object with text and sql. '
             'For explanation-only questions return sql null; SQL in the sql field will be executed for reads. '
             'Only continue the task when supplied history or CURRENT VIEW provides explicit context. '
             'With no history or CURRENT VIEW, treat the question as a new independent request. '
@@ -155,6 +155,9 @@ def describe_tables(provider,tables,relations,engine):
               '테이블 역할과 컬럼 의미는 추정임을 드러내고 가격 단위나 업무 규칙을 만들어내지 마세요. '
               'text에는 JSON 객체만 넣으세요. 키는 제공된 schema.name, 값은 summary와 notes 두 문자열입니다. '
               'summary는 한국어 검색에 유용한 테이블 역할과 업무 용어, notes는 특이점과 확인할 사항입니다. '
+              '각 값에 questions 문자열 배열도 넣으세요. 구조만으로 확정할 수 없는 업무 의미·관계·단위·예외를 '
+              '사용자에게 묻는 구체적인 한국어 질문 최대 3개, 각 500자 이하입니다. 이미 확인되는 구조를 묻거나 '
+              '추측을 사실로 단정하지 마세요. 필요한 질문이 없으면 빈 배열입니다. '
               '각 문자열은 4000자 이하로 작성하세요. sql은 null, tables는 빈 배열로 반환하세요.')
     payload=propose(provider,question,{'text':json.dumps({'tables':tables,'relationship_candidates':relations},ensure_ascii=False)},[],engine)
     if payload.get('sql') or payload.get('tables'):raise ValueError('자동 분석은 SQL 실행 없이 문서만 생성해야 합니다.')
@@ -163,6 +166,8 @@ def describe_tables(provider,tables,relations,engine):
     names={t['schema']+'.'+t['name'] for t in tables}
     if not isinstance(result,dict) or set(result)!=names:raise ValueError('AI 분석에 요청한 테이블이 모두 포함되지 않았습니다.')
     for value in result.values():
-        if not isinstance(value,dict) or set(value)!={'summary','notes'} or any(not isinstance(v,str) or len(v)>4000 for v in value.values()):
+        if not isinstance(value,dict) or not {'summary','notes'}<=set(value)<={'summary','notes','questions'} or any(not isinstance(value[k],str) or len(value[k])>4000 for k in ('summary','notes')):
             raise ValueError('AI 테이블 설명 형식이 올바르지 않습니다.')
+        questions=value.get('questions',[])
+        if not isinstance(questions,list) or len(questions)>3 or any(not isinstance(q,str) or not q.strip() or len(q)>500 for q in questions):raise ValueError('AI 확인 질문 형식이 올바르지 않습니다.')
     return result

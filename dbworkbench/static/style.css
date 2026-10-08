@@ -266,3 +266,5 @@ th{background:#30373e;color:#b9c9d8}td{border-color:#3a4046}tr:hover td{backgrou
 .memory-card h3{font-size:14px;margin:8px 0}.memory-body{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}.memory-card blockquote{margin:10px 0;padding-left:10px;border-left:2px solid #698098;color:var(--muted);font-size:12px}.memory-actions{display:flex;flex-wrap:wrap;gap:8px}.memory-card small{display:block}#memory-list{display:flex;flex-direction:column;align-items:flex-start}dialog[aria-label="기억 내용 검토"]{width:min(640px,90vw)}dialog[aria-label="기억 내용 검토"] textarea{width:100%;margin-top:12px}
 
 #tab-knowledge>.card{margin-bottom:20px}dialog[aria-label="기억 내용 검토"] fieldset{border:1px solid var(--line);margin:12px 0}dialog[aria-label="기억 내용 검토"] fieldset label{flex-direction:row;align-items:center;margin:8px 0}dialog[aria-label="기억 내용 검토"] fieldset select{width:100%}
+
+#analysis-guidance{margin-bottom:18px}#analysis-guidance h2{margin-bottom:8px}.conversation-anchor{outline:1px solid #54738e;outline-offset:5px;border-radius:5px}

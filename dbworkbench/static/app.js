@@ -44,7 +44,7 @@ function notice(text,error=false){$('notice').textContent=text;$('notice').class
 async function api(path,body,method){const opts={headers:{'X-DB-Workbench':'1'}};if(body!==undefined){opts.method=method||'POST';opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(body);}else if(method)opts.method=method;const response=await fetch('/api'+path,opts);let value;try{value=await response.json();}catch{throw new Error('서버 응답을 읽지 못했습니다. 앱 실행 상태를 확인하세요.');}if(!response.ok)throw new Error(value.error||'요청을 처리하지 못했습니다.');return value;}
 const route = suffix => '/connections/'+encodeURIComponent(state.active)+(suffix||'');
 async function busy(button,message,action){if(state.busy||state.loadingConnection)return;state.busy=true;applyPermissions();const old=button.textContent,iconButton=button.id==='run-request';button.disabled=true;if(!iconButton)button.textContent='처리 중…';notice(message);try{await action();}catch(err){notice(err.message,true);}finally{state.busy=false;button.disabled=false;if(!iconButton)button.textContent=old;applyPermissions();}}
-function applyPermissions(){const c=state.detail?.connection,blocked=state.busy||state.loadingConnection;conversation.setBlocked(blocked);if(blocked)completion.close();$('workspace').inert=state.loadingConnection;$('connection-form').inert=blocked;$('cell-form').inert=blocked;for(const button of document.querySelectorAll('[data-close="preview-dialog"]'))button.disabled=blocked;$('result-tabs').inert=blocked;$('workspace').setAttribute('aria-busy',String(blocked));$('run-request').disabled=!c||blocked||!hasScopes();$('run-request').setAttribute('aria-busy',String(state.busy));$('run-request').setAttribute('aria-label',state.busy?'요청 처리 중':'쿼리 실행');$('request-input').disabled=blocked;$('choose-sql').disabled=blocked;$('choose-natural').disabled=blocked;$('table-sidebar').inert=blocked;$('request-history').inert=blocked;$('provider').disabled=blocked;$('connection-select').disabled=blocked||!state.connections.length;$('start-analysis').disabled=!hasScopes()||blocked||state.detail?.analysis?.job?.state==='running';$('confirm-write').disabled=!state.preview||blocked;$('edit-connection').disabled=!c||blocked;$('add-connection').disabled=blocked;$('welcome-add').disabled=blocked;$('scope-form').inert=blocked;$('refresh-schema').disabled=blocked||!hasScopes();}
+function applyPermissions(){const c=state.detail?.connection,blocked=state.busy||state.loadingConnection;conversation.setBlocked(blocked);for(const button of document.querySelectorAll('#analysis-interviews button,#analysis-guidance button'))button.disabled=blocked;if(blocked)completion.close();$('workspace').inert=state.loadingConnection;$('connection-form').inert=blocked;$('cell-form').inert=blocked;for(const button of document.querySelectorAll('[data-close="preview-dialog"]'))button.disabled=blocked;$('result-tabs').inert=blocked;$('workspace').setAttribute('aria-busy',String(blocked));$('run-request').disabled=!c||blocked||!hasScopes();$('run-request').setAttribute('aria-busy',String(state.busy));$('run-request').setAttribute('aria-label',state.busy?'요청 처리 중':'쿼리 실행');$('request-input').disabled=blocked;$('choose-sql').disabled=blocked;$('choose-natural').disabled=blocked;$('table-sidebar').inert=blocked;$('request-history').inert=blocked;$('provider').disabled=blocked;$('connection-select').disabled=blocked||!state.connections.length;$('start-analysis').disabled=!hasScopes()||blocked||state.detail?.analysis?.job?.state==='running';$('confirm-write').disabled=!state.preview||blocked;$('edit-connection').disabled=!c||blocked;$('add-connection').disabled=blocked;$('welcome-add').disabled=blocked;$('scope-form').inert=blocked;$('refresh-schema').disabled=blocked||!hasScopes();}
 function renderConnections(){
   const select=$('connection-select');select.replaceChildren();
   const placeholder=node('option',state.connections.length?'연결을 선택하세요':'등록된 연결이 없습니다');placeholder.value='';placeholder.disabled=true;select.append(placeholder);
@@ -79,7 +79,8 @@ async function selectConnection(id){
       try{
         const schema=await api('/connections/'+encodeURIComponent(id)+'/schema',{});
         if(version!==selectionVersion)return;
-        state.detail.schema=schema;renderSchema();notice('');
+        state.detail.schema=schema;renderSchema();
+        const analysis=await api('/connections/'+encodeURIComponent(id)+'/analysis-status',{});if(version!==selectionVersion)return;state.detail.analysis=analysis;renderAnalysis();notice('');
       }catch(error){if(version===selectionVersion)notice('테이블 정보를 수집하지 못했습니다. 탐색기에서 갱신할 수 있습니다: '+error.message,true);}
     }
   }catch(err){if(version===selectionVersion)notice(err.message,true);}
@@ -461,6 +462,23 @@ let analysisTimer=null,analysisEpoch=0;
 function renderAnalysis(reset=false){
   clearTimeout(analysisTimer);if(reset)analysisEpoch++;
   const analysis=state.detail?.analysis||{scopes:[],job:{state:'idle'}};
+  const guidance=analysis.guidance;
+  $('analysis-guidance').hidden=!guidance?.show;
+  $('analysis-guidance-text').textContent=guidance?.needsScopes?'먼저 사용할 DB·스키마 범위를 선택하세요. 선택한 범위의 구조만 분석합니다.':'선택한 AI로 테이블·컬럼·관계 후보를 분석하고, 업무 의미가 모호하면 질문을 정리합니다. 실제 데이터 행은 전송하지 않습니다. 아래에서 범위를 확인한 뒤 자동 분석을 시작하세요.';
+  $('review-analysis').textContent=guidance?.needsScopes?'DB·스키마 선택':'분석 범위 선택';
+  const interviews=analysis.interviews||[],interviewRoot=$('analysis-interviews');interviewRoot.replaceChildren();$('analysis-interview-section').hidden=!interviews.length;
+  for(const question of interviews){
+    const row=node('article',undefined,'memory-card');row.append(node('small',question.scope+'.'+question.table+(question.answered?' · 답변 있음 · 기억 승인은 별도':'')),node('p',question.question));
+    const button=node('button',question.answered?'답변 이어가기':'이 질문에 답하기','quiet');button.disabled=state.busy||state.loadingConnection;
+    button.onclick=()=>busy(button,'업무 확인 대화를 여는 중…',async()=>{
+      const cid=state.active,version=selectionVersion,revision=state.detail.connection.revision;
+      const result=await api('/connections/'+encodeURIComponent(cid)+'/analysis-interview',{id:question.id,connectionRevision:revision});
+      if(cid!==state.active||version!==selectionVersion)return;await refreshDetail();
+      if(cid!==state.active||version!==selectionVersion||revision!==state.detail.connection.revision)return;
+      switchToQuery();conversation.follow({contextRequestId:result.requestId,viewContext:null});document.querySelectorAll('[data-memory-request]').forEach(el=>memoryPanel.renderRequest(el.dataset.memoryRequest,el));
+      notice('업무 의미를 답해주세요. 조회는 아래 입력창에서 새 요청으로 실행할 수 있습니다.');
+    });row.append(button);interviewRoot.append(row);
+  }
   const choices=$('analysis-scopes');
   if(reset){
     choices.replaceChildren();$('analysis-viewer').hidden=true;$('analysis-document-body').textContent='';
@@ -490,6 +508,8 @@ async function pollAnalysis(cid,version,epoch){
     if(analysis.job.state==='success'){await refreshDetail();if(cid===state.active&&version===selectionVersion)renderSchema();}
   }catch(error){if(cid===state.active&&version===selectionVersion&&epoch===analysisEpoch){$('analysis-progress').textContent='진행 상태를 확인하지 못했습니다: '+error.message;analysisTimer=setTimeout(()=>pollAnalysis(cid,version,epoch),5000);}}
 }
+$('review-analysis').onclick=()=>{if(state.busy||state.loadingConnection)return;if(!hasScopes()){openScopes();return;}document.querySelector('[data-tab="knowledge"]').click();$('start-analysis').focus();};
+$('defer-analysis').onclick=()=>busy($('defer-analysis'),'분석 안내를 나중으로 미룹니다.',async()=>{state.detail.analysis=await api(route('/analysis-defer'),{connectionRevision:state.detail.connection.revision,key:state.detail.analysis.guidance.key});renderAnalysis();notice('필요할 때 탐색기의 자동 분석에서 시작할 수 있습니다.');});
 $('open-analysis').onclick=()=>{document.querySelector('[data-tab="knowledge"]').click();$('start-analysis').focus();};
 $('start-analysis').onclick=()=>busy($('start-analysis'),'스키마 자동 분석을 시작합니다.',async()=>{
   const scopes=Array.from($('analysis-scopes').querySelectorAll('input:checked'),x=>x.value);

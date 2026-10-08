@@ -141,3 +141,14 @@ Jev의 `uncertain`, confidence < 0.75 또는 신규·수정·중복 후보의 gr
 후보 및 피드백에 `primaryDecision`, 최종 `decision`, `reviewStatus`를 보존한다. 후보에는 선택적 `clarification`도 포함된다. 재검토는 기억 승인 권한을 갖지 않는다. CLI 모델 식별자는 설정된 기본 모델을 뜻하는 `codex-cli-default` / `claude-cli-default`이며 정확한 모델 버전을 보고받았다는 의미가 아니다.
 
 `memory-question`은 후보·연결 revision을 검증한 뒤 불확실 후보의 확인 질문을 같은 요청 대화에 assistant 메시지로 연결하고 `{requestId}`를 반환한다. 같은 후보 revision은 기존 질문을 반환한다. 사용자 답변은 기존 대화 실행 경로를 통해 새 근거로 검토되며 승인 없이 저장되지 않는다.
+
+## 분석 안내·업무 인터뷰
+
+`analysis-status`와 연결 상세의 `analysis` 응답은 다음 항목을 포함한다.
+
+- `guidance: {key, show, needsScopes}`: 연결 대상·허용 스키마·수집 구조를 기준으로 필요한 분석 안내. 실행 중인 분석이나 유효한 전체 범위 분석에는 안내하지 않는다.
+- `interviews: [{id, scope, table, question, requestId, answered}]`: 현재 유효한 분석 세대의 질문. 질문은 테이블당 최대 3개·각 500자이며 모델이 없다고 판단하면 빈 목록이다. answered는 관련 대화에 사용자 답변이 있다는 표시로, 지식 승인을 뜻하지 않는다.
+- `analysis-defer`: `{connectionRevision, key}`를 검증한 뒤 안내 연기를 연결별 `analysis-guidance.json`에 기록한다. 대상·범위·구조가 달라지면 다시 안내할 수 있다.
+- `analysis-interview`: `{connectionRevision, id}`를 검증해 질문을 assistant 메시지로 기록하고 `{requestId}`를 반환한다. 현재 대화 기록에 같은 질문이 있으면 기존 요청을 반환한다. 모델 질문을 사용자 근거로 취급하지 않는다.
+
+후속 채팅은 기존 `contextRequestId`로 이어가며, 현재 분석 질문이 유효한지 다시 검증한다. 인터뷰 문맥에서는 모델이 반환한 SQL·위치 조회·추가 스키마 요청을 실행하지 않는다. 사용자 답변의 기억 후보는 기존 검증과 명시적 승인을 거친다. 분석 재생성이 실패하거나 취소되면 이전 분석 세대의 문서·질문을 유지한다.

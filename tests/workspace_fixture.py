@@ -50,6 +50,8 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         if question=='고객 정보는 orders에서 조회해':
             return {'text':'고객 정보의 조회 위치를 확인했습니다.','sql':None,'memoryCandidates':[{'title':'고객 정보 조회','body':'고객 정보는 main.orders에서 조회한다.','kind':'data_location','tables':[{'schema':'main','name':'orders','columns':['customer']}],'evidence':[{'requestId':'CURRENT','quote':question}]}]}
 
+        if question=='금액은 원 단위이고 예외는 없습니다.':
+            return {'text':'설명한 금액 단위를 확인했습니다.','sql':'SELECT * FROM main.orders','memoryCandidates':[{'title':'주문 금액 단위','body':'main.orders.amount는 원 단위이며 예외는 없다.','kind':'business_rule','tables':[{'schema':'main','name':'orders','columns':['amount']}],'evidence':[{'requestId':'CURRENT','quote':question}]}]}
         if question=='고객 조회 위치를 기억해줘':
             app.memory_jobs.enabled=True
             return {'text':'관계 확인이 필요합니다.','sql':None,'memoryCandidates':[{'title':'고객 조회 위치','body':'고객은 orders에서 조회한다.','kind':'data_location','tables':[{'schema':'main','name':'orders','columns':['customer']}],'evidence':[{'requestId':'CURRENT','quote':question}]}]}
@@ -64,7 +66,7 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         if '설명' in question:return {'text':'테이블을 조회하는 SQL입니다.','sql':None}
         return {'text':'현재 요청을 다시 해석했습니다.','sql':'SELECT '+str(count[0])+' AS generation'}
     def describe(provider,tables,relations,engine):
-        return {t['schema']+'.'+t['name']:{'summary':'주문과 고객 정보의 구조 설명','notes':'동일 컬럼명 관계 후보를 확인하세요.'} for t in tables}
+        return {t['schema']+'.'+t['name']:{'summary':'주문과 고객 정보의 구조 설명','notes':'동일 컬럼명 관계 후보를 확인하세요.','questions':['이 테이블의 금액 단위와 업무상 예외는 무엇인가요?']} for t in tables}
     def collect_schema(cid):
         selected=app.store.connection(cid)['allowedSchemas']
         result={**schema,'tables':[t for t in schema['tables'] if t['schema'] in selected]}
