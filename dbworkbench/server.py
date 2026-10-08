@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from .store import Store
 from .knowledge import Knowledge, redact
 from .database import Database, now
-from . import providers, requests
+from . import providers, requests, location
 from .analysis import Analysis
 from .updates import Updates
 
@@ -100,19 +100,41 @@ class App:
             messages=s.read(cid,'messages',[])
             anchor=data.get('contextRequestId')
             history=[]
+            inherited=[]
             conversation_id=str(uuid.uuid4())
+            root_request=data.get('requestId')
             if anchor is not None:
                 if not isinstance(anchor,str) or not anchor:
                     raise ValueError('이어갈 요청을 확인하세요.')
                 source=next((m for m in messages if m.get('requestId')==anchor),None)
                 if source is None:raise ValueError('이어갈 대화를 찾지 못했습니다. 새 요청을 시작하세요.')
                 conversation_id=source.get('conversationId') or anchor
+                root_request=source.get('conversationRootRequestId')
+                root_message=next((m for m in messages if m.get('requestId')==root_request and m.get('role')=='user'),None)
+                if root_request and root_message is None:
+                    raise ValueError('대화의 처음 조건이 만료되었습니다. 필요한 조건을 포함한 새 요청을 시작하세요.')
+                cutoff=data.get('contextBeforeRequestId')
+                if cutoff is not None:
+                    index=next((i for i,m in enumerate(messages) if m.get('requestId')==cutoff and m.get('role')=='user'),None)
+                    if index is None or (messages[index].get('conversationId') or cutoff)!=conversation_id:
+                        raise ValueError('재실행할 당시의 대화를 찾지 못했습니다. 조건을 포함한 새 요청을 시작하세요.')
+                    messages=messages[:index]
                 history=[m for m in messages if (m.get('conversationId') or m.get('requestId'))==conversation_id]
-            recent='\n'.join(str(m.get(key) or '')[:4000] for m in history[-10:] for key in ('text','sql','viewSql'))
+                history=(root_message or {}).get('inheritedHistory',[])+history
+                if cutoff is not None:
+                    # Replay starts a branch. Future replies inherit only the
+                    # original context, never abandoned later turns.
+                    inherited=[{key:self.safe_text(cid,value) for key,value in m.items()}
+                               for m in providers.history_context(history)]
+                    conversation_id=str(uuid.uuid4())
+                    root_request=data.get('requestId')
+            recent='\n'.join(str(m.get(key) or '')[:4000] for m in history for key in ('text','sql','viewSql'))
             context=self.knowledge.context(cid,question+'\n'+view_sql+'\n'+recent[:40000])
             if view_sql:context['text']+='\nCURRENT VIEW (SQL only; no result rows; context is not authorization to change all rows)\n'+redact(view_sql)
             request_id=data.get('requestId')
-            self.message(cid,{'role':'user','text':question,'at':now(),'requestId':request_id,'conversationId':conversation_id,'viewSql':view_sql})
+            user_message={'role':'user','text':question,'at':now(),'requestId':request_id,'conversationId':conversation_id,'conversationRootRequestId':root_request,'viewSql':view_sql}
+            if inherited:user_message['inheritedHistory']=inherited
+            self.message(cid,user_message)
             try:
                 proposal=providers.propose(data.get('provider','codex'),question,context,history,c['engine'])
                 for _ in range(2):
@@ -121,8 +143,12 @@ class App:
                     proposal=providers.propose(data.get('provider','codex'),question,context,history,c['engine'])
                 if proposal.get('tables') and not proposal.get('sql'):
                     proposal={'text':'상세 스키마를 추가로 확인했지만 조회 범위를 확정하지 못했습니다. 필요한 상품 또는 가격 기준을 조금 더 구체적으로 알려주세요.','sql':None}
+                proposal=location.prepare(proposal,question,history,context,s.read(cid,'schema',{}),c['engine'])
                 sql=proposal.get('sql')
-                p=self.db.policy(cid,sql) if sql else None
+                try:
+                    p=self.db.policy(cid,sql) if sql else None
+                except ValueError as error:
+                    raise requests.RejectedProposal(str(error),self.safe_text(cid,sql)) from error
                 message={'role':'assistant','text':proposal['text'],'sql':p['sql'] if p else None,
                          'kind':('select' if p['kind']=='read' else p['kind']) if p else 'answer','sources':context['sources'],'at':now(),'requestId':request_id,'conversationId':conversation_id}
                 self.message(cid,message); response={'message':message}
@@ -130,7 +156,9 @@ class App:
                     response['result']=self.action(cid,'query',{'sql':p['sql']})
                 return response
             except Exception as e:
-                self.message(cid,{'role':'assistant','text':'요청을 처리하지 못했습니다: '+self.safe_error(cid,e),'at':now(),'requestId':request_id,'conversationId':conversation_id,'executionStatus':'error'})
+                failure={'role':'assistant','text':'요청을 처리하지 못했습니다: '+self.safe_error(cid,e),'at':now(),'requestId':request_id,'conversationId':conversation_id,'executionStatus':'error'}
+                if isinstance(e,requests.RejectedProposal):failure['sql']=e.sql
+                self.message(cid,failure)
                 raise
         sql='' if action=='cell-preview' else data.get('sql','')
         try:
@@ -160,12 +188,14 @@ class App:
         except Exception as e:
             with contextlib.suppress(Exception):self.audit(cid,action,sql,'error',error=self.safe_error(cid,e))
             raise
-    def safe_error(self,cid,error):
-        text=str(error)[:1500]
+    def safe_text(self,cid,text):
+        text=str(text)
         # Drivers do not normally include passwords, but do not rely on that.
         password=self.store._passwords.get(cid,'')
         if password:text=text.replace(password,'[REDACTED]')
         return redact(text)
+    def safe_error(self,cid,error):
+        return self.safe_text(cid,error)[:1500]
 
 class Handler(BaseHTTPRequestHandler):
     server_version='DBWorkbench/0.1'

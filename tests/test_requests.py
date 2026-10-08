@@ -107,6 +107,67 @@ class RequestTests(unittest.TestCase):
         self.assertIn('SELECT 1',entry['sql'])
         self.assertEqual(entry['input'],'데이터 보여줘')
 
+    def test_rejected_ai_sql_is_kept_redacted_without_execution(self):
+        sql = "SELECT unknown_function(), 'password=do-not-store'"
+        with patch('dbworkbench.providers.propose', return_value=dict(text='조회', sql=sql)), patch.object(self.app.db, 'query') as query:
+            with self.assertRaisesRegex(ValueError, 'UNKNOWN_FUNCTION'):
+                self.run_input('가격 조회해줘')
+            query.assert_not_called()
+        detail = self.app.detail(self.cid)
+        self.assertIn('unknown_function()', detail['requests'][-1]['sql'])
+        self.assertEqual(detail['messages'][-1]['sql'], detail['requests'][-1]['sql'])
+        self.assertNotIn('do-not-store', json.dumps(detail))
+        self.assertEqual(detail['requests'][-1]['status'], 'error')
+
+    def test_followup_replay_preserves_original_context_not_later_changes(self):
+        view = dict(connectionId=self.cid, revision=self.c['revision'], sql='SELECT 1', rows=['PRIVATE_ROW'])
+        with patch('dbworkbench.providers.propose', return_value=dict(text='몇 km인가요?', sql=None)):
+            first = self.run_input('수원시청 근처 당근 가격')
+        with patch('dbworkbench.providers.propose', return_value=dict(text='설명', sql=None)):
+            second = self.run_input('2km로 해줘', contextRequestId=first['requestId'], viewContext=view)
+            self.run_input('이제 부산 양파로 바꿔줘', contextRequestId=second['requestId'])
+        with patch('dbworkbench.providers.propose', return_value=dict(text='설명', sql=None)) as ai:
+            replay = self.app.action(self.cid, 'replay', dict(requestId=second['requestId']))
+        history = ai.call_args.args[3]
+        self.assertEqual([m['text'] for m in history], ['수원시청 근처 당근 가격', '몇 km인가요?'])
+        self.assertIn('CURRENT VIEW', ai.call_args.args[2]['text'])
+        self.assertNotIn('PRIVATE_ROW', json.dumps(self.app.detail(self.cid)))
+        with patch('dbworkbench.providers.propose', return_value=dict(text='설명', sql=None)) as ai:
+            self.app.action(self.cid, 'replay', dict(requestId=replay['requestId']))
+        self.assertEqual([m['text'] for m in ai.call_args.args[3]], ['수원시청 근처 당근 가격', '몇 km인가요?'])
+
+    def test_followup_after_replay_does_not_reintroduce_later_original_conditions(self):
+        with patch('dbworkbench.providers.propose', return_value=dict(text='확인', sql=None)):
+            first = self.run_input('수원시청 당근')
+            second = self.run_input('가격순으로', contextRequestId=first['requestId'])
+            self.run_input('부산 양파로 변경', contextRequestId=second['requestId'])
+            replay = self.app.action(self.cid, 'replay', dict(requestId=second['requestId']))
+        with patch('dbworkbench.providers.propose', return_value=dict(text='확인', sql=None)) as ai:
+            self.run_input('오름차순으로', contextRequestId=replay['requestId'])
+        texts = [m['text'] for m in ai.call_args.args[3]]
+        self.assertIn('수원시청 당근', texts)
+        self.assertIn('가격순으로', texts)
+        self.assertNotIn('부산 양파로 변경', texts)
+
+    def test_replay_with_missing_conversation_fails_before_ai(self):
+        with patch('dbworkbench.providers.propose', return_value=dict(text='몇 km인가요?', sql=None)):
+            first = self.run_input('근처 당근 가격')
+            second = self.run_input('2km로 해줘', contextRequestId=first['requestId'])
+        self.app.action(self.cid, 'clear-chat', {})
+        with patch('dbworkbench.providers.propose') as ai, self.assertRaisesRegex(ValueError, '대화'):
+            self.app.action(self.cid, 'replay', dict(requestId=second['requestId']))
+        ai.assert_not_called()
+
+    def test_pruned_initial_request_does_not_silently_lose_conditions(self):
+        with patch('dbworkbench.providers.propose', return_value=dict(text='확인', sql=None)):
+            first = self.run_input('수원시청 근처 당근')
+            second = self.run_input('2km로 해줘', contextRequestId=first['requestId'])
+        messages = self.app.store.read(self.cid, 'messages', [])
+        self.app.store.write(self.cid, 'messages', messages[2:])
+        with patch('dbworkbench.providers.propose') as ai, self.assertRaisesRegex(ValueError, '대화'):
+            self.run_input('가격순으로', contextRequestId=second['requestId'])
+        ai.assert_not_called()
+
     def test_mariadb_table_browse_and_readonly_write_rejection(self):
         c=self.app.store.save_connection(dict(host='localhost',engine='mariadb',database='demo'))
         self.app.store.write(c['id'],'schema',dict(tables=[dict(schema='demo',name='odd`name',primaryKey=[],columns=[])]))

@@ -133,6 +133,32 @@ class BackendTests(unittest.TestCase):
     def test_provider_size_limits(self):
         with self.assertRaises(ValueError): parse_output('codex',json.dumps({'text':'x'*40001,'sql':None}))
         with self.assertRaises(ValueError): propose('codex','x'*10001,{},[],'postgres')
+    def test_long_conversation_keeps_early_and_middle_conditions(self):
+        history=[{'role':'user','text':text,'rows':['PRIVATE_ROW']} for text in
+                 ['수원시청 근처 당근', '유기농만'] + ['조건 확인 '+str(i) for i in range(12)]]
+        with patch('dbworkbench.providers.shutil.which', return_value='/bin/codex'), patch('dbworkbench.providers.subprocess.run') as run:
+            run.return_value=SimpleNamespace(returncode=0,stdout=json.dumps({'text':'ok','sql':None}))
+            propose('codex','2km로 해줘',{'text':'schema'},history,'postgres')
+        payload=json.loads(run.call_args.kwargs['input'].split('\n',1)[1])
+        self.assertEqual([m['text'] for m in payload['history']], [m['text'] for m in history])
+        self.assertNotIn('PRIVATE_ROW', run.call_args.kwargs['input'])
+
+    def test_oversized_conversation_stops_before_cli_instead_of_dropping_conditions(self):
+        history=[{'role':'user','text':'조건'*10000} for _ in range(20)]
+        with patch('dbworkbench.providers.shutil.which', return_value='/bin/codex'), patch('dbworkbench.providers.subprocess.run') as run:
+            with self.assertRaisesRegex(ValueError, '대화가 너무 깁니다'):
+                propose('codex','이 조건대로',{'text':'schema'},history,'postgres')
+            run.assert_not_called()
+
+    def test_provider_location_evidence_survives_structured_response_parsing(self):
+        details=dict(place='테스트시청',latitude=37.25,longitude=127.1,coordinateEvidence='테스트시청 위도 37.25, 경도 127.1',
+                     systemEvidence='stores.lat=위도, stores.lon=경도; WGS84 도 단위',radius=2,radiusUnit='km',radiusEvidence='2km')
+        for provider in ('codex','claude'):
+            payload=dict(text='조회',sql='SELECT 1',tables=[],location=details)
+            self.assertEqual(parse_output(provider,json.dumps(payload))['location'],details)
+            payload['location']=['invalid']
+            with self.assertRaisesRegex(ValueError, 'Invalid location'):
+                parse_output(provider,json.dumps(payload))
     def test_cli_isolation(self):
         for provider in ('codex','claude'):
             with patch('dbworkbench.providers.shutil.which', return_value='/bin/'+provider), patch('dbworkbench.providers.subprocess.run') as run:

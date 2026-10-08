@@ -89,6 +89,47 @@ class PolicyTests(unittest.TestCase):
                 with self.subTest(engine=engine, sql=sql), self.assertRaises(ValueError):
                     analyze(sql, engine, ['allowed'])
 
+    def test_alternative_distance_formulas_are_supported(self):
+        for engine in ('postgres', 'mariadb'):
+            for expression in ('6371 * ACOS(0.5)', '6371 * 2 * ATAN2(SQRT(0.5), SQRT(0.5))',
+                               'SIN(37 * PI() / 180)'):
+                with self.subTest(engine=engine, expression=expression):
+                    result = analyze('SELECT ' + expression, engine)
+                    self.assertEqual(result['kind'], 'read')
+                    self.assertEqual(analyze(result['sql'], engine)['sql'], result['sql'])
+
+    def test_postgres_decimal_rounding_casts_arguments_including_cte_columns(self):
+        from sqlglot import exp
+        queries = [
+            'SELECT ROUND(6371 * 2 * ASIN(0.1), 2)',
+            'WITH distances AS (SELECT ASIN(0.1) AS km) SELECT ROUND(km, 2) FROM distances',
+            'SELECT ROUND(AVG(price), 2) FROM products',
+        ]
+        for sql in queries:
+            with self.subTest(sql=sql):
+                result = analyze(sql, 'postgres')
+                argument = next(result['tree'].find_all(exp.Round)).this
+                self.assertIsInstance(argument, exp.Cast)
+                self.assertEqual(argument.args['to'].this, exp.DataType.Type.DECIMAL)
+                self.assertEqual(analyze(result['sql'], 'postgres')['sql'], result['sql'])
+
+    def test_rounding_keeps_existing_numeric_casts_and_other_dialect_semantics(self):
+        from sqlglot import exp
+        sql = 'SELECT ROUND(CAST(price AS NUMERIC(12, 4)), 2), ROUND(price) FROM products'
+        result = analyze(sql, 'postgres')
+        self.assertEqual(len(list(result['tree'].find_all(exp.Cast))), 1)
+        maria = analyze('SELECT ROUND(price, 2) FROM products', 'mariadb')
+        self.assertFalse(list(maria['tree'].find_all(exp.Cast)))
+
+    def test_new_distance_functions_do_not_allow_unsafe_operands(self):
+        for engine in ('postgres', 'mariadb'):
+            for sql in ('SELECT ACOS(untrusted_function())', 'SELECT evil.atan2(1, 1)',
+                        'SELECT ROUND(untrusted_function(), 2)',
+                        'UPDATE products SET price=PI() WHERE id=1',
+                        'SELECT ST_DWithin(location, location, 2000) FROM products'):
+                with self.subTest(engine=engine, sql=sql), self.assertRaises(ValueError):
+                    analyze(sql, engine)
+
     def test_case_exists_and_common_price_query_shapes(self):
         queries = [
             "SELECT CASE WHEN price > 0 THEN price ELSE NULL END FROM products",

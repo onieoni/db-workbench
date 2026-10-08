@@ -438,6 +438,12 @@ function renderRequestHistory(){
       notice(changed?'원문을 불러왔습니다. 연결 설정이 변경된 기록이므로 대상 DB를 확인한 뒤 실행하세요.':'원문을 입력창에 불러왔습니다. 실행 버튼을 누르면 조회합니다.');
     };
     item.append(button);
+    if(e.inputType==='natural'){
+      const replay=node('button','당시 문맥으로 재실행','quiet');
+      replay.disabled=changed;
+      replay.onclick=()=>{if(!state.busy&&!state.loadingConnection)performRequest(replay,'replay',{requestId:e.id,input:e.input});};
+      item.append(replay);
+    }
     if(changed)item.append(node('small','연결 설정 변경됨 · 복사 후 대상을 확인하세요.'));
     if(e.error)item.append(node('p',e.error,'error'));
     if(e.inputType==='natural'&&e.sql){

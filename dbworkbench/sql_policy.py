@@ -7,7 +7,7 @@ SAFE_FUNCTIONS = {'COUNT','SUM','AVG','MIN','MAX','COALESCE','IF','IFNULL','NULL
  'CONCAT','CONCAT_WS','LOWER','UPPER','LENGTH','CHAR_LENGTH','TRIM','LTRIM','RTRIM',
  'SUBSTRING','REPLACE','ABS','ROUND','CEIL','CEILING','FLOOR','MOD','CAST','TRY_CAST',
  # Pure numeric built-ins used by Haversine radius queries in both dialects.
- 'ASIN','SIN','COS','RADIANS','SQRT','POWER',
+ 'ASIN','ACOS','ATAN2','PI','SIN','COS','RADIANS','SQRT','POWER',
  'DATE','DATE_TRUNC','DATE_ADD','DATE_SUB','DATEDIFF','DATE_DIFF','EXTRACT','YEAR','MONTH','DAY',
  'CURRENT_DATE','CURRENT_TIMESTAMP','CURRENT_TIME','NOW','TIME_TO_STR','STR_TO_TIME',
  'ROW_NUMBER','RANK','DENSE_RANK','LAG','LEAD','FIRST_VALUE','LAST_VALUE','GREATEST','LEAST',
@@ -19,6 +19,7 @@ def read_function_examples(engine):
     common = ('COUNT(*)', 'MIN(price)', 'MAX(price)', 'ROUND(AVG(price), 2)',
               'COALESCE(price, 0)', 'NULLIF(price, 0)',
               'ASIN(LEAST(1, SQRT(POWER(SIN(RADIANS(angle)), 2))))', 'COS(RADIANS(angle))',
+              'ACOS(GREATEST(-1, LEAST(1, cosine_value)))', 'ATAN2(y, x)', 'PI()',
               'CASE WHEN price IS NOT NULL THEN price ELSE 0 END',
               'ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY price DESC)')
     if engine == 'mariadb':
@@ -67,6 +68,15 @@ def analyze(sql, engine, schemas=None):
     if isinstance(tree,(exp.Select,exp.Union,exp.Intersect,exp.Except)):
         if any(isinstance(n,(exp.Insert,exp.Update,exp.Delete,exp.Create,exp.Drop)) for n in tree.walk()):
             raise ValueError('조회 안에 데이터 변경을 포함할 수 없습니다.')
+        if engine == 'postgres':
+            # PostgreSQL only offers round(value, decimals) for numeric. Normalize
+            # even column/CTE arguments whose runtime types are unknown here.
+            # Operands have already passed the complete safety walk above.
+            for rounding in tree.find_all(exp.Round):
+                if rounding.args.get('decimals') is not None:
+                    value = rounding.this
+                    if not (isinstance(value, exp.Cast) and value.args['to'].this == exp.DataType.Type.DECIMAL):
+                        rounding.set('this', exp.Cast(this=value.copy(), to=exp.DataType.build('DECIMAL')))
         limit=tree.args.get('limit')
         if limit is None: tree=tree.limit(501)
         else:

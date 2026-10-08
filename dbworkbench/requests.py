@@ -12,6 +12,13 @@ SQL_STARTS = {'SELECT','WITH','INSERT','UPDATE','DELETE','REPLACE','CREATE','ALT
               'BEGIN','COMMIT','ROLLBACK','COPY','VALUES','USE','EXEC','MERGE'}
 
 
+class RejectedProposal(ValueError):
+    """A rejected AI statement retained only for diagnostics, never execution."""
+    def __init__(self, message, sql):
+        super().__init__(message)
+        self.sql = sql
+
+
 def classify(text, engine):
     # Use the tokenizer so comments, quoted identifiers and strings are not prose signals.
     try:
@@ -71,7 +78,12 @@ def execute(app, cid, data):
     response = {'inputType': mode, 'requestId': entry['id']}
     try:
         if mode == 'natural':
-            response.update(app.action(cid, 'chat', {'question':text, 'provider':entry['provider'], 'executeRead':False, 'requestId':entry['id'], 'viewContext':data.get('viewContext'), 'contextRequestId':data.get('contextRequestId')}))
+            view_sql = app.view_context(cid, data.get('viewContext'))
+            entry['contextRequestId'] = data.get('contextRequestId')
+            entry['contextBeforeRequestId'] = data.get('contextBeforeRequestId')
+            entry['viewContext'] = (dict(connectionId=cid, revision=c['revision'], sql=app.safe_text(cid, view_sql))
+                                    if view_sql else None)
+            response.update(app.action(cid, 'chat', {'question':text, 'provider':entry['provider'], 'executeRead':False, 'requestId':entry['id'], 'viewContext':entry['viewContext'], 'contextRequestId':entry['contextRequestId'], 'contextBeforeRequestId':entry['contextBeforeRequestId']}))
             statement = response['message'].get('sql')
         else:
             statement = text
@@ -100,6 +112,8 @@ def execute(app, cid, data):
             if 'result' in response: response['message']['rowCount'] = response['result']['rowCount']
     except Exception as error:
         entry['status'] = 'error'
+        if isinstance(error, RejectedProposal):
+            entry['sql'] = error.sql
         entry['error'] = app.safe_error(cid, error)
         with contextlib.suppress(Exception):
             save_entry(app, cid, entry)
@@ -119,7 +133,10 @@ def replay(app, cid, data):
         raise ValueError('이 연결에서 요청 기록을 찾지 못했습니다.')
     if entry['connectionRevision'] != app.store.connection(cid)['revision']:
         raise ValueError('연결 설정이 바뀐 기록입니다. 내용을 입력창에 복사한 후 대상 DB를 확인해 실행하세요.')
-    return execute(app, cid, {'input':entry['input'], 'inputType':entry['inputType'], 'provider':entry.get('provider')})
+    return execute(app, cid, {'input':entry['input'], 'inputType':entry['inputType'], 'provider':entry.get('provider'),
+                             'contextRequestId':entry.get('contextRequestId'), 'viewContext':entry.get('viewContext'),
+                             'contextBeforeRequestId':(entry.get('contextBeforeRequestId') or entry['id'])
+                             if entry.get('contextRequestId') else None})
 
 
 def browse(app, cid, data):

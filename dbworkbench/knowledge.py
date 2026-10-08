@@ -133,14 +133,16 @@ class Knowledge:
                 value=redact(json.dumps(reduced,ensure_ascii=False,separators=(',',':')))
                 if len(value)<remaining-80: details+=value+'\n[Some columns omitted: detail budget]\n'
             else: continue
-        documents='';sources=[]
+        documents='';sources=[];location_sources=[]
         for _,label,body,path in ranked_blocks:
             remaining=9000-len(documents)
             if remaining<200:break
-            documents+='\n'+label+'\n'+redact(body)[:min(3500,remaining-len(label)-20)]+'\n'
+            excerpt=redact(body)[:min(3500,remaining-len(label)-20)]
+            documents+='\n'+label+'\n'+excerpt+'\n'
+            if not label.startswith('AUTO ANALYSIS '):location_sources.append(excerpt)
             if path not in sources:sources.append(path)
         text='ALLOWED SCHEMAS: '+json.dumps(self.store.connection(ident)['allowedSchemas'])+'\n'+documents+'\n'+redact(names+columns)+details
-        return {'text':text[:28000],'sources':sources}
+        return {'text':text[:28000],'sources':sources,'locationSources':location_sources}
 
     def expand_context(self,ident,context,requested):
         from .analysis import structure
@@ -155,4 +157,4 @@ class Knowledge:
             selected.append(structure(tables[key]))
         extra='\nREQUESTED SCHEMA (complete collected columns)\n'+redact(json.dumps(selected,ensure_ascii=False))
         if len(context['text'])+len(extra)>120000:raise ValueError('추가 스키마가 너무 큽니다. 조회 범위를 줄여 주세요.')
-        return {'text':context['text']+extra,'sources':list(context['sources'])}
+        return {**context,'text':context['text']+extra,'sources':list(context['sources'])}
