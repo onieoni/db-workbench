@@ -519,6 +519,7 @@ function renderAnalysis(reset=false){
   const guidance=analysis.guidance;
   $('analysis-guidance').hidden=!guidance?.show;
   $('analysis-guidance-text').textContent=guidance?.needsScopes?'먼저 사용할 DB·스키마 범위를 선택하세요. 선택한 범위의 구조만 분석합니다.':'선택한 AI로 테이블·컬럼·관계 후보를 분석하고, 업무 의미가 모호하면 질문을 정리합니다. 실제 데이터 행은 전송하지 않습니다. 아래에서 범위를 확인한 뒤 자동 분석을 시작하세요.';
+  if(!guidance?.needsScopes&&analysis.scopes.some(s=>s.needsQualityUpdate))$('analysis-guidance-text').textContent='기존 문서의 관계·조회 범위·예외 항목을 보완하려면 재분석하세요. 기존 문서와 승인한 기억은 유지됩니다.';
   $('review-analysis').textContent=guidance?.needsScopes?'DB·스키마 선택':'분석 범위 선택';
   const interviews=analysis.interviews||[],interviewRoot=$('analysis-interviews');interviewRoot.replaceChildren();$('analysis-interview-section').hidden=!interviews.length;
   for(const question of interviews){
@@ -547,7 +548,7 @@ function renderAnalysis(reset=false){
   const root=$('analysis-documents');root.replaceChildren();
   for(const scope of analysis.scopes){
     const group=node('div',undefined,'analysis-scope');
-    group.append(node('strong',scope.name),node('small',formatDate(scope.at)+' · '+scope.provider+(scope.stale?' · 구조 변경됨: 재분석 필요':''),scope.stale?'error':''));
+    group.append(node('strong',scope.name),node('small',formatDate(scope.at)+' · '+scope.provider+(scope.stale?' · 구조 변경됨: 재분석 필요':scope.needsQualityUpdate?' · 관계·범위·예외 보완 권장':''),scope.stale?'error':''));
     for(const file of scope.files){const button=node('button',file.title,'quiet');button.onclick=()=>busy(button,'분석 문서를 읽는 중…',async()=>{const result=await api(route('/analysis-document'),{id:file.id});$('analysis-document-title').textContent=result.title;$('analysis-document-body').textContent=result.body;$('analysis-viewer').hidden=false;$('analysis-viewer').open=true;notice('분석 문서를 열었습니다. 수정할 업무 규칙은 개인 노트에 기록하세요.');});group.append(button);}
     root.append(group);
   }

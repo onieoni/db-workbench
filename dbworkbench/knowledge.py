@@ -86,6 +86,13 @@ class Knowledge:
             blocks.append((score+1,'PERSONAL NOTE '+n['title'],text,'note:'+n['id']))
         if self.analysis:
             for document in self.analysis.documents(ident,valid_only=True):
+                if document.get('formatVersion')==2:
+                    length=document.get('contextLength',0)
+                    if not length:continue
+                    chunk=document['body'][:length]
+                    score=sum(chunk.lower().count(w) for w in words if len(w)>1)
+                    blocks.append((score+2,'AUTO ANALYSIS COMPLETE DRAFT '+document['title'],chunk,'analysis:'+document['id']))
+                    continue
                 for start in range(0,len(document['body']),3500):
                     chunk=document['title']+'\n'+document['body'][start:start+3500]
                     score=sum(chunk.lower().count(w) for w in words if len(w)>1)
@@ -141,7 +148,7 @@ class Knowledge:
         for _,label,body,path in ranked_blocks:
             remaining=9000-len(documents)
             if remaining<200:break
-            if label.startswith('APPROVED MEMORY '):
+            if label.startswith(('APPROVED MEMORY ','AUTO ANALYSIS COMPLETE DRAFT ')):
                 if len(body)+len(label)+20>remaining:continue
                 excerpt=redact(body)
             else:excerpt=redact(body)[:min(3500,remaining-len(label)-20)]

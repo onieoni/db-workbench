@@ -9,6 +9,7 @@ import shutil
 import threading
 import uuid
 from . import providers
+from . import analysis_quality
 
 
 def digest(value):
@@ -118,22 +119,24 @@ def build(app,cid,scopes,provider,progress=None,expected_revision=None):
             scoped=[t for t in tables if t['schema']==scope]
             if not scoped:continue
             summary='# '+scope+' 자동 분석\n\n분석 시각: '+at+'\n\n'+relation_text([r for r in links if any(v['table'].startswith(scope+'.') for v in r['targets'])])
-            documents=[(scope,'스키마 관계 요약',summary,None)]
+            documents=[(scope,'스키마 관계 요약',summary,None,0)]
             for t in scoped:
                 key=t['schema']+'.'+t['name'];info=descriptions[key]
                 related=[r for r in links if any(v['table']==key for v in r['targets'])]
-                body='# '+key+'\n\n분석 시각: '+at+'\n\n## AI 해석 (이름과 구조에 따른 추정)\n'+info['summary']+'\n\n## 특이점과 업무 확인 사항\n'+info['notes']
-                for number,question in enumerate(info.get('questions',[])):
+                body=app.safe_text(cid,analysis_quality.guidance(t,info,at,provider,snapshot.get('collectedAt')));context_length=len(body)
+                if context_length>analysis_quality.MAX_CONTEXT:
+                    raise ValueError('분석 안내가 너무 깁니다. 규칙과 예외를 함께 간결하게 작성한 뒤 다시 분석하세요.')
+                for number,question in enumerate(analysis_quality.questions(info)):
                     question=app.safe_text(cid,question).strip()
                     if '[REDACTED' in question:continue
                     interviews.append({'id':digest([generation,key,number]),'scope':scope,'table':t['name'],'question':question})
-                body+='\n\n'+relation_text(related)+'\n\n## 실제 수집 구조\n```json\n'+json.dumps(t,ensure_ascii=False,indent=2)+'\n```\n'
-                documents.append((scope,key,body,t['name']))
-            for s,title,body,table in documents:
+                body+='\n\n구조 지문: '+digest(t)+'\n\n'+analysis_quality.verified_relations(t)+'\n\n'+relation_text(related)+'\n\n## 실제 수집 구조\n```json\n'+json.dumps(t,ensure_ascii=False,indent=2)+'\n```\n'
+                documents.append((scope,key,body,t['name'],context_length))
+            for s,title,body,table,context_length in documents:
                 file_id=digest([s,table]);filename=file_id+'.md'
                 with os.fdopen(os.open(str(folder/filename),os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'w') as handle:
                     handle.write(redact(body));handle.flush();os.fsync(handle.fileno())
-                files.append({'id':file_id,'scope':s,'table':table,'title':title,'generation':generation,'filename':filename})
+                files.append({'id':file_id,'scope':s,'table':table,'title':title,'generation':generation,'filename':filename,'formatVersion':analysis_quality.VERSION,'contextLength':context_length})
         # Publish only a complete generation and revalidate the connection/snapshot.
         with app.connection_lock(cid):
             if progress:progress(len(tables),len(tables))
@@ -143,7 +146,7 @@ def build(app,cid,scopes,provider,progress=None,expected_revision=None):
             if any(scope_hash(latest,s)!=scope_hash(tables,s) for s in scopes):raise ValueError('분석 중 스키마가 변경되었습니다. 다시 분석하세요.')
             manifest=app.store.read(cid,'analysis',{'scopes':{}})
             for s in scopes:
-                manifest['scopes'][s]={'at':at,'provider':provider,'identity':identity(config),'schemaHash':scope_hash(tables,s),'dependencies':{scope:scope_hash(tables,scope) for scope in scopes},'files':[f for f in files if f['scope']==s],'interviews':[q for q in interviews if q['scope']==s]}
+                manifest['scopes'][s]={'formatVersion':analysis_quality.VERSION,'at':at,'provider':provider,'identity':identity(config),'schemaHash':scope_hash(tables,s),'dependencies':{scope:scope_hash(tables,scope) for scope in scopes},'files':[f for f in files if f['scope']==s],'interviews':[q for q in interviews if q['scope']==s]}
             app.store.write(cid,'analysis',manifest)
             published=True
         return app.analysis.status(cid)
@@ -169,7 +172,7 @@ class Analysis:
             if name not in config['allowedSchemas']:continue
             dependencies=value.get('dependencies',{name:value['schemaHash']})
             stale=value['identity']!=identity(config) or any(scope not in config['allowedSchemas'] or expected!=scope_hash(tables,scope) for scope,expected in dependencies.items())
-            scopes.append({'name':name,'at':value['at'],'provider':value['provider'],'stale':stale,'files':[{k:f[k] for k in ('id','title','table')} for f in value['files']]})
+            scopes.append({'name':name,'at':value['at'],'provider':value['provider'],'stale':stale,'needsQualityUpdate':value.get('formatVersion',1)<analysis_quality.VERSION,'files':[{k:f[k] for k in ('id','title','table')} for f in value['files']]})
         with self.lock:job=dict(self.jobs.get(cid,{'state':'idle'}))
         messages=self.app.store.read(cid,'messages',[]);interviews=[]
         for scope in scopes:
@@ -178,8 +181,8 @@ class Analysis:
                 root=next((m for m in messages if m.get('analysisQuestionId')==question['id']),None)
                 answered=bool(root and any(m.get('role')=='user' and m.get('conversationId')==root['requestId'] for m in messages))
                 interviews.append({**question,'answered':answered,'requestId':root['requestId'] if root else None})
-        key=digest([identity(config),sorted(config['allowedSchemas']),[scope_hash(tables,s) for s in sorted(config['allowedSchemas'])]])
-        valid={s['name'] for s in scopes if not s['stale']}
+        key=digest([analysis_quality.VERSION,identity(config),sorted(config['allowedSchemas']),[scope_hash(tables,s) for s in sorted(config['allowedSchemas'])]])
+        valid={s['name'] for s in scopes if not s['stale'] and not s['needsQualityUpdate']}
         needed=not config['allowedSchemas'] or any(s not in valid for s in config['allowedSchemas'])
         deferred=self.app.store.read(cid,'analysis-guidance',{}).get('deferredKey')==key
         return {'scopes':scopes,'job':job,'interviews':interviews,

@@ -11,6 +11,7 @@ from .sql_policy import read_function_examples
 from .dialects import prompt_guidance
 from . import location
 from . import exports
+from . import analysis_quality
 
 SCHEMA={'type':'object','properties':{'text':{'type':'string'},'sql':{'type':['string','null']},'tables':{'type':'array','maxItems':8,'items':{'type':'object','properties':{'schema':{'type':'string'},'name':{'type':'string'}},'required':['schema','name'],'additionalProperties':False}}},'required':['text','sql','tables'],'additionalProperties':False}
 SCHEMA['properties']['lookup']={'type':'boolean'}
@@ -175,7 +176,12 @@ def describe_tables(provider,tables,relations,engine):
     question=('스키마 자동 분석입니다. 실제 데이터 행은 제공하지 않습니다. 같은 컬럼명을 기본 연관 후보로 보고 '
               '타입 차이, 공통 관리 컬럼, 조인 대상 모호성 등 특이점을 중심으로 정리하세요. '
               '테이블 역할과 컬럼 의미는 추정임을 드러내고 가격 단위나 업무 규칙을 만들어내지 마세요. '
-              'text에는 JSON 객체만 넣으세요. 키는 제공된 schema.name, 값은 summary와 notes 두 문자열입니다. '
+              'text에는 JSON 객체만 넣으세요. 키는 제공된 schema.name, 값은 summary, notes, quality, questions입니다. '
+              'quality는 rowMeaning, lookupRules, relationshipRules, scopeRules, exceptions 다섯 문자열을 모두 포함합니다. '
+              '각각 한 행의 의미/식별자, 어떤 데이터를 어디서 어떤 조건으로 조회하는지, 양쪽 테이블·컬럼·조인 방향·중복과 NULL 위험, '
+              '직접 범위 키와 관계를 거치는 경로 및 추출 포함/제외, 상태·삭제·최신·단위·예외를 설명하세요. '
+              '확인되지 않은 항목은 반드시 미확인이라고 쓰세요. FK와 같은 이름의 후보를 구분하고 카디널리티나 전체 관련 테이블 포함을 단정하지 마세요. '
+              'quality 각 문자열은 1000자 이하, summary/notes/quality 전체는 5200자 이하입니다. '
               'summary는 한국어 검색에 유용한 테이블 역할과 업무 용어, notes는 특이점과 확인할 사항입니다. '
               '각 값에 questions 문자열 배열도 넣으세요. 구조만으로 확정할 수 없는 업무 의미·관계·단위·예외를 '
               '사용자에게 묻는 구체적인 한국어 질문 최대 3개, 각 500자 이하입니다. 이미 확인되는 구조를 묻거나 '
@@ -187,9 +193,5 @@ def describe_tables(provider,tables,relations,engine):
     except (ValueError,TypeError):raise ValueError('AI 분석 문서 형식이 올바르지 않습니다.')
     names={t['schema']+'.'+t['name'] for t in tables}
     if not isinstance(result,dict) or set(result)!=names:raise ValueError('AI 분석에 요청한 테이블이 모두 포함되지 않았습니다.')
-    for value in result.values():
-        if not isinstance(value,dict) or not {'summary','notes'}<=set(value)<={'summary','notes','questions'} or any(not isinstance(value[k],str) or len(value[k])>4000 for k in ('summary','notes')):
-            raise ValueError('AI 테이블 설명 형식이 올바르지 않습니다.')
-        questions=value.get('questions',[])
-        if not isinstance(questions,list) or len(questions)>3 or any(not isinstance(q,str) or not q.strip() or len(q)>500 for q in questions):raise ValueError('AI 확인 질문 형식이 올바르지 않습니다.')
+    for value in result.values():analysis_quality.validate(value)
     return result
