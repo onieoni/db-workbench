@@ -77,6 +77,6 @@
 - [ ] 승인한 내용을 DB별 Markdown으로 저장하고 수정 이력·되돌리기 지원.
 - [ ] 새 대화에서도 관련 승인 지식으로 테이블 관계·조회 위치 활용.
 - [ ] 한국어 합성 사례로 Jev 판단과 전체 흐름 검증.
-- 설계: [DB별 대화 지식과 Jev 기억 제안](superpowers/specs/2026-10-08-db-memory-design.md). 구현 전 검토 단계.
+- 설계: [DB별 대화 지식과 Jev 기억 제안](superpowers/specs/2026-10-08-db-memory-design.md). 사용자 설계 승인 완료. [구현 계획](superpowers/plans/2026-10-08-db-memory.md) 검토 단계.
 
 새로운 요구사항과 사용 중 발견한 불편함을 이 아래에 계속 추가한다.
