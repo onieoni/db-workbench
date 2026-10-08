@@ -12,10 +12,13 @@ from test_transactions import Connection, Cursor
 
 class BrowserCursor(Cursor):
     def execute(self,sql,params=None):
+        if sql.startswith('/* dbworkbench export columns */'):
+            return self.raw.execute("SELECT name AS column_name, lower(type) AS data_type, 'NEVER' AS is_generated, NULL AS identity_generation, '' AS extra FROM pragma_table_info(?) ORDER BY cid",(params[1],))
         # SQLite exercises transaction changes; PostgreSQL table locking is a vendor boundary double.
         if sql.startswith("LOCK TABLE "):return self.raw.execute("SELECT 1")
         if params is not None:sql=re.sub(r'%%|%s',lambda match:'%' if match[0]=='%%' else '?',sql)
         return super().execute(sql,params)
+    def fetchall(self):return self.raw.fetchall()
 
 class BrowserConnection(Connection):
     def cursor(self):return BrowserCursor(self.raw.cursor())
@@ -39,12 +42,12 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         dict(schema='main',name='orders',primaryKey=['id'],columns=[dict(name='id',type='integer',nullable=False),dict(name='customer',type='text',nullable=True),dict(name='amount',type='integer',nullable=True)]),
         dict(schema='main',name='empty_table',primaryKey=['id'],columns=[dict(name='id',type='integer',nullable=False)])]}
     if '--lookups' in sys.argv:
-        schema['tables'] += [dict(schema='main',name='domain_master',primaryKey=['domain_id'],columns=[dict(name=n,type='varchar',nullable=False) for n in ('domain_id','domain_name','domain_alias')]),dict(schema='main',name='genai',primaryKey=[],columns=[dict(name='domain_id',type='integer',nullable=False),dict(name='label',type='text',nullable=True)])]
+        schema['tables'] += [dict(schema='main',name='domain_master',primaryKey=['domain_id'],columns=[dict(name=n,type='integer' if n=='domain_id' else 'text',nullable=False) for n in ('domain_id','domain_name','domain_alias')]),dict(schema='main',name='genai',primaryKey=[],columns=[dict(name='domain_id',type='integer',nullable=False),dict(name='label',type='text',nullable=True)])]
     for engine,name in [('mariadb','테스트 MariaDB'),('postgres','테스트 PostgreSQL')]:
         c=app.store.save_connection(dict(name=name,engine=engine,host='localhost',database='main',allowedSchemas=['main'],allowWrites=True))
         app.store.write(c['id'],'schema',schema)
     @contextlib.contextmanager
-    def session(config,password,readonly=True):
+    def session(config,password,readonly=True,consistent=False):
         conn=BrowserConnection(dbpath)
         conn.raw.create_function('VERSION',0,lambda:'fixture '+config['host'])
         conn.raw.create_function('CONCAT',-1,lambda *args:None if None in args else ''.join(str(a) for a in args))
@@ -57,7 +60,7 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         if question=='도메인 후보들 확인해줘':return {'text':'후보 확인','sql':'SELECT domain_id, domain_name, domain_alias FROM main.domain_master','lookup':True}
         if question=='at 도메인 genai 데이터를 INSERT 쿼리로 뽑아줘':
             if 'INTERMEDIATE LOOKUP EVIDENCE' in context['text']:
-                return {'text':'도메인 52의 INSERT 문장을 생성했습니다. DB는 변경하지 않았습니다.','sql':"SELECT CONCAT('INSERT INTO genai (domain_id,label) VALUES (', domain_id, ',', QUOTE(label), ');') AS insert_sql FROM main.genai WHERE domain_id=52",'lookup':False}
+                return {'text':'도메인 52의 INSERT 문장을 생성합니다.','sql':None,'lookup':False,'exportPlan':[{'schema':'main','table':'genai','sql':'SELECT * FROM main.genai WHERE domain_id=52'}]}
             return {'text':'도메인 이름과 별칭을 확인합니다.','sql':"SELECT domain_id, domain_name, domain_alias FROM main.domain_master WHERE LOWER(domain_alias) LIKE '%at%'",'lookup':True}
 
         if question=='고객 정보는 orders에서 조회해':

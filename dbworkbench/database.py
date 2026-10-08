@@ -45,7 +45,7 @@ class TunnelTLSContext(ssl.SSLContext):
         return super().wrap_socket(*args,**kwargs)
 
 @contextlib.contextmanager
-def session(config,password,readonly=True):
+def session(config,password,readonly=True,consistent=False):
     profile(config['engine'])
     with target(config) as (host,port):
         if config['engine']=='mariadb':
@@ -62,6 +62,7 @@ def session(config,password,readonly=True):
                     cur.execute('SET SESSION max_statement_time=15')
                     cur.execute('SET SESSION innodb_lock_wait_timeout=3')
                     if not readonly: cur.execute('SET SESSION TRANSACTION ISOLATION LEVEL SERIALIZABLE')
+                    elif consistent:cur.execute('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ')
                     cur.execute('START TRANSACTION READ ONLY' if readonly else 'START TRANSACTION')
                 yield conn
             finally:
@@ -75,6 +76,7 @@ def session(config,password,readonly=True):
             if config.get('caFile') and config.get('tls')=='verify': opts['sslrootcert']=config['caFile']
             conn=psycopg.connect(**opts)
             try:
+                if consistent:conn.isolation_level=psycopg.IsolationLevel.REPEATABLE_READ
                 conn.read_only=readonly
                 # Transaction-local settings also work with proxies rejecting startup options.
                 conn.execute('SET LOCAL statement_timeout = 15000')

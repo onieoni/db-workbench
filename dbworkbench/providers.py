@@ -10,6 +10,7 @@ from .knowledge import redact
 from .sql_policy import read_function_examples
 from .dialects import prompt_guidance
 from . import location
+from . import exports
 
 SCHEMA={'type':'object','properties':{'text':{'type':'string'},'sql':{'type':['string','null']},'tables':{'type':'array','maxItems':8,'items':{'type':'object','properties':{'schema':{'type':'string'},'name':{'type':'string'}},'required':['schema','name'],'additionalProperties':False}}},'required':['text','sql','tables'],'additionalProperties':False}
 SCHEMA['properties']['lookup']={'type':'boolean'}
@@ -23,6 +24,8 @@ MEMORY_SCHEMA = {'type':'array','maxItems':3,'items':{'type':'object','additiona
     'required':['title','body','kind','tables','evidence']}}
 SCHEMA['properties']['memoryCandidates']=MEMORY_SCHEMA
 SCHEMA['required'].append('memoryCandidates')
+SCHEMA['properties']['exportPlan']=exports.SCHEMA
+SCHEMA['required'].append('exportPlan')
 
 
 def available(): return {name:bool(shutil.which(name)) for name in ('codex','claude')}
@@ -57,6 +60,8 @@ def parse_output(provider, output):
             if not isinstance(memories,list) or len(memories)>3 or any(not isinstance(m,dict) or set(m)!={'title','body','kind','tables','evidence'} for m in memories):
                 memories=[];result['memoryWarning']='기억 후보 형식을 확인하지 못했습니다.'
             if 'memoryCandidates' in value:result['memoryCandidates']=memories
+            if 'exportPlan' in value:result['exportPlan']=value['exportPlan']
+            exports.validate_contract(result)
             return result
         for key in ('structured_output','result'):
             nested=value.get(key)
@@ -99,9 +104,6 @@ def propose(provider, question, context, history, engine, *, memory_evidence=Non
             'Keep the original task until its final output. If evidence uniquely and convincingly identifies the target, continue without asking again. '
             'If zero or multiple candidates or weak partial matching remain, ask a concise clarification with lookup=false and sql=null. Never invent an ID. '
             'Use lookup=false for final output and explanations. Do not use lookup for exporting actual business records. '
-            'For requests to extract/generate INSERT SQL, return a SELECT that produces INSERT statement strings as rows, never an executable INSERT. '
-            'Use explicit destination columns and per-row output; preserve NULL, numeric precision, quotes and backslashes; never GROUP_CONCAT all statements. '
-            'MariaDB uses QUOTE for strings/NULL; PostgreSQL uses QUOTE_NULLABLE (cast nontext as needed). '
             'SQL script output is data only; actual writes require a separate explicit request. '
 
             'Only continue the task when supplied history or CURRENT VIEW provides explicit context. '
@@ -123,7 +125,7 @@ def propose(provider, question, context, history, engine, *, memory_evidence=Non
             'Do not invent a currency, price unit or recency rule. Use native '+engine+' syntax. '
             'Examples of supported read expressions (replace example columns with supplied columns): '
             +'; '.join(read_function_examples(engine))+'. CASE, EXISTS, JOIN, CTE and window queries are supported for reads. '
-            +location.PROMPT+
+            +location.PROMPT+exports.PROMPT+
             'never use custom functions, qualified function calls, locks, file operations, variables, DDL or administrative SQL. '
             'For INSERT, specify columns and literal VALUES only, at most 100 rows. For UPDATE or DELETE, use a single table '
             'and a WHERE clause comparing columns with literal values; UPDATE assignments must also be literals. '
@@ -180,7 +182,7 @@ def describe_tables(provider,tables,relations,engine):
               '추측을 사실로 단정하지 마세요. 필요한 질문이 없으면 빈 배열입니다. '
               '각 문자열은 4000자 이하로 작성하세요. sql은 null, tables는 빈 배열로 반환하세요.')
     payload=propose(provider,question,{'text':json.dumps({'tables':tables,'relationship_candidates':relations},ensure_ascii=False)},[],engine)
-    if payload.get('sql') or payload.get('tables'):raise ValueError('자동 분석은 SQL 실행 없이 문서만 생성해야 합니다.')
+    if payload.get('sql') or payload.get('tables') or payload.get('exportPlan'):raise ValueError('자동 분석은 SQL 실행 없이 문서만 생성해야 합니다.')
     try:result=json.loads(payload['text'])
     except (ValueError,TypeError):raise ValueError('AI 분석 문서 형식이 올바르지 않습니다.')
     names={t['schema']+'.'+t['name'] for t in tables}

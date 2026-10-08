@@ -89,6 +89,7 @@ def execute(app, cid, data):
                                     if view_sql else None)
             response.update(app.action(cid, 'chat', {'question':text, 'provider':entry['provider'], 'executeRead':False, 'requestId':entry['id'], 'viewContext':entry['viewContext'], 'contextRequestId':entry['contextRequestId'], 'contextBeforeRequestId':entry['contextBeforeRequestId']}))
             statement = response['message'].get('sql')
+            if 'export' in response:entry['exportTables']=response['export']['tables']
         else:
             statement = text
         if statement:

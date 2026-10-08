@@ -5,6 +5,7 @@ import time
 import uuid
 
 STAGES={'received':'질문과 입력 유형 확인','lookup':'작업에 필요한 대상 확인 조회','knowledge':'관련 스키마·문서 준비','model':'AI 응답 대기','schema':'추가 스키마 확인','validation':'SQL 안전성 검증','query':'데이터 조회','preview':'변경 미리보기 준비','done':'처리 완료','error':'처리 실패'}
+STAGES.update(export_read='테이블별 추출 데이터 조회',export_serialize='INSERT 문장 생성')
 
 class Progress:
     def __init__(self):self.lock=threading.RLock();self.local=threading.local();self.items={}

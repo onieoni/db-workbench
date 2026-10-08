@@ -353,6 +353,7 @@ function renderActiveResult(){
   $('continue-result').hidden=!tab?.response?.result;
   $('result-edit-hint').hidden=true;$('result-title').textContent=tab?.title||'조회 결과';$('result-meta').textContent='';
   $('request-feedback').hidden=true;$('refresh-table').hidden=true;
+  $('export-download').hidden=true;
   $('answer-text').textContent='';$('generated-sql').textContent='';state.generatedSql='';
   $('result-panel').removeAttribute('aria-labelledby');$('result-panel').setAttribute('aria-busy',String(tab?.status==='loading'));
   if(!tab){empty($('results'),'조회할 때마다 새 결과 탭이 열립니다.');return;}
@@ -361,12 +362,17 @@ function renderActiveResult(){
   if(tab.status==='error'){empty($('results'),tab.error);return;}
   const response=tab.response;
   $('request-feedback').hidden=false;
-  const label=response.inputType==='sql'?'SQL 실행':'자연어 → '+(response.sql?'SQL':'답변');
+  const label=response.export?'INSERT 추출':response.inputType==='sql'?'SQL 실행':'자연어 → '+(response.sql?'SQL':'답변');
   $('answer-text').textContent=label+(response.message?.text?' · '+response.message.text:'');
-  state.generatedSql=response.formattedSql||response.sql||'';$('generated-sql').textContent=state.generatedSql;
+  state.generatedSql=response.export?response.export.tables.map(t=>t.sql+';').join('\n\n'):response.formattedSql||response.sql||'';$('generated-sql').textContent=state.generatedSql;
+  $('edit-generated').hidden=Boolean(response.export);
   $('generated-details').hidden=!state.generatedSql;$('generated-details').open=false;
   if(response.result){
     showResult(response.result);
+    if(response.export){
+      $('export-download').hidden=false;$('result-edit-hint').hidden=false;
+      $('result-edit-hint').textContent=response.export.tables.map(t=>t.schema+'.'+t.table+' '+t.rowCount+'행').join(' · ')+' · 파일 생성만 완료, DB 미적용 · 대상 DB의 제약·실행 순서·시퀀스는 별도 확인';
+    }
     if(tab.table){$('result-meta').textContent+=' · 최대 100행'+(tab.table.primaryKey?.length?' · 기본키 순':' · 순서 미지정');$('refresh-table').hidden=false;}
   }else empty($('results'),response.hasPreview?'변경 미리보기 요청입니다. 다시 실행하면 새 미리보기를 확인할 수 있습니다.':'실행된 조회는 없습니다. 아래 답변을 확인해 주세요.');
 }
@@ -381,13 +387,18 @@ function showPreview(p,cell=null){
 function displayResponse(response,tab){
   if(response.needsInputType){removeResultTab(tab.id);$('input-choice').hidden=false;notice(response.message);return;}
   // Result edit snapshots stay in memory; write approval tokens never belong to tabs.
-  tab.response={inputType:response.inputType,sql:response.sql,formattedSql:response.formattedSql,message:response.message,result:response.result,hasPreview:Boolean(response.preview)};
+  tab.response={inputType:response.inputType,sql:response.sql,formattedSql:response.formattedSql,message:response.message,result:response.result,export:response.export,hasPreview:Boolean(response.preview)};
   tab.status='success';if(response.sql)tab.sql=response.sql;
-  if(!tab.table)tab.title=response.inputType==='natural'?'자연어 조회 '+tab.number:'SQL 조회 '+tab.number;
+  if(!tab.table)tab.title=response.export?'INSERT 추출 '+tab.number:response.inputType==='natural'?'자연어 조회 '+tab.number:'SQL 조회 '+tab.number;
   renderResultTabs();
   if(response.preview)showPreview(response.preview);
   notice(response.historyWarning||response.result?.auditWarning||(response.preview?'변경 미리보기입니다. 아직 적용하지 않았습니다.':'요청을 처리했습니다.'));
 }
+$('export-download').onclick=()=>{
+  const output=activeResult()?.response?.export;if(!output)return;
+  const url=URL.createObjectURL(new Blob([output.script],{type:'application/sql;charset=utf-8'}));
+  const link=document.createElement('a');link.href=url;link.download='db-workbench-export.sql';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
 function switchToQuery(){document.querySelector('[data-tab="query"]').click();}
 let requestProgressTimer=null,requestProgressPoll=null,requestProgressGeneration=0;
 function beginRequestProgress(inputType){

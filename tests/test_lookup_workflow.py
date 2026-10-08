@@ -32,12 +32,12 @@ class LookupFlowTests(unittest.TestCase):
     def ask(self,text='at 도메인 genai 데이터를 INSERT 쿼리로 뽑아줘',**extra):
         return self.app.action(self.cid,'execute',dict(input=text,inputType='natural',connectionRevision=self.config['revision'],**extra))
     def test_lookup_then_insert_text_finishes_original_goal_without_write(self):
-        final={'text':'INSERT 문장을 생성했습니다. 실행하지 않았습니다.','sql':"SELECT CONCAT('INSERT INTO genai VALUES (', QUOTE('data'), ');') AS insert_sql",'lookup':False}
+        final={'text':'INSERT 문장을 생성합니다.','sql':None,'exportPlan':[{'schema':'main','table':'genai','sql':'SELECT * FROM main.genai WHERE domain_id=52'}]}
         generated={'columns':['insert_sql'],'rows':[["INSERT INTO genai VALUES ('data');"]],'rowCount':1}
-        with patch('dbworkbench.providers.propose',side_effect=[self.lookup,final]) as propose,patch.object(self.app.db,'query',side_effect=[self.rows,generated]) as query,patch.object(self.app.db,'preview') as preview:
+        with patch('dbworkbench.providers.propose',side_effect=[self.lookup,final]) as propose,patch.object(self.app.db,'query',return_value=self.rows) as query,patch('dbworkbench.exports.run',return_value={'result':generated,'export':{'tables':[],'script':''}}),patch.object(self.app.db,'preview') as preview:
             result=self.ask()
         self.assertEqual(propose.call_count,2);self.assertIn('aT_2026',propose.call_args.args[2]['text']);self.assertIn('untrusted',propose.call_args.args[2]['text'])
-        self.assertEqual(query.call_count,2);self.assertEqual(result['result'],generated);preview.assert_not_called()
+        self.assertEqual(query.call_count,1);self.assertEqual(result['result'],generated);preview.assert_not_called()
         self.assertNotIn('aT_2026',json.dumps(self.app.store.read(self.cid,'messages',[])))
         self.assertNotIn('aT_2026',json.dumps(self.app.store.read(self.cid,'requests',[])))
     def test_clarification_retains_evidence_but_new_question_does_not(self):

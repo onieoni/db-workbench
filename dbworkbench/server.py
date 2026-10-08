@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from .store import Store
 from .knowledge import Knowledge, redact
 from .database import Database, now
-from . import providers, requests, location
+from . import providers, requests, location, exports
 from .analysis import Analysis
 from .updates import Updates
 from .dialects import connection_profile
@@ -196,7 +196,8 @@ class App:
             recent='\n'.join(str(m.get(key) or '')[:4000] for m in history for key in ('text','sql','viewSql'))
             context=self.knowledge.context(cid,question+'\n'+view_sql+'\n'+recent[:40000])
             context['text']+='\nCONNECTION DIALECT FACTS (unknown settings must not be assumed):\n'+self.safe_text(cid,json.dumps(connection_profile(c,s.read(cid,'dialect-runtime',{})),ensure_ascii=False))
-            if script_request(question,history):context['text']+='\nOUTPUT MODE: produce INSERT statements as SELECT result strings only. Do not propose a write operation.'
+            exporting=script_request(question,history)
+            if exporting:context['text']+='\nOUTPUT MODE: return a table-by-table exportPlan, not a SQL string-building query. Do not propose a write operation.'
             if view_sql:context['text']+='\nCURRENT VIEW (SQL only; no result rows; context is not authorization to change all rows)\n'+redact(view_sql)
             request_id=data.get('requestId')
             user_message={'role':'user','text':question,'at':now(),'requestId':request_id,'conversationId':conversation_id,'conversationRootRequestId':root_request,'viewSql':view_sql}
@@ -213,7 +214,9 @@ class App:
                     proposal=providers.propose(data.get('provider','codex'),question,self.lookups.context(context,evidence_rows),history,c['engine'],memory_evidence=evidence,interview=bool(interview_id))
                     if interview_id:
                         if proposal.get('sql'):proposal['text']='업무 확인 대화에서는 SQL을 실행하지 않습니다. 조회하려면 아래 입력창에서 새 요청을 시작하세요.'
-                        proposal={**proposal,'sql':None,'tables':[],'location':None,'lookup':False};break
+                        proposal={**proposal,'sql':None,'tables':[],'location':None,'lookup':False,'exportPlan':None};break
+                    exports.validate_contract(proposal)
+                    if proposal.get('exportPlan'):break
                     if proposal.get('lookup'):
                         if lookup_count>=2 or attempt==3:
                             proposal={'text':'중간 확인 한도에 도달했습니다. 대상 이름이나 ID를 더 구체적으로 알려주세요.','sql':None};break
@@ -231,6 +234,12 @@ class App:
                                 clarification='여러 후보를 찾았습니다. 아래 임시 후보 목록에서 사용할 대상의 ID나 정확한 이름을 알려주세요.'
                             proposal={'text':clarification,'sql':None};break
                         continue
+                    if exporting and proposal.get('sql'):
+                        if self.db.policy(cid,proposal['sql'])['kind']!='read':
+                            raise requests.RejectedProposal('INSERT 문장 생성 요청에는 DB 변경을 실행하지 않습니다. 테이블별 추출 계획이 필요합니다.',self.safe_text(cid,proposal['sql']))
+                        if attempt==3:raise ValueError('테이블별 추출 계획을 받지 못했습니다. 범위를 구체적으로 알려주세요.')
+                        context={**context,'text':context['text']+'\nThe previous final SQL was not executed. Return exportPlan with per-table SELECT * queries; do not generate INSERT strings in SQL.'}
+                        continue
                     if proposal.get('sql') or not proposal.get('tables'):break
                     if attempt==3:
                         proposal={'text':'상세 스키마 확인 한도에 도달했습니다. 조회 범위를 더 구체적으로 알려주세요.','sql':None};break
@@ -238,12 +247,20 @@ class App:
                     context=self.knowledge.expand_context(cid,context,proposal['tables'])
                 if binding!=self.lookups.binding(cid):raise ValueError('DB 구조가 변경되었습니다. 새 질문으로 다시 확인하세요.')
                 self.progress.stage('validation')
+                if proposal.get('exportPlan'):
+                    if not exporting:raise ValueError('INSERT 추출을 요청한 경우에만 추출 계획을 실행합니다.')
+                    output=exports.run(self,cid,proposal['exportPlan'])
+                    message={'role':'assistant','kind':'export','sql':None,'text':str(len(output['export']['tables']))+'개 테이블에서 '+str(output['result']['rowCount'])+'행의 INSERT 문장을 생성했습니다. DB에 적용하지 않았습니다.',
+                             'sources':context['sources'],'at':now(),'requestId':request_id,'conversationId':conversation_id,'exportTables':output['export']['tables']}
+                    self.message(cid,message)
+                    self.audit(cid,'export','','success',tables=output['export']['tables'],rowCount=output['result']['rowCount'])
+                    return {'message':message,**output}
                 proposal=location.prepare(proposal,question,history,context,s.read(cid,'schema',{}),c['engine'])
                 sql=proposal.get('sql')
                 try:
                     p=self.db.policy(cid,sql) if sql else None
                     if p and p['kind']!='read' and script_request(question,history):
-                        raise ValueError('INSERT 문장 생성 요청에는 DB 변경을 실행하지 않습니다. INSERT 문자열을 반환하는 SELECT로 요청해 주세요.')
+                        raise ValueError('INSERT 문장 생성 요청에는 DB 변경을 실행하지 않습니다. 테이블별 추출 계획이 필요합니다.')
                 except ValueError as error:
                     raise requests.RejectedProposal(str(error),self.safe_text(cid,sql)) from error
                 message={'role':'assistant','text':proposal['text'],'sql':p['sql'] if p else None,
