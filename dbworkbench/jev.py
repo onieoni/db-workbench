@@ -80,8 +80,10 @@ def parse_decision(response, existing):
         if choice in {'update', 'duplicate'}:
             selected = answers.get('target', {})
             if selected.get('type') == 'choice':
-                score(selected['confidence'])
-                target = next((r for r in existing[:8] if r['id'] == selected.get('choice')), None)
+                probabilities=selected.get('probabilities',{})
+                if set(probabilities)!={'none'}|{r['id'] for r in existing[:8]} or abs(sum(score(v) for v in probabilities.values())-1)>.02:raise JevUnavailable()
+                if score(selected['confidence'])>=.75:
+                    target = next((r for r in existing[:8] if r['id'] == selected.get('choice')), None)
             if target is None:
                 choice = 'uncertain'
         return {'choice': choice, 'confidence': confidence,
@@ -119,6 +121,9 @@ class JevClient:
                 except urllib.error.HTTPError as error:
                     retry = error.code in (429, 529) or 500 <= error.code < 600
                     if not retry or attempt:
+                        raise JevUnavailable() from None
+                except urllib.error.URLError as error:
+                    if not isinstance(error.reason,(TimeoutError,socket.timeout)) or attempt:
                         raise JevUnavailable() from None
                 except (TimeoutError, socket.timeout):
                     if attempt:

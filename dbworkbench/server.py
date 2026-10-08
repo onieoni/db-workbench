@@ -32,6 +32,7 @@ class App:
         self.memory=MemoryStore(self.store,secrets)
         self.knowledge.memory=self.memory
         self.memory_jobs=MemoryJobs(self.memory,self.jev.evaluate,enabled=AUTO_SUGGEST_ENABLED)
+        for config in self.store.connections():self.memory_jobs.recover(config['id'])
     def connection_lock(self,cid):
         with self.lock:return self.locks.setdefault(cid,threading.RLock())
     def test_connection(self,data):
@@ -83,7 +84,7 @@ class App:
                 self.memory_jobs.recover(cid)
                 return self.memory.status(cid)
             if action=='memory-document':return self.memory.document(cid,data.get('memoryId'),data.get('version'))
-            operations={'memory-accept':'accept','memory-edit':'edit','memory-dismiss':'dismiss','memory-revert':'revert','memory-review':'review'}
+            operations={'memory-accept':'accept','memory-edit':'edit','memory-dismiss':'dismiss','memory-revert':'revert','memory-review':'review','memory-deactivate':'deactivate'}
             if action in operations:return getattr(self.memory,operations[action])(cid,data)
             if action=='memory-retry':
                 with s.lock:
@@ -118,6 +119,7 @@ class App:
         if action=='chat':
             question=data.get('question','')
             if not isinstance(question,str) or not question.strip() or len(question)>10000:raise ValueError('질문을 1~10,000자로 입력하세요.')
+            question=self.safe_text(cid,question)
             c=s.connection(cid)
             if not c['allowedSchemas']:raise ValueError('왼쪽 탐색기에서 조회할 DB/스키마를 먼저 선택하세요.')
             if c.get('sourceRoot'):self.knowledge.index_sources(cid)
@@ -227,6 +229,8 @@ class App:
         # Drivers do not normally include passwords, but do not rely on that.
         password=self.store._passwords.get(cid,'')
         if password:text=text.replace(password,'[REDACTED]')
+        with contextlib.suppress(JevUnavailable):
+            for secret in self.jev.secret_values():text=text.replace(secret,'[REDACTED]')
         return redact(text)
     def safe_error(self,cid,error):
         return self.safe_text(cid,error)[:1500]

@@ -49,3 +49,22 @@ class JevTests(unittest.TestCase):
         payload=build_request(RAW,records)
         self.assertEqual(len(payload['state']['existing']),8)
         self.assertNotIn('SECRET',json.dumps(payload))
+    def test_low_confidence_target_never_updates(self):
+        record={'id':'known','version':1,'title':'rule','body':'rule','tables':[]}
+        data=response();data['answers']['classification']['choice']='update'
+        data['answers']['target']={'type':'choice','choice':'known','confidence':.1,'probabilities':{'known':.1,'none':.9}}
+        self.assertEqual(parse_decision(data,[record])['choice'],'uncertain')
+    def test_wrapped_timeout_gets_only_one_retry(self):
+        calls=[]
+        def fail(*a,**kw):calls.append(1);raise urllib.error.URLError(TimeoutError())
+        with patch('dbworkbench.jev.time.sleep'),self.assertRaises(JevUnavailable):self.client(fail).evaluate(RAW,[])
+        self.assertEqual(len(calls),2)
+    def test_transport_bounds_and_invalid_json(self):
+        import io,urllib.request
+        from dbworkbench.jev import transport,NoRedirect
+        self.assertIsNone(NoRedirect().redirect_request(None,None,302,'',{},'https://other'))
+        with self.assertRaises(JevUnavailable):transport(urllib.request.Request('https://other'),timeout=1,max_bytes=20)
+        for body in (b'x'*21,b'not json'):
+            with patch('dbworkbench.jev.urllib.request.build_opener') as opener:
+                opener.return_value.open.return_value=io.BytesIO(body)
+                with self.assertRaises((ValueError,JevUnavailable)):transport(urllib.request.Request('https://api.typesafe.ai/v1/systemone'),timeout=1,max_bytes=20)

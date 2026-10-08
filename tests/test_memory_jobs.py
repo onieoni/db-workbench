@@ -24,3 +24,25 @@ class MemoryJobsTests(MemoryCase):
         result=parse_output('codex','{"text":"ok","sql":"SELECT 1","memoryCandidates":"invalid"}')
         self.assertEqual(result['sql'],'SELECT 1');self.assertEqual(result['memoryCandidates'],[])
         self.assertTrue(result['memoryWarning'])
+    def test_relevant_ninth_memory_is_available_to_classifier(self):
+        import copy
+        from memory_fixture import RAW
+        for index in range(9):
+            raw=copy.deepcopy(RAW);raw['title']='업무'+str(index);raw['body']='고유규칙'+str(index)
+            self.memory.accept(self.cid,self.approval(self.proposed(raw)))
+        received=[];done=threading.Event()
+        def evaluate(candidate,existing):received.extend(existing);done.set();return DECISION
+        raw=copy.deepcopy(RAW);raw['title']='고유규칙8';raw['body']='고유규칙8 정정'
+        jobs=MemoryJobs(self.memory,evaluate,enabled=True);self.addCleanup(jobs.close)
+        item=self.stage(raw);jobs.enqueue(self.cid,[item['id']]);self.assertTrue(done.wait(2))
+        self.assertTrue(any(m['body']=='고유규칙8' for m in received))
+    def test_shutdown_does_not_publish_late_decision(self):
+        started=threading.Event();release=threading.Event()
+        def evaluate(*args):started.set();release.wait(2);return DECISION
+        jobs=MemoryJobs(self.memory,evaluate,enabled=True)
+        item=self.stage();jobs.enqueue(self.cid,[item['id']]);self.assertTrue(started.wait(2))
+        jobs.close();release.set()
+        for thread in jobs.threads:thread.join(2)
+        self.assertEqual(self.memory.status(self.cid)['candidates'][0]['state'],'evaluating')
+        replacement=MemoryJobs(self.memory,evaluate);replacement.recover(self.cid);replacement.close()
+        self.assertEqual(self.memory.status(self.cid)['candidates'][0]['state'],'failed')

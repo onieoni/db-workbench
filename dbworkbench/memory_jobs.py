@@ -2,7 +2,7 @@
 import threading
 from .memory import public_candidate
 
-AUTO_SUGGEST_ENABLED = False  # Enable only after the synthetic holdout quality gate.
+AUTO_SUGGEST_ENABLED = True  # memory-v1 / jev-1.13.0: 2026-10-08 synthetic holdout gate passed.
 
 class MemoryJobs:
     def __init__(self, memory_store, evaluator, enabled=False):
@@ -54,10 +54,13 @@ class MemoryJobs:
             revision=None
             try:
                 with self.memory.store.lock:
+                    current=self.memory._manifest(cid)['candidates'].get(ident)
+                    if not current or current['state']!='queued':continue
                     item=self.memory.set_state(cid,ident,'evaluating');revision=item['revision']
-                    existing=[{**m,'id':m['memoryId']} for m in self.memory.active(cid)][:8]
+                    existing=[{**m,'id':m['memoryId']} for m in self.memory.retrieve(cid,item['title']+' '+item['body'])]
                 decision=self.evaluator(item,existing)
-                self.memory.set_decision(cid,ident,decision,expected_revision=revision)
+                with self.condition:
+                    if not self.closed:self.memory.set_decision(cid,ident,decision,expected_revision=revision)
             except Exception:
                 with self.memory.store.lock:
                     item=self.memory._manifest(cid)['candidates'].get(ident)

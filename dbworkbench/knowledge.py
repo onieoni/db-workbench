@@ -141,7 +141,10 @@ class Knowledge:
         for _,label,body,path in ranked_blocks:
             remaining=9000-len(documents)
             if remaining<200:break
-            excerpt=redact(body)[:min(3500,remaining-len(label)-20)]
+            if label.startswith('APPROVED MEMORY '):
+                if len(body)+len(label)+20>remaining:continue
+                excerpt=redact(body)
+            else:excerpt=redact(body)[:min(3500,remaining-len(label)-20)]
             documents+='\n'+label+'\n'+excerpt+'\n'
             if not label.startswith('AUTO ANALYSIS '):location_sources.append(excerpt)
             if path not in sources:sources.append(path)

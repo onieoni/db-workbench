@@ -107,3 +107,21 @@ Update checks do not send connection settings, query text, schema information, r
 Natural request messages persist `conversationId` alongside `requestId`. Starting a new request preserves the log. `viewContext` is supplied only on explicit result continuation and still validates the source connection/revision and read-only SQL; it never carries row values. Confirmation operation messages inherit their conversation from the exact server-owned preview token, not from SQL matching. Tokens remain transient and one-use.
 
 The UI's **새 조회** action returns attention to the bottom editor without calling `clear-chat`. That API remains available for explicit record clearing. Successful reads (including zero rows) return attention to the bottom; explanations, failures and previews preserve results and use the side input. Result tabs are created only for completed reads.
+
+## DB 기억
+
+모든 경로는 `POST /api/connections/:id/memory-<action>`이며 기존 loopback/Origin/X-DB-Workbench 검증을 적용한다. 모델 판정은 저장 승인이 아니다.
+
+| action | 입력 / 응답 |
+|---|---|
+| status | `{}` → `{candidates, memories}`. 내부 파일 경로·인증 정보·fingerprints 제외 |
+| review | 후보의 `candidateId`, `candidateRevision`, `connectionRevision` → 직접 검토 가능한 새 revision |
+| edit | 위 revision + `title`, `body`, `tables:[{schema,name,columns}]` → 변경된 후보. 이후 별도 accept 필요 |
+| accept | 위 revision + 화면에 표시된 `targetId`, `targetVersion`(신규는 null) → `{memoryId,version}`. 동일 승인 재시도는 같은 결과 |
+| dismiss | 후보 revision → 이번만 사용 상태 |
+| retry | 후보 revision → `{ok:true}`. 네트워크 응답을 기다리지 않음 |
+| document | `memoryId`, 선택적 `version` → 본문·관련 테이블·사용자 인용·버전 |
+| revert | `memoryId`, `expectedVersion`, `restoreVersion`, `connectionRevision` → 새 버전으로 복구 |
+| deactivate | `memoryId`, `expectedVersion`, `connectionRevision` → 새 이력 버전 생성 후 검색에서 제외 |
+
+최대 후보 3개, 테이블 8개, 테이블별 컬럼 32개, 근거 3개. 오래된 후보·연결·대상 버전은 HTTP 400으로 거절한다. 판정 작업은 대기열 30개·작업자 2개·DB별 동시 1개로 제한하며 종료된 작업은 자동 재전송하지 않는다. Jev 모델/정책 버전과 점수는 후보에 기록한다. 낮은 확신이나 실패는 직접 검토 없이는 승인할 수 없다.

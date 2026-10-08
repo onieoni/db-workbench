@@ -112,7 +112,7 @@ class MemoryStore:
                 item['targetId']=None;item['targetVersion']=None
                 if choice in {'update','duplicate'}:
                     target=manifest['memories'].get(decision.get('targetId'))
-                    if not target or target['activeVersion']!=decision.get('targetVersion') or not self._valid(cid,target['versions'][str(target['activeVersion'])]):choice='uncertain'
+                    if not target or target.get('disabled') or target['activeVersion']!=decision.get('targetVersion') or not self._valid(cid,target['versions'][str(target['activeVersion'])]):choice='uncertain'
                     else:item['targetId']=decision['targetId'];item['targetVersion']=decision['targetVersion']
                 if decision['confidence']<.75 or decision['grounded']<.8 or decision['relevant']<.8:choice='uncertain'
                 item['state']='proposed' if choice in {'new','update'} else choice
@@ -159,7 +159,7 @@ class MemoryStore:
             if data.get('targetId')!=item.get('targetId') or data.get('targetVersion')!=item.get('targetVersion'):raise ValueError('대체할 기억을 확인하세요.')
             self._clean(cid,item['body'],4000)
             mid=item.get('targetId') or fresh();record=manifest['memories'].get(mid,{'activeVersion':0,'versions':{}})
-            if item.get('targetId') and record['activeVersion']!=item['targetVersion']:raise ValueError('기존 기억이 변경되었습니다. 다시 검토하세요.')
+            if item.get('targetId') and (record.get('disabled') or record['activeVersion']!=item['targetVersion']):raise ValueError('기존 기억이 변경되었습니다. 다시 검토하세요.')
             version=record['activeVersion']+1
             meta={k:copy.deepcopy(item[k]) for k in ('title','kind','tables','evidence','identity','fingerprints','requestId')}
             meta.update(bodyHash=digest(item['body']),approvedAt=now(),previousVersion=record['activeVersion'])
@@ -192,11 +192,22 @@ class MemoryStore:
             original=self._read_version(cid,mid,restore,old);self._clean(cid,original['body'],4000)
             version=record['activeVersion']+1;meta=copy.deepcopy(old);meta.update(approvedAt=now(),previousVersion=record['activeVersion'],restoredFrom=restore)
             self._write_version(cid,mid,version,original['body']);record['versions'][str(version)]=meta;record['activeVersion']=version
+            record['disabled']=False
             self._save(cid,manifest);return {'memoryId':mid,'version':version}
+    def deactivate(self,cid,data):
+        with self.store.lock:
+            manifest=self._manifest(cid);record=manifest['memories'].get(data.get('memoryId'))
+            if not record or data.get('connectionRevision')!=self.store.connection(cid)['revision'] or data.get('expectedVersion')!=record['activeVersion']:raise ValueError('기억 또는 DB가 변경되었습니다.')
+            old=record['activeVersion'];meta=copy.deepcopy(record['versions'][str(old)])
+            original=self._read_version(cid,data['memoryId'],old,meta)
+            version=old+1;meta.update(approvedAt=now(),previousVersion=old,deactivated=True)
+            self._write_version(cid,data['memoryId'],version,original['body']);record['versions'][str(version)]=meta
+            record['activeVersion']=version;record['disabled']=True;self._save(cid,manifest);return {'ok':True}
     def active(self,cid):
         with self.store.lock:
             result=[]
             for mid,record in self._manifest(cid)['memories'].items():
+                if record.get('disabled'):continue
                 version=record['activeVersion'];meta=record['versions'][str(version)]
                 if not self._valid(cid,meta):continue
                 try:result.append(self._read_version(cid,mid,version,meta))
@@ -227,5 +238,5 @@ class MemoryStore:
                 version=record['activeVersion'];meta=record['versions'][str(version)];valid=self._valid(cid,meta)
                 try:self._read_version(cid,mid,version,meta)
                 except ValueError:valid=False
-                memories.append({'memoryId':mid,'version':version,'title':meta['title'],'tables':meta['tables'],'needsReview':not valid,'versions':[int(v) for v in record['versions']]})
+                memories.append({'memoryId':mid,'version':version,'title':meta['title'],'tables':meta['tables'],'needsReview':not valid,'disabled':record.get('disabled',False),'versions':[int(v) for v in record['versions']]})
             return {'candidates':candidates[-100:],'memories':memories}

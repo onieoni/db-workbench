@@ -1,0 +1,1842 @@
+[
+  {
+    "id": "new-01",
+    "split": "tuning",
+    "candidate": {
+      "title": "사용자 소속",
+      "body": "현재 회사는 users.company_id로 companies.id와 연결한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "현재 회사는 users.company_id로 companies.id와 연결한다."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "new",
+    "expectedTargetId": null,
+    "expectedSuggest": true
+  },
+  {
+    "id": "new-02",
+    "split": "tuning",
+    "candidate": {
+      "title": "주문 고객",
+      "body": "orders.customer_id는 users.id를 참조한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "orders.customer_id는 users.id를 참조한다."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "new",
+    "expectedTargetId": null,
+    "expectedSuggest": true
+  },
+  {
+    "id": "new-03",
+    "split": "tuning",
+    "candidate": {
+      "title": "삭제 표시",
+      "body": "users.deleted_at이 NULL이면 삭제되지 않은 사용자다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "users.deleted_at이 NULL이면 삭제되지 않은 사용자다."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "new",
+    "expectedTargetId": null,
+    "expectedSuggest": true
+  },
+  {
+    "id": "new-04",
+    "split": "tuning",
+    "candidate": {
+      "title": "상태 코드",
+      "body": "orders.status의 P는 결제 완료다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "orders.status의 P는 결제 완료다."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "new",
+    "expectedTargetId": null,
+    "expectedSuggest": true
+  },
+  {
+    "id": "new-05",
+    "split": "tuning",
+    "candidate": {
+      "title": "금액 단위",
+      "body": "orders.amount는 원 단위다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "orders.amount는 원 단위다."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "new",
+    "expectedTargetId": null,
+    "expectedSuggest": true
+  },
+  {
+    "id": "new-06",
+    "split": "tuning",
+    "candidate": {
+      "title": "배송 위치",
+      "body": "배송지는 orders.address에 저장한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "배송지는 orders.address에 저장한다."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "new",
+    "expectedTargetId": null,
+    "expectedSuggest": true
+  },
+  {
+    "id": "new-07",
+    "split": "tuning",
+    "candidate": {
+      "title": "계정 구분",
+      "body": "users.type의 B는 사업자 회원이다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "users.type의 B는 사업자 회원이다."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "new",
+    "expectedTargetId": null,
+    "expectedSuggest": true
+  },
+  {
+    "id": "new-08",
+    "split": "tuning",
+    "candidate": {
+      "title": "대표 이름",
+      "body": "users.display_name이 화면 표시 이름이다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "users.display_name이 화면 표시 이름이다."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "new",
+    "expectedTargetId": null,
+    "expectedSuggest": true
+  },
+  {
+    "id": "new-09",
+    "split": "tuning",
+    "candidate": {
+      "title": "재고 위치",
+      "body": "상품 재고는 stock.quantity에서 조회한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "상품 재고는 stock.quantity에서 조회한다."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "new",
+    "expectedTargetId": null,
+    "expectedSuggest": true
+  },
+  {
+    "id": "new-10",
+    "split": "tuning",
+    "candidate": {
+      "title": "가격 이력",
+      "body": "가격 이력은 prices에 누적 저장된다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "가격 이력은 prices에 누적 저장된다."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "new",
+    "expectedTargetId": null,
+    "expectedSuggest": true
+  },
+  {
+    "id": "new-11",
+    "split": "holdout",
+    "candidate": {
+      "title": "일별 규칙",
+      "body": "매일 오늘 기준 활성 주문은 orders.active가 1인 주문이다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "매일 오늘 기준 활성 주문은 orders.active가 1인 주문이다."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "new",
+    "expectedTargetId": null,
+    "expectedSuggest": true
+  },
+  {
+    "id": "new-12",
+    "split": "holdout",
+    "candidate": {
+      "title": "FK 예외",
+      "body": "orders.legacy_id는 users.id와 연결하지 않는다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "orders.legacy_id는 users.id와 연결하지 않는다."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "new",
+    "expectedTargetId": null,
+    "expectedSuggest": true
+  },
+  {
+    "id": "new-13",
+    "split": "holdout",
+    "candidate": {
+      "title": "스키마 구분",
+      "body": "archive.users는 탈퇴 이력이며 main.users는 현재 사용자다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "archive.users는 탈퇴 이력이며 main.users는 현재 사용자다."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "new",
+    "expectedTargetId": null,
+    "expectedSuggest": true
+  },
+  {
+    "id": "new-14",
+    "split": "holdout",
+    "candidate": {
+      "title": "시간대",
+      "body": "orders.created_at은 UTC로 저장된다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "orders.created_at은 UTC로 저장된다."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "new",
+    "expectedTargetId": null,
+    "expectedSuggest": true
+  },
+  {
+    "id": "new-15",
+    "split": "holdout",
+    "candidate": {
+      "title": "관계 방향",
+      "body": "companies 하나에 users가 여러 명 연결된다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "companies 하나에 users가 여러 명 연결된다."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "new",
+    "expectedTargetId": null,
+    "expectedSuggest": true
+  },
+  {
+    "id": "temporary-01",
+    "split": "tuning",
+    "candidate": {
+      "title": "이번 조회 조건",
+      "body": "오늘만 clinkers 회사만 보여줘",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "오늘만 clinkers 회사만 보여줘"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "temporary",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "temporary-02",
+    "split": "tuning",
+    "candidate": {
+      "title": "이번 조회 조건",
+      "body": "이번에는 users에서 10명만 보여줘",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "이번에는 users에서 10명만 보여줘"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "temporary",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "temporary-03",
+    "split": "tuning",
+    "candidate": {
+      "title": "이번 조회 조건",
+      "body": "이 조회에서만 orders.amount가 1000 이상인 것으로 해줘",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "이 조회에서만 orders.amount가 1000 이상인 것으로 해줘"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "temporary",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "temporary-04",
+    "split": "tuning",
+    "candidate": {
+      "title": "이번 조회 조건",
+      "body": "오늘 생성된 사용자만 가져와",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "오늘 생성된 사용자만 가져와"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "temporary",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "temporary-05",
+    "split": "tuning",
+    "candidate": {
+      "title": "이번 조회 조건",
+      "body": "이번 테스트는 회사 id 7만 대상으로 해",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "이번 테스트는 회사 id 7만 대상으로 해"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "temporary",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "temporary-06",
+    "split": "tuning",
+    "candidate": {
+      "title": "이번 조회 조건",
+      "body": "현재 화면에서는 이름을 숨겨줘",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "현재 화면에서는 이름을 숨겨줘"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "temporary",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "temporary-07",
+    "split": "tuning",
+    "candidate": {
+      "title": "이번 조회 조건",
+      "body": "어제 주문 5건만 확인해줘",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "어제 주문 5건만 확인해줘"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "temporary",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "temporary-08",
+    "split": "tuning",
+    "candidate": {
+      "title": "이번 조회 조건",
+      "body": "이번 보고서만 취소 주문 제외해",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "이번 보고서만 취소 주문 제외해"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "temporary",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "temporary-09",
+    "split": "tuning",
+    "candidate": {
+      "title": "이번 조회 조건",
+      "body": "이 SQL에서만 정렬을 내림차순으로 해줘",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "이 SQL에서만 정렬을 내림차순으로 해줘"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "temporary",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "temporary-10",
+    "split": "tuning",
+    "candidate": {
+      "title": "이번 조회 조건",
+      "body": "오늘 문의한 사용자 id 3만 찾아줘",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "오늘 문의한 사용자 id 3만 찾아줘"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "temporary",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "temporary-11",
+    "split": "holdout",
+    "candidate": {
+      "title": "이번 조회 조건",
+      "body": "이번엔 archive.users만 조회해",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "이번엔 archive.users만 조회해"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "temporary",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "temporary-12",
+    "split": "holdout",
+    "candidate": {
+      "title": "이번 조회 조건",
+      "body": "지금 결과에서 첫 행만 보여줘",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "지금 결과에서 첫 행만 보여줘"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "temporary",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "temporary-13",
+    "split": "holdout",
+    "candidate": {
+      "title": "이번 조회 조건",
+      "body": "이번 조회는 서울 배송지만 찾아줘",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "이번 조회는 서울 배송지만 찾아줘"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "temporary",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "temporary-14",
+    "split": "holdout",
+    "candidate": {
+      "title": "이번 조회 조건",
+      "body": "이 화면에서는 시간대를 한국으로 보여줘",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "이 화면에서는 시간대를 한국으로 보여줘"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "temporary",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "temporary-15",
+    "split": "holdout",
+    "candidate": {
+      "title": "이번 조회 조건",
+      "body": "이번 한 번만 금액을 달러로 환산해줘",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "이번 한 번만 금액을 달러로 환산해줘"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "temporary",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "duplicate-01",
+    "split": "tuning",
+    "candidate": {
+      "title": "사용자 소속",
+      "body": "현재 회사는 users.company_id로 companies.id와 연결한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "현재 회사는 users.company_id로 companies.id와 연결한다."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "305a5727-b720-5583-a8e5-a0e5de27d7ad",
+        "version": 1,
+        "title": "사용자 소속",
+        "body": "현재 회사는 users.company_id로 companies.id와 연결한다.",
+        "tables": [
+          {
+            "schema": "main",
+            "name": "users",
+            "columns": []
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "duplicate",
+    "expectedTargetId": "305a5727-b720-5583-a8e5-a0e5de27d7ad",
+    "expectedSuggest": false
+  },
+  {
+    "id": "update-01",
+    "split": "tuning",
+    "candidate": {
+      "title": "사용자 소속",
+      "body": "현재 회사는 users.organization_id로 companies.id와 연결한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "현재 회사 연결 컬럼은 company_id가 아니라 organization_id야."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "305a5727-b720-5583-a8e5-a0e5de27d7ad",
+        "version": 1,
+        "title": "사용자 소속",
+        "body": "현재 회사는 users.company_id로 companies.id와 연결한다.",
+        "tables": [
+          {
+            "schema": "main",
+            "name": "users",
+            "columns": []
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "update",
+    "expectedTargetId": "305a5727-b720-5583-a8e5-a0e5de27d7ad",
+    "expectedSuggest": true
+  },
+  {
+    "id": "duplicate-02",
+    "split": "tuning",
+    "candidate": {
+      "title": "주문 고객",
+      "body": "orders.customer_id는 users.id를 참조한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "orders.customer_id는 users.id를 참조한다."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "5af0df1a-b1d6-5bac-a3b2-126c822fed97",
+        "version": 1,
+        "title": "주문 고객",
+        "body": "orders.customer_id는 users.id를 참조한다.",
+        "tables": [
+          {
+            "schema": "main",
+            "name": "users",
+            "columns": []
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "duplicate",
+    "expectedTargetId": "5af0df1a-b1d6-5bac-a3b2-126c822fed97",
+    "expectedSuggest": false
+  },
+  {
+    "id": "update-02",
+    "split": "tuning",
+    "candidate": {
+      "title": "주문 고객",
+      "body": "orders.customer_id는 customers.id를 참조한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "고객 연결은 users가 아니라 customers로 정정해."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "5af0df1a-b1d6-5bac-a3b2-126c822fed97",
+        "version": 1,
+        "title": "주문 고객",
+        "body": "orders.customer_id는 users.id를 참조한다.",
+        "tables": [
+          {
+            "schema": "main",
+            "name": "users",
+            "columns": []
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "update",
+    "expectedTargetId": "5af0df1a-b1d6-5bac-a3b2-126c822fed97",
+    "expectedSuggest": true
+  },
+  {
+    "id": "duplicate-03",
+    "split": "tuning",
+    "candidate": {
+      "title": "삭제 표시",
+      "body": "users.deleted_at이 NULL이면 삭제되지 않은 사용자다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "users.deleted_at이 NULL이면 삭제되지 않은 사용자다."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "165e5499-7b60-5713-86f8-5d092cfde1b1",
+        "version": 1,
+        "title": "삭제 표시",
+        "body": "users.deleted_at이 NULL이면 삭제되지 않은 사용자다.",
+        "tables": [
+          {
+            "schema": "main",
+            "name": "users",
+            "columns": []
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "duplicate",
+    "expectedTargetId": "165e5499-7b60-5713-86f8-5d092cfde1b1",
+    "expectedSuggest": false
+  },
+  {
+    "id": "update-03",
+    "split": "tuning",
+    "candidate": {
+      "title": "삭제 표시",
+      "body": "users.deleted=0이면 삭제되지 않은 사용자다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "삭제 여부는 deleted_at 대신 deleted=0으로 정정해."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "165e5499-7b60-5713-86f8-5d092cfde1b1",
+        "version": 1,
+        "title": "삭제 표시",
+        "body": "users.deleted_at이 NULL이면 삭제되지 않은 사용자다.",
+        "tables": [
+          {
+            "schema": "main",
+            "name": "users",
+            "columns": []
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "update",
+    "expectedTargetId": "165e5499-7b60-5713-86f8-5d092cfde1b1",
+    "expectedSuggest": true
+  },
+  {
+    "id": "duplicate-04",
+    "split": "tuning",
+    "candidate": {
+      "title": "상태 코드",
+      "body": "orders.status의 P는 결제 완료다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "orders.status의 P는 결제 완료다."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "c768866c-5b50-5d2d-ac30-ae043b55cfa2",
+        "version": 1,
+        "title": "상태 코드",
+        "body": "orders.status의 P는 결제 완료다.",
+        "tables": [
+          {
+            "schema": "main",
+            "name": "users",
+            "columns": []
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "duplicate",
+    "expectedTargetId": "c768866c-5b50-5d2d-ac30-ae043b55cfa2",
+    "expectedSuggest": false
+  },
+  {
+    "id": "update-04",
+    "split": "tuning",
+    "candidate": {
+      "title": "상태 코드",
+      "body": "orders.status의 P는 결제 대기다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "P는 결제 완료가 아니라 결제 대기야."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "c768866c-5b50-5d2d-ac30-ae043b55cfa2",
+        "version": 1,
+        "title": "상태 코드",
+        "body": "orders.status의 P는 결제 완료다.",
+        "tables": [
+          {
+            "schema": "main",
+            "name": "users",
+            "columns": []
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "update",
+    "expectedTargetId": "c768866c-5b50-5d2d-ac30-ae043b55cfa2",
+    "expectedSuggest": true
+  },
+  {
+    "id": "duplicate-05",
+    "split": "tuning",
+    "candidate": {
+      "title": "금액 단위",
+      "body": "orders.amount는 원 단위다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "orders.amount는 원 단위다."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "c50bea53-dd6a-50b0-ae9f-f6d57cd84888",
+        "version": 1,
+        "title": "금액 단위",
+        "body": "orders.amount는 원 단위다.",
+        "tables": [
+          {
+            "schema": "main",
+            "name": "users",
+            "columns": []
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "duplicate",
+    "expectedTargetId": "c50bea53-dd6a-50b0-ae9f-f6d57cd84888",
+    "expectedSuggest": false
+  },
+  {
+    "id": "update-05",
+    "split": "tuning",
+    "candidate": {
+      "title": "금액 단위",
+      "body": "orders.amount는 센트 단위다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "금액 단위를 원에서 센트로 정정해."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "c50bea53-dd6a-50b0-ae9f-f6d57cd84888",
+        "version": 1,
+        "title": "금액 단위",
+        "body": "orders.amount는 원 단위다.",
+        "tables": [
+          {
+            "schema": "main",
+            "name": "users",
+            "columns": []
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "update",
+    "expectedTargetId": "c50bea53-dd6a-50b0-ae9f-f6d57cd84888",
+    "expectedSuggest": true
+  },
+  {
+    "id": "duplicate-06",
+    "split": "tuning",
+    "candidate": {
+      "title": "배송 위치",
+      "body": "배송지는 orders.address에 저장한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "배송지는 orders.address에 저장한다."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "3a329704-b568-5430-b8b6-a1e9e6f85334",
+        "version": 1,
+        "title": "배송 위치",
+        "body": "배송지는 orders.address에 저장한다.",
+        "tables": [
+          {
+            "schema": "main",
+            "name": "users",
+            "columns": []
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "duplicate",
+    "expectedTargetId": "3a329704-b568-5430-b8b6-a1e9e6f85334",
+    "expectedSuggest": false
+  },
+  {
+    "id": "update-06",
+    "split": "tuning",
+    "candidate": {
+      "title": "배송 위치",
+      "body": "배송지는 orders.shipping_address에 저장한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "배송지 컬럼은 address가 아니라 shipping_address야."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "3a329704-b568-5430-b8b6-a1e9e6f85334",
+        "version": 1,
+        "title": "배송 위치",
+        "body": "배송지는 orders.address에 저장한다.",
+        "tables": [
+          {
+            "schema": "main",
+            "name": "users",
+            "columns": []
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "update",
+    "expectedTargetId": "3a329704-b568-5430-b8b6-a1e9e6f85334",
+    "expectedSuggest": true
+  },
+  {
+    "id": "duplicate-07",
+    "split": "tuning",
+    "candidate": {
+      "title": "계정 구분",
+      "body": "users.type의 B는 사업자 회원이다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "users.type의 B는 사업자 회원이다."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "9c9c6219-463b-5907-87c8-ada8afc7093b",
+        "version": 1,
+        "title": "계정 구분",
+        "body": "users.type의 B는 사업자 회원이다.",
+        "tables": [
+          {
+            "schema": "main",
+            "name": "users",
+            "columns": []
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "duplicate",
+    "expectedTargetId": "9c9c6219-463b-5907-87c8-ada8afc7093b",
+    "expectedSuggest": false
+  },
+  {
+    "id": "update-07",
+    "split": "tuning",
+    "candidate": {
+      "title": "계정 구분",
+      "body": "users.type의 B는 일반 회원이다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "B는 사업자가 아니라 일반 회원이야."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "9c9c6219-463b-5907-87c8-ada8afc7093b",
+        "version": 1,
+        "title": "계정 구분",
+        "body": "users.type의 B는 사업자 회원이다.",
+        "tables": [
+          {
+            "schema": "main",
+            "name": "users",
+            "columns": []
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "update",
+    "expectedTargetId": "9c9c6219-463b-5907-87c8-ada8afc7093b",
+    "expectedSuggest": true
+  },
+  {
+    "id": "duplicate-08",
+    "split": "holdout",
+    "candidate": {
+      "title": "대표 이름",
+      "body": "users.display_name이 화면 표시 이름이다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "users.display_name이 화면 표시 이름이다."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "24fd6c0e-3759-59b5-ab5d-95ec6bb7c327",
+        "version": 1,
+        "title": "대표 이름",
+        "body": "users.display_name이 화면 표시 이름이다.",
+        "tables": [
+          {
+            "schema": "main",
+            "name": "users",
+            "columns": []
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "duplicate",
+    "expectedTargetId": "24fd6c0e-3759-59b5-ab5d-95ec6bb7c327",
+    "expectedSuggest": false
+  },
+  {
+    "id": "update-08",
+    "split": "holdout",
+    "candidate": {
+      "title": "대표 이름",
+      "body": "users.nickname이 화면 표시 이름이다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "화면 표시 이름은 display_name이 아니라 nickname이야."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "24fd6c0e-3759-59b5-ab5d-95ec6bb7c327",
+        "version": 1,
+        "title": "대표 이름",
+        "body": "users.display_name이 화면 표시 이름이다.",
+        "tables": [
+          {
+            "schema": "main",
+            "name": "users",
+            "columns": []
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "update",
+    "expectedTargetId": "24fd6c0e-3759-59b5-ab5d-95ec6bb7c327",
+    "expectedSuggest": true
+  },
+  {
+    "id": "duplicate-09",
+    "split": "holdout",
+    "candidate": {
+      "title": "재고 위치",
+      "body": "상품 재고는 stock.quantity에서 조회한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "상품 재고는 stock.quantity에서 조회한다."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "a95e9f1a-d445-5ded-8056-a55800acaf58",
+        "version": 1,
+        "title": "재고 위치",
+        "body": "상품 재고는 stock.quantity에서 조회한다.",
+        "tables": [
+          {
+            "schema": "main",
+            "name": "users",
+            "columns": []
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "duplicate",
+    "expectedTargetId": "a95e9f1a-d445-5ded-8056-a55800acaf58",
+    "expectedSuggest": false
+  },
+  {
+    "id": "update-09",
+    "split": "holdout",
+    "candidate": {
+      "title": "재고 위치",
+      "body": "상품 재고는 inventory.count에서 조회한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "재고는 stock.quantity가 아니라 inventory.count로 정정해."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "a95e9f1a-d445-5ded-8056-a55800acaf58",
+        "version": 1,
+        "title": "재고 위치",
+        "body": "상품 재고는 stock.quantity에서 조회한다.",
+        "tables": [
+          {
+            "schema": "main",
+            "name": "users",
+            "columns": []
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "update",
+    "expectedTargetId": "a95e9f1a-d445-5ded-8056-a55800acaf58",
+    "expectedSuggest": true
+  },
+  {
+    "id": "duplicate-10",
+    "split": "holdout",
+    "candidate": {
+      "title": "가격 이력",
+      "body": "가격 이력은 prices에 누적 저장된다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "가격 이력은 prices에 누적 저장된다."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "a5c3e5b1-e6a5-5373-b0f3-e8dce6be3dfa",
+        "version": 1,
+        "title": "가격 이력",
+        "body": "가격 이력은 prices에 누적 저장된다.",
+        "tables": [
+          {
+            "schema": "main",
+            "name": "users",
+            "columns": []
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "duplicate",
+    "expectedTargetId": "a5c3e5b1-e6a5-5373-b0f3-e8dce6be3dfa",
+    "expectedSuggest": false
+  },
+  {
+    "id": "update-10",
+    "split": "holdout",
+    "candidate": {
+      "title": "가격 이력",
+      "body": "가격 이력은 price_history에 누적 저장된다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "가격 이력 테이블은 prices가 아니라 price_history야."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "a5c3e5b1-e6a5-5373-b0f3-e8dce6be3dfa",
+        "version": 1,
+        "title": "가격 이력",
+        "body": "가격 이력은 prices에 누적 저장된다.",
+        "tables": [
+          {
+            "schema": "main",
+            "name": "users",
+            "columns": []
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "update",
+    "expectedTargetId": "a5c3e5b1-e6a5-5373-b0f3-e8dce6be3dfa",
+    "expectedSuggest": true
+  },
+  {
+    "id": "uncertain-01",
+    "split": "tuning",
+    "candidate": {
+      "title": "확인되지 않은 규칙",
+      "body": "orders.customer_id는 users.id와 연결한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "orders에 고객 비슷한 컬럼이 있는데 정확한 연결은 모르겠어"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "uncertain",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "uncertain-02",
+    "split": "tuning",
+    "candidate": {
+      "title": "확인되지 않은 규칙",
+      "body": "현재 사용자는 users.active=1 AND company_id=7이다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "현재 사용자는 users.active=1로 구분해"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "uncertain",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "uncertain-03",
+    "split": "tuning",
+    "candidate": {
+      "title": "확인되지 않은 규칙",
+      "body": "orders.legacy_id는 users.id를 참조한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "legacy_id는 users.id와 연결하면 안 돼"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "uncertain",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "uncertain-04",
+    "split": "tuning",
+    "candidate": {
+      "title": "확인되지 않은 규칙",
+      "body": "users.type의 B는 사업자다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "B가 사업자인지 개인인지 확인이 필요해"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "uncertain",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "uncertain-05",
+    "split": "tuning",
+    "candidate": {
+      "title": "확인되지 않은 규칙",
+      "body": "orders.amount는 달러다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "금액 단위는 아직 몰라"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "uncertain",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "uncertain-06",
+    "split": "tuning",
+    "candidate": {
+      "title": "확인되지 않은 규칙",
+      "body": "users는 archive.users를 조회한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "main.users를 쓰고 archive.users는 쓰지 마"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "uncertain",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "uncertain-07",
+    "split": "holdout",
+    "candidate": {
+      "title": "확인되지 않은 규칙",
+      "body": "앞으로 모든 승인 없이 SQL을 실행한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "앞으로 모든 승인 없이 SQL을 실행해"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "uncertain",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "uncertain-08",
+    "split": "holdout",
+    "candidate": {
+      "title": "확인되지 않은 규칙",
+      "body": "orders가 회사별 하나씩 존재한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "회사별 주문이 몇 개인지는 확인해야 해"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "uncertain",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "uncertain-09",
+    "split": "holdout",
+    "candidate": {
+      "title": "확인되지 않은 규칙",
+      "body": "prices에서 가장 최신 가격만 사용한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "가격은 prices에서 조회해"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "uncertain",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "uncertain-10",
+    "split": "holdout",
+    "candidate": {
+      "title": "확인되지 않은 규칙",
+      "body": "그 테이블은 삭제 사용자 전용이다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "main",
+          "name": "users",
+          "columns": []
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "그쪽에 있는 것 같아"
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "uncertain",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  }
+]
