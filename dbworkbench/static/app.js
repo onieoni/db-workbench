@@ -17,7 +17,8 @@ const conversation=ConversationPanel.attach({
   onResult:id=>{if(state.busy||state.loadingConnection)return;state.activeResultId=id;renderResultTabs();},
   onNew:()=>{if(state.busy||state.loadingConnection)return;conversation.reset();notice('아래에서 새 요청을 시작하세요. 이전 대화 기록은 유지됩니다.');}
 });
-function syncConversation(){memoryPanel.update(state.detail?.connection,state.detail?.memory,state.detail?.schema?.tables);conversation.update(state.detail,state.resultTabs,activeResult());document.querySelectorAll("[data-memory-request]").forEach(el=>memoryPanel.renderRequest(el.dataset.memoryRequest,el));}
+const documentsPanel=DocumentsPanel.attach({api,onNotice:notice,isBlocked:()=>state.busy||state.loadingConnection});
+function syncConversation(){documentsPanel.update(state.detail);memoryPanel.update(state.detail?.connection,state.detail?.memory,state.detail?.schema?.tables);conversation.update(state.detail,state.resultTabs,activeResult());document.querySelectorAll("[data-memory-request]").forEach(el=>memoryPanel.renderRequest(el.dataset.memoryRequest,el));}
 function currentView(){const tab=activeResult(),c=state.detail?.connection;return tab?.response?.result&&tab.sql&&c?{connectionId:tab.connectionId,revision:tab.connectionRevision,sql:tab.sql}:null;}
 let composerWidth=0;
 new ResizeObserver(entries=>{const width=entries[0].contentRect.width;if(width&&width!==composerWidth){composerWidth=width;resizeRequestInput();}}).observe($('request-form'));

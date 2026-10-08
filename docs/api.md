@@ -152,3 +152,7 @@ Jev의 `uncertain`, confidence < 0.75 또는 신규·수정·중복 후보의 gr
 - `analysis-interview`: `{connectionRevision, id}`를 검증해 질문을 assistant 메시지로 기록하고 `{requestId}`를 반환한다. 현재 대화 기록에 같은 질문이 있으면 기존 요청을 반환한다. 모델 질문을 사용자 근거로 취급하지 않는다.
 
 후속 채팅은 기존 `contextRequestId`로 이어가며, 현재 분석 질문이 유효한지 다시 검증한다. 인터뷰 문맥에서는 모델이 반환한 SQL·위치 조회·추가 스키마 요청을 실행하지 않는다. 사용자 답변의 기억 후보는 기존 검증과 명시적 승인을 거친다. 분석 재생성이 실패하거나 취소되면 이전 분석 세대의 문서·질문을 유지한다.
+
+### Reviewed schema documents
+
+Connection-scoped POST actions `documents-inspect` (`body`), `documents-preview` (`connectionRevision`, `title`, `body`, `tables`), `documents-accept` (`connectionRevision`, `previewId`, `reviewed: true`), `documents-status`, `documents-disable` (`connectionRevision`, `id`, `revision`), `documents-export` (`id`). Tables use `{schema,name,columns}`. Preview binds immutable submitted text to current identity/schema and the current knowledge snapshot. Accept never takes replacement body text. Export returns `{filename,body}` for a local browser download, without connection credentials or identity. Pending drafts are capped at 20; imported records at 100 per connection. The immutable Markdown payload uses the existing private version-file writer; its separate `documents.json` manifest controls visibility. Disabled records remain available for inspection/export.

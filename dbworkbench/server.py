@@ -14,6 +14,7 @@ from .database import Database, now
 from . import providers, requests, location
 from .analysis import Analysis
 from .updates import Updates
+from .documents import Documents
 from .memory import MemoryStore
 from .memory_jobs import MemoryJobs, AUTO_SUGGEST_ENABLED
 from .jev import JevClient, JevUnavailable
@@ -32,6 +33,8 @@ class App:
             except JevUnavailable:return []
         self.memory=MemoryStore(self.store,secrets)
         self.knowledge.memory=self.memory
+        self.documents=Documents(self.store,self.memory,self.analysis)
+        self.knowledge.documents=self.documents
         self.memory_jobs=MemoryJobs(self.memory,self.jev.evaluate,enabled=AUTO_SUGGEST_ENABLED,reviewer=review_memory)
         for config in self.store.connections():self.memory_jobs.recover(config['id'])
     def connection_lock(self,cid):
@@ -49,7 +52,7 @@ class App:
         s=self.store
         self.memory_jobs.recover(cid)
         return {'connection':s.connection(cid),'notes':s.notes(cid),'sources':s.read(cid,'sources',{}),
-                'schema':s.read(cid,'schema',{}),'catalog':s.read(cid,'catalog',{}),'messages':s.read(cid,'messages',[]),'history':s.read(cid,'history',[]),'requests':s.read(cid,'requests',[]),'analysis':self.analysis.status(cid),'memory':self.memory.status(cid)}
+                'schema':s.read(cid,'schema',{}),'catalog':s.read(cid,'catalog',{}),'messages':s.read(cid,'messages',[]),'history':s.read(cid,'history',[]),'requests':s.read(cid,'requests',[]),'analysis':self.analysis.status(cid),'memory':self.memory.status(cid),'documents':self.documents.status(cid)}
     def audit(self,cid,kind,sql,status,**extra):
         with self.store.lock:
             entries=self.store.read(cid,'history',[])
@@ -80,6 +83,13 @@ class App:
         return policy['sql']
     def action(self,cid,action,data):
         s=self.store
+        if action.startswith('documents-'):
+            operation=action[len('documents-'):]
+            if operation=='inspect':return self.documents.inspect(data.get('body'))
+            if operation=='export':return self.documents.export(cid,data.get('id'))
+            if operation=='status':return self.documents.status(cid)
+            if operation in ('preview','accept','disable'):return getattr(self.documents,operation)(cid,data)
+            raise ValueError('지원하지 않는 문서 작업입니다.')
         if action.startswith('memory-'):
             if action=='memory-status':
                 self.memory_jobs.recover(cid)
@@ -321,7 +331,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.respond(200,result);return
                 raise LookupError('API를 찾지 못했습니다.')
             if self.command!='GET':raise LookupError('페이지를 찾지 못했습니다.')
-            asset={'/':'index.html','/static/app.js':'app.js','/static/sql-completion.js':'sql-completion.js','/static/editor-completion.js':'editor-completion.js','/static/style.css':'style.css','/static/conversation.js':'conversation.js','/static/updates.js':'updates.js','/static/memory.js':'memory.js'}.get(path)
+            asset={'/':'index.html','/static/app.js':'app.js','/static/sql-completion.js':'sql-completion.js','/static/editor-completion.js':'editor-completion.js','/static/style.css':'style.css','/static/conversation.js':'conversation.js','/static/updates.js':'updates.js','/static/memory.js':'memory.js','/static/documents.js':'documents.js'}.get(path)
             if not asset:raise LookupError('페이지를 찾지 못했습니다.')
             file=STATIC/asset
             self.respond(200,file.read_bytes(),(mimetypes.guess_type(file.name)[0] or 'text/plain')+'; charset=utf-8')

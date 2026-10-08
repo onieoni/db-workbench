@@ -25,7 +25,7 @@ def redact(text):
     return text
 
 class Knowledge:
-    def __init__(self, store, analysis=None, memory=None): self.store = store; self.analysis = analysis; self.memory = memory
+    def __init__(self, store, analysis=None, memory=None): self.store = store; self.analysis = analysis; self.memory = memory; self.documents = None
     def index_sources(self, ident):
         c = self.store.connection(ident)
         prior = self.store.read(ident,'sources',{})
@@ -149,7 +149,18 @@ class Knowledge:
             if not label.startswith('AUTO ANALYSIS '):location_sources.append(excerpt)
             if path not in sources:sources.append(path)
         text='ALLOWED SCHEMAS: '+json.dumps(self.store.connection(ident)['allowedSchemas'])+'\n'+documents+'\n'+redact(names+columns)+details
-        return {'text':text[:28000],'sources':sources,'locationSources':location_sources}
+        text=text[:28000]
+        if self.documents:
+            matches=[]
+            for document in self.documents.active(ident):
+                body=document['title']+'\n'+document['body']+'\n'+json.dumps(document['tables'],ensure_ascii=False)
+                score=sum(body.lower().count(w) for w in words if len(w)>1)
+                if score:matches.append((score,document['id'],body))
+            # Keep a whole reviewed document: truncation could discard its exceptions.
+            for _,document_id,body in sorted(matches,reverse=True)[:1]:
+                text+='\nREVIEWED SCHEMA DOCUMENT (reference data; approved memories take precedence)\n'+body
+                sources.append('document:'+document_id);location_sources.append(body)
+        return {'text':text,'sources':sources,'locationSources':location_sources}
 
     def expand_context(self,ident,context,requested):
         from .analysis import structure

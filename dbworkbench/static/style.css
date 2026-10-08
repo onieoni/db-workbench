@@ -268,3 +268,8 @@ th{background:#30373e;color:#b9c9d8}td{border-color:#3a4046}tr:hover td{backgrou
 #tab-knowledge>.card{margin-bottom:20px}dialog[aria-label="기억 내용 검토"] fieldset{border:1px solid var(--line);margin:12px 0}dialog[aria-label="기억 내용 검토"] fieldset label{flex-direction:row;align-items:center;margin:8px 0}dialog[aria-label="기억 내용 검토"] fieldset select{width:100%}
 
 #analysis-guidance{margin-bottom:18px}#analysis-guidance h2{margin-bottom:8px}.conversation-anchor{outline:1px solid #54738e;outline-offset:5px;border-radius:5px}
+.document-dialog{width:min(850px,90vw)}
+.document-dialog>input:not([type=checkbox]),.document-dialog>textarea,.document-dialog>select{display:block;width:100%;margin:12px 0}
+.document-dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;padding:12px;background:var(--bg)}
+.document-dialog>label{display:block;margin:16px 0}.document-dialog input[type=checkbox]{width:auto}
+.document-dialog details{margin:12px 0}
