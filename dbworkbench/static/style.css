@@ -273,3 +273,6 @@ th{background:#30373e;color:#b9c9d8}td{border-color:#3a4046}tr:hover td{backgrou
 .document-dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;padding:12px;background:var(--bg)}
 .document-dialog>label{display:block;margin:16px 0}.document-dialog input[type=checkbox]{width:auto}
 .document-dialog details{margin:12px 0}
+button.feedback-icon{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;min-height:28px;padding:5px;border:0;background:transparent;color:var(--muted);vertical-align:middle}
+button.feedback-icon:hover,button.feedback-icon:focus-visible{color:#d9dee5;background:rgba(128,160,190,.14)}
+.feedback-icon svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}

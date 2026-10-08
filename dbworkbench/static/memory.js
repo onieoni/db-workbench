@@ -9,6 +9,11 @@ window.MemoryPanel={attach({api,onNotice,isBlocked,onSnapshot,onClarify}){
   const statuses={open:'접수',reviewing:'검토 중',resolved:'해결',deferred:'보류'};
   const payload=c=>({candidateId:c.id,candidateRevision:c.revision,connectionRevision:connection.revision,targetId:c.targetId??null,targetVersion:c.targetVersion??null});
   function button(text,fn){const b=make('button',text,'quiet');b.type='button';b.onclick=async()=>{if(isBlocked())return;b.disabled=true;try{await fn();}catch(e){onNotice(e.message,true);}finally{b.disabled=false;}};return b;}
+  function feedbackIcon(label,fn){
+    const b=button('',fn);b.classList.add('feedback-icon');b.setAttribute('aria-label',label);b.title=label;
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+    const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d','M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2Zm3 4h8M8 12h5');svg.append(path);b.append(svg);return b;
+  }
   async function action(name,data){const cid=connection.id,version=epoch;const result=await api('/connections/'+encodeURIComponent(cid)+'/memory-'+name,data);if(version!==epoch||connection?.id!==cid)return null;await refresh();if(version!==epoch||connection?.id!==cid)return null;return result;}
   function feedbackForm(source,report=null){
     const version=epoch,revision=connection.revision;documentSequence++;
@@ -66,7 +71,7 @@ window.MemoryPanel={attach({api,onNotice,isBlocked,onSnapshot,onClarify}){
     for(const v of memory.versions){const option=make('option','버전 '+v);option.value=v;option.selected=v===memory.version;select.append(option);}
     const preview=make('pre',doc.body,'memory-body');
     let previewVersion=memory.version,previewSequence=0,displayed=doc;
-    const feedbackButton=button('이 기억 피드백',()=>{if(previewVersion!==Number(select.value))return;feedbackForm({...memory,version:previewVersion,body:displayed.body});});
+    const feedbackButton=feedbackIcon('이 기억 피드백',()=>{if(previewVersion!==Number(select.value))return;feedbackForm({...memory,version:previewVersion,body:displayed.body});});
     const restore=button('선택 버전으로 되돌리기',async()=>{
       const selected=Number(select.value);
       if(version!==epoch||sequence!==documentSequence||previewVersion!==selected||(!memory.disabled&&selected===memory.version))return;
@@ -97,9 +102,9 @@ window.MemoryPanel={attach({api,onNotice,isBlocked,onSnapshot,onClarify}){
     if(['proposed','manual_review'].includes(c.state))actions.append(button(c.targetId?'기억 업데이트':'기억하기',()=>action('accept',payload(c))),button('수정',()=>editor(c)));
     if(['awaiting_manual_review','failed','uncertain','temporary'].includes(c.state))actions.append(button('직접 검토',()=>action('review',payload(c))),button('Jev로 판정',()=>action('retry',payload(c))));
     if(!['accepted','dismissed','stale'].includes(c.state))actions.append(button('이번만 사용',()=>action('dismiss',payload(c))));
-    actions.append(button('기억 제안 피드백',()=>feedbackForm(c)));root.append(actions);return root;
+    actions.append(feedbackIcon('기억 제안 피드백',()=>feedbackForm(c)));root.append(actions);return root;
   }
-  function renderRequest(id,container){container.replaceChildren(...snapshot.candidates.filter(c=>c.requestId===id&&!['dismissed','duplicate'].includes(c.state)).map(card),button('답변·기억 개선 피드백',()=>feedbackForm({requestId:id})));}
+  function renderRequest(id,container){container.replaceChildren(...snapshot.candidates.filter(c=>c.requestId===id&&!['dismissed','duplicate'].includes(c.state)).map(card),feedbackIcon('답변·기억 개선 피드백',()=>feedbackForm({requestId:id})));}
   function render(){
     renderFeedback();
     pending.replaceChildren(...snapshot.candidates.filter(c=>!['accepted','dismissed','duplicate'].includes(c.state)).map(card));
