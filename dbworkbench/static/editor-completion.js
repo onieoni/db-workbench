@@ -18,7 +18,7 @@ window.EditorCompletion={attach(editor,popup,list){
     if(!index||composing||editor.disabled||editor.selectionStart!==editor.selectionEnd||document.activeElement!==editor){close();return;}
     items=SqlCompletion.suggest({text:editor.value,cursor:editor.selectionStart,index,manual});selected=0;
     list.replaceChildren();popup.hidden=!items.length;
-    const kinds={keyword:'SQL',schema:'DB / 스키마',table:'테이블',column:'컬럼'};
+    const kinds={function:'함수',keyword:'SQL',schema:'DB / 스키마',table:'테이블',column:'컬럼'};
     items.forEach((item,i)=>{
       const option=document.createElement('div');option.id='sql-option-'+i;option.className='completion-option';option.setAttribute('role','option');
       const kind=document.createElement('span');kind.className='completion-kind';kind.textContent=kinds[item.kind]||item.kind;

@@ -18,7 +18,7 @@ def digest(value):
 def structure(table):
     # Do not transmit defaults, sample values, credentials, or raw index expressions.
     return {'schema':table['schema'],'name':table['name'],
-            'columns':[{k:c.get(k) for k in ('name','type','nullable')} for c in table.get('columns',[])],
+            'columns':[{**{k:c.get(k) for k in ('name','type','nullable')},**{k:c[k] for k in ('characterSet','collation') if c.get(k) is not None}} for c in table.get('columns',[])],
             'primaryKey':table.get('primaryKey',[]),'foreignKeys':table.get('foreignKeys',[])}
 
 

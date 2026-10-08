@@ -18,6 +18,9 @@ class Cursor:
     def __enter__(self):return self
     def __exit__(self,*_):self.raw.close()
     def execute(self,sql,params=None):
+        if sql.startswith('/* dbworkbench runtime */'):
+            sql=("SELECT '10.11-fixture' AS version, '' AS sqlMode, 'utf8mb4' AS characterSet, 'utf8mb4_general_ci' AS collation" if self.engine=='mariadb' else "SELECT '17-fixture' AS version, 'on' AS standardConformingStrings, 'UTF8' AS characterSet, 'C' AS collation")
+            return self.raw.execute(sql)
         if sql.startswith('LOCK TABLE '):return  # PostgreSQL-specific locking boundary.
         sql=sql.removesuffix(' FOR UPDATE')
         if params is not None:

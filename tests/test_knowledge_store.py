@@ -139,7 +139,7 @@ class BackendTests(unittest.TestCase):
         with patch('dbworkbench.providers.shutil.which', return_value='/bin/codex'), patch('dbworkbench.providers.subprocess.run') as run:
             run.return_value=SimpleNamespace(returncode=0,stdout=json.dumps({'text':'ok','sql':None}))
             propose('codex','2km로 해줘',{'text':'schema'},history,'postgres')
-        payload=json.loads(run.call_args.kwargs['input'].split('\n',1)[1])
+        payload=json.loads(run.call_args.kwargs['input'].rsplit('\n',1)[1])
         self.assertEqual([m['text'] for m in payload['history']], [m['text'] for m in history])
         self.assertNotIn('PRIVATE_ROW', run.call_args.kwargs['input'])
 

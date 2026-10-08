@@ -12,14 +12,19 @@ class Cursor:
  def __init__(self,raw):self.raw=raw
  def __enter__(self):return self
  def __exit__(self,*_):self.raw.close()
- def execute(self,sql,params=None):return self.raw.execute(sql.removesuffix(' FOR UPDATE'),params or ())
+ def execute(self,sql,params=None):
+  # Explicit vendor metadata boundary double for the offline SQLite fixture.
+  if sql.startswith('/* dbworkbench runtime */'):
+   sql=("SELECT VERSION() AS version, '' AS sqlMode, 'utf8mb4' AS characterSet, 'utf8mb4_general_ci' AS collation, '0' AS lowerCaseTableNames" if '@@SESSION' in sql else "SELECT VERSION() AS version, 'on' AS standardConformingStrings, 'UTF8' AS characterSet, 'C' AS collation")
+  return self.raw.execute(sql.removesuffix(' FOR UPDATE'),params or ())
  @property
  def description(self):return self.raw.description
  @property
  def rowcount(self):return self.raw.rowcount
  def fetchmany(self,n):return self.raw.fetchmany(n)
 class Connection:
- def __init__(self,path):self.raw=sqlite3.connect(path)
+ def __init__(self,path):
+  self.raw=sqlite3.connect(path);self.raw.create_function('VERSION',0,lambda:'fixture')
  def cursor(self):return Cursor(self.raw.cursor())
  def commit(self):self.raw.commit()
 

@@ -4,7 +4,7 @@ const state = {connections:[],providers:{},defaultSource:'',active:null,detail:n
 const expandedBranches=new Map();
 const explorerCache=new Map(),explorerLoads=new Map(),explorerErrors=new Map();
 const completion=EditorCompletion.attach($('request-input'),$('sql-completion'),$('sql-suggestions'));
-let completionSchema=null,completionConnection=null;
+let completionSchema=null,completionConnection=null,completionDialect=null;
 function resizeRequestInput(){
   const editor=$('request-input');if(!editor.getClientRects().length)return;
   editor.style.height='auto';
@@ -40,12 +40,12 @@ let composerWidth=0;
 new ResizeObserver(entries=>{const width=entries[0].contentRect.width;if(width&&width!==composerWidth){composerWidth=width;resizeRequestInput();}}).observe($('request-form'));
 
 function syncCompletion(){
-  const c=state.detail?.connection,schema=state.detail?.schema;
-  if(c===completionConnection&&schema===completionSchema)return;
-  completionConnection=c;completionSchema=schema;
+  const c=state.detail?.connection,schema=state.detail?.schema,dialect=state.detail?.dialect;
+  if(c===completionConnection&&schema===completionSchema&&dialect===completionDialect)return;
+  completionConnection=c;completionSchema=schema;completionDialect=dialect;
   const tables=(schema?.tables||[]).filter(t=>c?.allowedSchemas?.includes(t.schema));
-  completion.setIndex(SqlCompletion.buildIndex({connection:c||{},schema:schema||{}}));
-  $('completion-status').textContent='SQL 자동완성 · '+tables.length+'개 테이블 · Ctrl + Space로 추천'+(!schema?.collectedAt&&hasScopes()?' · 탐색기에서 테이블을 갱신하세요.':'');
+  completion.setIndex(SqlCompletion.buildIndex({connection:c||{},schema:schema||{},dialectProfile:state.detail?.dialect}));
+  $('completion-status').textContent=(state.detail?.dialect?.blockingReason?'자동완성 중지 · SQL 모드 호환 확인 필요 · ':(c?.engine==='postgres'?'PostgreSQL':'MariaDB')+' 문법 · '+(state.detail?.dialect?.runtimeStatus==='collected'?'설정 확인됨':'설정 미확인')+' · ')+tables.length+'개 테이블 · Ctrl + Space로 추천'+(!schema?.collectedAt&&hasScopes()?' · 탐색기에서 테이블을 갱신하세요.':'');
 }
 function loadEditor(text){
   if(state.busy||state.loadingConnection)return;
@@ -97,7 +97,7 @@ async function selectConnection(id){
         const schema=await api('/connections/'+encodeURIComponent(id)+'/schema',{});
         if(version!==selectionVersion)return;
         state.detail.schema=schema;renderSchema();
-        const analysis=await api('/connections/'+encodeURIComponent(id)+'/analysis-status',{});if(version!==selectionVersion)return;state.detail.analysis=analysis;renderAnalysis();notice('');
+        await refreshDetail();if(version!==selectionVersion)return;notice('');
       }catch(error){if(version===selectionVersion)notice('테이블 정보를 수집하지 못했습니다. 탐색기에서 갱신할 수 있습니다: '+error.message,true);}
     }
   }catch(err){if(version===selectionVersion)notice(err.message,true);}

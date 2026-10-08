@@ -3,33 +3,10 @@ import re
 import sqlglot
 from sqlglot import exp
 
-SAFE_FUNCTIONS = {'COUNT','SUM','AVG','MIN','MAX','COALESCE','IF','IFNULL','NULLIF',
- 'CONCAT','CONCAT_WS','LOWER','UPPER','LENGTH','CHAR_LENGTH','TRIM','LTRIM','RTRIM',
- 'SUBSTRING','REPLACE','ABS','ROUND','CEIL','CEILING','FLOOR','MOD','CAST','TRY_CAST',
- # Pure numeric built-ins used by Haversine radius queries in both dialects.
- 'ASIN','ACOS','ATAN2','PI','SIN','COS','RADIANS','SQRT','POWER',
- 'DATE','DATE_TRUNC','DATE_ADD','DATE_SUB','DATEDIFF','DATE_DIFF','EXTRACT','YEAR','MONTH','DAY',
- 'CURRENT_DATE','CURRENT_TIMESTAMP','CURRENT_TIME','NOW','TIME_TO_STR','STR_TO_TIME',
- 'ROW_NUMBER','RANK','DENSE_RANK','LAG','LEAD','FIRST_VALUE','LAST_VALUE','GREATEST','LEAST',
- # SQLGlot normalizes PostgreSQL STRING_AGG/BOOL_AND/BOOL_OR to these names.
- 'GROUP_CONCAT','ARRAY_AGG','LOGICAL_AND','LOGICAL_OR'}
-
-ENGINE_FUNCTIONS={'mariadb':{'QUOTE'},'postgres':{'QUOTE_LITERAL','QUOTE_NULLABLE'}}
+from .dialects import profile, functions
 
 def read_function_examples(engine):
-    """Dialect-specific expressions shared with the AI prompt and policy tests."""
-    common = ('COUNT(*)', 'MIN(price)', 'MAX(price)', 'ROUND(AVG(price), 2)',
-              'COALESCE(price, 0)', 'NULLIF(price, 0)',
-              'ASIN(LEAST(1, SQRT(POWER(SIN(RADIANS(angle)), 2))))', 'COS(RADIANS(angle))',
-              'ACOS(GREATEST(-1, LEAST(1, cosine_value)))', 'ATAN2(y, x)', 'PI()',
-              'CASE WHEN price IS NOT NULL THEN price ELSE 0 END',
-              'ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY price DESC)')
-    if engine == 'mariadb':
-        return common + ("QUOTE(name)", "GROUP_CONCAT(DISTINCT name ORDER BY name SEPARATOR ', ')",)
-    if engine == 'postgres':
-        return common + ("QUOTE_NULLABLE(name)", "QUOTE_LITERAL(name)", "STRING_AGG(DISTINCT name, ', ' ORDER BY name)",
-                         'ARRAY_AGG(price ORDER BY price)', 'BOOL_AND(price > 0)', 'BOOL_OR(price > 0)')
-    raise ValueError('Unsupported DB engine')
+    return tuple(profile(engine)['examples'])
 
 def literal(node):
     return isinstance(node,(exp.Literal,exp.Null,exp.Boolean)) or (isinstance(node,exp.Neg) and isinstance(node.this,exp.Literal) and not node.this.is_string)
@@ -44,7 +21,7 @@ def predicate(node):
     return False
 
 def analyze(sql, engine, schemas=None):
-    dialect='mysql' if engine=='mariadb' else 'postgres'
+    dialect=profile(engine)['parser']
     if engine not in ('mariadb','postgres') or not isinstance(sql,str) or not sql.strip() or len(sql)>20000:
         raise ValueError('SQL과 DB 종류를 확인하세요. SQL은 20,000자까지 지원합니다.')
     if re.search(r'/\*\s*[!+]|\bINTO\s+(?:OUTFILE|DUMPFILE)\b',sql,re.I):
@@ -52,7 +29,7 @@ def analyze(sql, engine, schemas=None):
     try: statements=sqlglot.parse(sql,read=dialect)
     except Exception as e: raise ValueError('SQL 구문을 해석하지 못했습니다: '+str(e)[:200])
     if len(statements)!=1 or statements[0] is None: raise ValueError('한 번에 SQL 한 문장만 실행할 수 있습니다.')
-    tree=statements[0]
+    tree=statements[0];allowed_functions=functions(engine)
     for node in tree.walk():
         if isinstance(node,(exp.Into,exp.Lock,exp.Command,exp.Parameter,exp.SessionParameter)):
             raise ValueError('잠금·변수·외부 동작이 포함된 SQL은 지원하지 않습니다.')
@@ -62,7 +39,7 @@ def analyze(sql, engine, schemas=None):
         # visited by tree.walk() and must pass the normal safety checks.
         if isinstance(node,exp.Func) and not isinstance(node,(exp.And,exp.Or,exp.Case,exp.Exists)):
             name=node.name.upper() if isinstance(node,exp.Anonymous) else node.sql_name().upper()
-            if name not in SAFE_FUNCTIONS | ENGINE_FUNCTIONS[engine]: raise ValueError('지원하지 않는 함수입니다: '+name)
+            if name not in allowed_functions: raise ValueError('지원하지 않는 함수입니다: '+name)
         if isinstance(node,exp.Table):
             if not isinstance(node.this,exp.Identifier) or node.catalog: raise ValueError('지원하지 않는 테이블 참조입니다.')
             if schemas is not None and node.db and node.db not in schemas: raise ValueError('연결에 허용하지 않은 DB/스키마입니다: '+node.db)

@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 from .knowledge import redact
 from .sql_policy import read_function_examples
+from .dialects import prompt_guidance
 from . import location
 
 SCHEMA={'type':'object','properties':{'text':{'type':'string'},'sql':{'type':['string','null']},'tables':{'type':'array','maxItems':8,'items':{'type':'object','properties':{'schema':{'type':'string'},'name':{'type':'string'}},'required':['schema','name'],'additionalProperties':False}}},'required':['text','sql','tables'],'additionalProperties':False}
@@ -87,7 +88,7 @@ def propose(provider, question, context, history, engine, *, memory_evidence=Non
     if not executable: raise ValueError(provider+' CLI is not installed or not in PATH')
     content=context.get('text','') if isinstance(context,dict) else str(context)
     recent=history_context(history)
-    prompt=(('This is a schema interview: ask or explain business meaning, extract grounded memory candidates. Return sql null and tables []; do not propose data queries or writes. ' if interview else '')+'You are a database assistant. Return only the required JSON object with text and sql. '
+    prompt=(prompt_guidance(engine)+('This is a schema interview: ask or explain business meaning, extract grounded memory candidates. Return sql null and tables []; do not propose data queries or writes. ' if interview else '')+'You are a database assistant. Return only the required JSON object with text and sql. '
             'For explanation-only questions return sql null; SQL in the sql field will be executed for reads. '
             'lookup=true means an intermediate read to resolve identifiers needed for the ORIGINAL user goal, not a final answer. '
             'When the schema can answer whether a domain matches its name or alias, inspect it via lookup before asking the user to supply IDs. '

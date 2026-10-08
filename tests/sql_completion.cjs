@@ -141,3 +141,12 @@ assert.equal(choose('SELECT * FROM dv_common.domainmaster d WHERE d.name','domai
 assert.equal(choose('SELECT * FROM public."rde','orders',{index:caseIndex}).insertText,'"orders"');
 assert.deepEqual(get('SELECT * FROM public."RDE',{index:caseIndex}),[]);
 console.log('Contains completion checks passed: table/schema/alias-column fragments, case rules, qualified insertion, and requested do example.');
+
+// Engine profiles are shared with server prompt and AST policy.
+assert(get('SELECT QUO',{index}).some(s=>s.label==='QUOTE'));
+assert(!get('SELECT QUO',{index}).some(s=>s.label==='QUOTE_NULLABLE'));
+assert(get('SELECT QUO',{index:pg}).some(s=>s.label==='QUOTE_NULLABLE'));
+assert(!get('SELECT QUO',{index:pg}).some(s=>s.label==='QUOTE'));
+for(const value of [index,pg])for(const text of ['SHO','EXPL','SELECT RETUR'])assert.equal(get(text,{index:value}).length,0);
+const unknown=buildIndex({connection:{engine:'sqlite',allowedSchemas:['main']},schema});assert.equal(get('SEL',{index:unknown}).length,0);
+const blocked=buildIndex({connection:{engine:'mariadb',allowedSchemas:['main']},schema,dialectProfile:{engine:'mariadb',blockingReason:'incompatible'}});assert.equal(get('SEL',{index:blocked}).length,0);

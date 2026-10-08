@@ -11,6 +11,7 @@ import pymysql
 from sqlglot import exp
 from sqlglot.optimizer.scope import traverse_scope
 from .sql_policy import analyze
+from .dialects import profile, normalize_runtime, validate_runtime
 from .cell_edits import CellEdits, row_fingerprint
 from .tunnel import target
 
@@ -45,6 +46,7 @@ class TunnelTLSContext(ssl.SSLContext):
 
 @contextlib.contextmanager
 def session(config,password,readonly=True):
+    profile(config['engine'])
     with target(config) as (host,port):
         if config['engine']=='mariadb':
             import pymysql
@@ -99,6 +101,13 @@ def records(conn,sql,params=()):
         names=[d[0].lower() for d in cur.description]
         return [dict(zip(names,row)) for row in cur.fetchall()]
 
+def runtime_info(conn,engine):
+    profile(engine)
+    query=("SELECT VERSION() AS version, @@SESSION.sql_mode AS sqlMode, @@SESSION.character_set_connection AS characterSet, @@SESSION.collation_connection AS collation, @@lower_case_table_names AS lowerCaseTableNames" if engine=='mariadb' else
+           """SELECT current_setting('server_version') AS version, current_setting('standard_conforming_strings') AS "standardConformingStrings", current_setting('server_encoding') AS "characterSet", (SELECT datcollate FROM pg_catalog.pg_database WHERE datname=current_database()) AS collation""")
+    result=fetch(conn,'/* dbworkbench runtime */ '+query,limit=1)
+    return normalize_runtime(engine,dict(zip(result['columns'],result['rows'][0])) if result['rows'] else {})
+
 def qualify_read(conn,c,p):
     tree=p['tree'].copy()
     tables=[node for scope in traverse_scope(tree) for node in scope.sources.values() if isinstance(node,exp.Table)]
@@ -120,6 +129,11 @@ def qualify_read(conn,c,p):
 class Database:
     def __init__(self,store): self.store=store; self.pending=PendingChanges(); self.cell_edits=CellEdits()
     def config(self,cid): return self.store.connection(cid)
+    def _runtime(self,cid,config,conn,check=True):
+        facts=runtime_info(conn,config['engine'])
+        self.store.write(cid,'dialect-runtime',{'engine':config['engine'],'connectionRevision':config['revision'],'runtime':facts,'collectedAt':now()})
+        if check:validate_runtime(config['engine'],facts)
+        return facts
     def policy(self,cid,sql):
         c=self.config(cid)
         schemas=c.get('allowedSchemas',[])
@@ -136,7 +150,8 @@ class Database:
         return self.test_config(self.config(cid),self.store.password(cid))
     def test_config(self,config,password):
         with session(config,password) as conn:
-            r=fetch(conn,'SELECT VERSION()'); return {'ok':True,'version':r['rows'][0][0]}
+            facts=runtime_info(conn,config['engine']);validate_runtime(config['engine'],facts)
+            return {'ok':True,'version':facts.get('version'),'runtime':facts}
     def discover_scopes(self,cid):
         c=self.config(cid)
         with session(c,self.store.password(cid),readonly=True) as conn:
@@ -152,6 +167,7 @@ class Database:
         c=self.config(cid); p=self.policy(cid,sql)
         if p['kind']!='read': raise ValueError('변경 SQL은 미리보기 후 적용하세요.')
         with session(c,self.store.password(cid)) as conn:
+            self._runtime(cid,c,conn)
             qualified=qualify_read(conn,c,p);r=fetch(conn,qualified)
         r['rows']=r['rows'][:500]
         # Editing is optional: absent/stale metadata must never break a successful read.
@@ -166,7 +182,7 @@ class Database:
             return output
         marks=','.join(['%s']*len(schemas)); result={}
         with session(c,self.store.password(cid)) as conn:
-            cols=records(conn,f'''SELECT col.table_schema,col.table_name,col.column_name,col.data_type,col.is_nullable,col.column_default
+            cols=records(conn,f'''SELECT col.table_schema,col.table_name,col.column_name,col.data_type,col.is_nullable,col.column_default,col.character_set_name,col.collation_name
               FROM information_schema.columns col JOIN information_schema.tables tbl
               ON tbl.table_schema=col.table_schema AND tbl.table_name=col.table_name
               WHERE col.table_schema IN ({marks}) AND tbl.table_type='BASE TABLE'
@@ -174,7 +190,7 @@ class Database:
             for col in cols:
                 key=(col['table_schema'],col['table_name'])
                 t=result.setdefault(key,{'schema':key[0],'name':key[1],'columns':[],'primaryKey':[],'foreignKeys':[],'indexes':[]})
-                t['columns'].append({'name':col['column_name'],'type':col['data_type'],'nullable':col['is_nullable']=='YES','default':col['column_default']})
+                t['columns'].append({'name':col['column_name'],'type':col['data_type'],'nullable':col['is_nullable']=='YES','default':col['column_default'],'characterSet':col.get('character_set_name'),'collation':col.get('collation_name')})
             keys=records(conn,f'''SELECT k.table_schema,k.table_name,k.column_name FROM information_schema.table_constraints t
               JOIN information_schema.key_column_usage k ON t.constraint_name=k.constraint_name AND t.table_schema=k.table_schema AND t.table_name=k.table_name
               WHERE t.constraint_type='PRIMARY KEY' AND t.table_schema IN ({marks}) ORDER BY k.ordinal_position''',schemas)
@@ -199,6 +215,7 @@ class Database:
                 for row in items:
                     t=result.get((row['table_schema'],row['table_name']))
                     if t is not None: t[field].append(row)
+            self._runtime(cid,c,conn,check=False)
         output={'tables':list(result.values()),'collectedAt':now()}
         self.store.write(cid,'schema',output); return output
     def _safe_write(self,c,conn,p):
@@ -233,6 +250,7 @@ class Database:
         p=self.policy(cid,sql)
         if p['kind']=='read':raise ValueError('조회는 실행 버튼을 사용하세요.')
         with session(c,self.store.password(cid)) as conn:
+            self._runtime(cid,c,conn)
             self._safe_write(c,conn,p)
             parameters=expected_row.get('parameters') if expected_row else None
             if parameters:r=fetch(conn,parameters['previewSql'],parameters['previewParams'],limit=101)
@@ -254,6 +272,7 @@ class Database:
         if not c.get('allowWrites'):raise ValueError('이 연결은 변경이 비활성화되어 있습니다.')
         p=self.policy(cid,payload['sql'])
         with session(c,self.store.password(cid),readonly=False) as conn:
+            self._runtime(cid,c,conn)
             if c['engine']=='postgres':
                 with conn.cursor() as cur:cur.execute('LOCK TABLE '+p['target']+' IN SHARE ROW EXCLUSIVE MODE')
             self._safe_write(c,conn,p)

@@ -14,6 +14,7 @@ from .database import Database, now
 from . import providers, requests, location
 from .analysis import Analysis
 from .updates import Updates
+from .dialects import connection_profile
 from .lookup_workflow import Lookups, script_request
 from .progress import Progress
 from .documents import Documents
@@ -54,7 +55,7 @@ class App:
         s=self.store
         self.memory_jobs.recover(cid)
         return {'connection':s.connection(cid),'notes':s.notes(cid),'sources':s.read(cid,'sources',{}),
-                'schema':s.read(cid,'schema',{}),'catalog':s.read(cid,'catalog',{}),'messages':s.read(cid,'messages',[]),'history':s.read(cid,'history',[]),'requests':s.read(cid,'requests',[]),'analysis':self.analysis.status(cid),'memory':self.memory.status(cid),'documents':self.documents.status(cid)}
+                'schema':s.read(cid,'schema',{}),'catalog':s.read(cid,'catalog',{}),'messages':s.read(cid,'messages',[]),'history':s.read(cid,'history',[]),'requests':s.read(cid,'requests',[]),'analysis':self.analysis.status(cid),'memory':self.memory.status(cid),'documents':self.documents.status(cid),'dialect':connection_profile(s.connection(cid),s.read(cid,'dialect-runtime',{}))}
     def audit(self,cid,kind,sql,status,**extra):
         with self.store.lock:
             entries=self.store.read(cid,'history',[])
@@ -194,6 +195,7 @@ class App:
             if interview_id:self.analysis.question(cid,interview_id)
             recent='\n'.join(str(m.get(key) or '')[:4000] for m in history for key in ('text','sql','viewSql'))
             context=self.knowledge.context(cid,question+'\n'+view_sql+'\n'+recent[:40000])
+            context['text']+='\nCONNECTION DIALECT FACTS (unknown settings must not be assumed):\n'+self.safe_text(cid,json.dumps(connection_profile(c,s.read(cid,'dialect-runtime',{})),ensure_ascii=False))
             if script_request(question,history):context['text']+='\nOUTPUT MODE: produce INSERT statements as SELECT result strings only. Do not propose a write operation.'
             if view_sql:context['text']+='\nCURRENT VIEW (SQL only; no result rows; context is not authorization to change all rows)\n'+redact(view_sql)
             request_id=data.get('requestId')

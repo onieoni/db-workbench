@@ -63,6 +63,7 @@ class PriceFixture:
         }}, dialect='postgres', normalize=False)
         class PriceCursor(Cursor):
             def execute(self, sql, params=None):
+                if sql.startswith('/* dbworkbench runtime */'):return super().execute(sql,params)
                 # SQLite ignores identifier case, unlike PostgreSQL. Check physical
                 # relation names before translating so smoke tests cannot hide it.
                 if dialect == 'postgres':

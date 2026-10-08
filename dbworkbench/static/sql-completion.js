@@ -5,23 +5,25 @@
   if(root)root.SqlCompletion=api;
 })(typeof window==='undefined'?null:window,function(){
   'use strict';
-  const KEYWORDS=['SELECT','FROM','WHERE','JOIN','LEFT JOIN','RIGHT JOIN','INNER JOIN','ON','AS','AND','OR','NOT','NULL','IS NULL','IS NOT NULL','DISTINCT','GROUP BY','ORDER BY','HAVING','LIMIT','OFFSET','ASC','DESC','COUNT','SUM','AVG','MIN','MAX','CASE','WHEN','THEN','ELSE','END','WITH','UNION','UNION ALL','INSERT INTO','VALUES','UPDATE','SET','DELETE FROM','RETURNING','SHOW','EXPLAIN'];
-  const STARTERS=['SELECT','WITH','INSERT','UPDATE','DELETE','EXPLAIN','SHOW','DESCRIBE','DESC','CREATE','ALTER','DROP','TRUNCATE'];
-  const RESERVED=new Set(KEYWORDS.flatMap(x=>x.split(' ')).concat(['INTO','USING','OUTER','CROSS','FULL','FETCH','FOR','OVER','PARTITION','BY']));
+  const CATALOG=typeof module==='object'&&module.exports?require('./dialects.json'):null;
+  const STARTERS=['SELECT','WITH','INSERT','UPDATE','DELETE'];
+  const RESERVED=new Set('SELECT FROM WHERE JOIN LEFT RIGHT INNER ON AS AND OR NOT NULL IS DISTINCT GROUP ORDER HAVING LIMIT OFFSET ASC DESC CASE WHEN THEN ELSE END WITH UNION ALL INSERT INTO VALUES UPDATE SET DELETE USING OUTER CROSS FULL FETCH FOR OVER PARTITION BY'.split(' '));
   const isWord=ch=>Boolean(ch)&&/[\p{L}\p{N}_$]/u.test(ch);
   // Resolve SQL identifier spelling before comparing with catalog names. PostgreSQL
   // folds unquoted identifiers; quoted names and MariaDB catalog names stay exact.
   // MariaDB case folding depends on server settings, which this index does not know.
   const resolvedName=(token,index)=>index.engine==='postgres'&&token.kind==='word'?token.value.toLowerCase():token.value;
   const matchesName=(name,token,index)=>name===resolvedName(token,index);
-  function buildIndex({connection={},schema={}}={}){
+  function buildIndex({connection={},schema={},dialectProfile=null}={}){
+    const engine=connection.engine,profile=dialectProfile?.engine===engine?dialectProfile:CATALOG?.engines[engine];
+    if(!['mariadb','postgres'].includes(engine)||!profile||profile.blockingReason)return {engine:null,scopes:[],tables:[],keywords:[],functions:[]};
     const scopes=[...new Set((connection.allowedSchemas||[]).filter(x=>typeof x==='string'))];
     const allowed=new Set(scopes),tables=[];
     for(const table of schema.tables||[]){
       if(!allowed.has(table.schema)||typeof table.name!=='string')continue;
       tables.push({schema:table.schema,name:table.name,columns:(table.columns||[]).filter(c=>typeof c.name==='string').map(c=>({name:c.name,type:String(c.type||''),primaryKey:(table.primaryKey||[]).includes(c.name)}))});
     }
-    return {engine:connection.engine==='postgres'?'postgres':'mariadb',scopes,tables};
+    return {engine,scopes,tables,keywords:profile.keywords,functions:profile.functions};
   }
   function scan(text,engine){
     const tokens=[];let i=0;
@@ -89,7 +91,7 @@
     return bindings.filter(binding=>!bindings.some(other=>other.alias===binding.alias&&other.depth>binding.depth));
   }
   function suggest({text='',cursor=text.length,index=buildIndex(),manual=false}={}){
-    if(typeof text!=='string')return [];
+    if(typeof text!=='string'||!index.engine)return [];
     cursor=Math.max(0,Math.min(text.length,Number.isFinite(cursor)?cursor:text.length));
     const all=scan(text,index.engine);
     if(all.some(t=>(t.kind==='string'||t.kind==='comment')&&t.from<cursor&&(cursor<t.to||(cursor===t.to&&!t.closed))))return [];
@@ -117,7 +119,7 @@
     const quote=name=>{const q=index.engine==='postgres'?'"':'`';return q+name.split(q).join(q+q)+q;};
     const bindings=bindingsFor(tokens,index,cursor),candidates=[];
     const add=(label,detail,kind,insertText,match=label)=>{if(index.engine==='postgres'&&current?.kind==='ident'?match.includes(prefix):match.toLowerCase().includes(prefix.toLowerCase()))candidates.push({label,detail,kind,insertText,from,to});};
-    if(!tokens.length||(tokens.length===1&&current===first))return KEYWORDS.filter(keyword=>keyword.startsWith(prefix.toUpperCase())).slice(0,12).map(keyword=>({label:keyword,detail:'SQL',kind:'keyword',insertText:keyword,from,to}));
+    if(!tokens.length||(tokens.length===1&&current===first))return index.keywords.filter(keyword=>keyword.startsWith(prefix.toUpperCase())).slice(0,12).map(keyword=>({label:keyword,detail:'SQL',kind:'keyword',insertText:keyword,from,to}));
     const columns=(table,alias)=>{for(const c of table.columns)add(c.name,table.schema+'.'+table.name+' · '+c.type+(c.primaryKey?' · PK':''),'column',(alias?quote(alias)+'.':'')+quote(c.name));};
     const tableContext=previous?.kind==='word'&&['FROM','JOIN','UPDATE','INTO'].includes(previous.value.toUpperCase());
     if(qualifiers.length){
@@ -134,7 +136,8 @@
       }
       for(const table of index.tables)add(table.schema+'.'+table.name,'테이블','table',quote(table.schema)+'.'+quote(table.name),table.name);
       for(const scope of index.scopes)add(scope,index.engine==='postgres'?'스키마':'데이터베이스','schema',quote(scope));
-      for(const keyword of KEYWORDS)add(keyword,'SQL','keyword',keyword);
+      for(const keyword of index.keywords)add(keyword,'SQL','keyword',keyword);
+      if(!tableContext)for(const name of index.functions)add(name,index.engine+' 함수','function',name);
     }
     const seen=new Set();return candidates.filter(c=>{const key=c.kind+'\0'+c.insertText;if(seen.has(key))return false;seen.add(key);return true;}).slice(0,12);
   }

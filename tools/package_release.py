@@ -13,6 +13,7 @@ def build(root,output,tag):
     version=match[1];prefix='db-workbench-'+version
     # Only explicit source types and named launch/dependency/doc files are distributable.
     paths=[p for p in (root/'dbworkbench').rglob('*') if p.suffix in ('.py','.js','.css','.html') and '__pycache__' not in p.parts]
+    paths += [root/'dbworkbench/static/dialects.json']
     paths += [root/p for p in ('README.md','start.command','requirements.txt','requirements.lock')]
     output.mkdir(parents=True,exist_ok=True);archive=output/(prefix+'.zip')
     with zipfile.ZipFile(archive,'w',compression=zipfile.ZIP_DEFLATED) as z:
