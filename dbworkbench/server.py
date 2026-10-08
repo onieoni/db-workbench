@@ -14,6 +14,9 @@ from .database import Database, now
 from . import providers, requests, location
 from .analysis import Analysis
 from .updates import Updates
+from .memory import MemoryStore
+from .memory_jobs import MemoryJobs, AUTO_SUGGEST_ENABLED
+from .jev import JevClient, JevUnavailable
 
 STATIC=Path(__file__).parent/'static'
 DEFAULT_SOURCE='/Users/selee/dev/davinci-ragllm-documents/src_docs'
@@ -22,6 +25,12 @@ class App:
     def __init__(self,root):
         self.store=Store(root); self.db=Database(self.store); self.analysis=Analysis(self); self.knowledge=Knowledge(self.store,self.analysis)
         self.locks={}; self.lock=threading.Lock(); self.updates=Updates()
+        self.jev=JevClient()
+        def secrets():
+            try:return self.jev.secret_values()
+            except JevUnavailable:return []
+        self.memory=MemoryStore(self.store,secrets)
+        self.memory_jobs=MemoryJobs(self.memory,self.jev.evaluate,enabled=AUTO_SUGGEST_ENABLED)
     def connection_lock(self,cid):
         with self.lock:return self.locks.setdefault(cid,threading.RLock())
     def test_connection(self,data):
@@ -35,8 +44,9 @@ class App:
             raise ValueError(self.safe_error(data.get('id'),message)) from None
     def detail(self,cid):
         s=self.store
+        self.memory_jobs.recover(cid)
         return {'connection':s.connection(cid),'notes':s.notes(cid),'sources':s.read(cid,'sources',{}),
-                'schema':s.read(cid,'schema',{}),'catalog':s.read(cid,'catalog',{}),'messages':s.read(cid,'messages',[]),'history':s.read(cid,'history',[]),'requests':s.read(cid,'requests',[]),'analysis':self.analysis.status(cid)}
+                'schema':s.read(cid,'schema',{}),'catalog':s.read(cid,'catalog',{}),'messages':s.read(cid,'messages',[]),'history':s.read(cid,'history',[]),'requests':s.read(cid,'requests',[]),'analysis':self.analysis.status(cid),'memory':self.memory.status(cid)}
     def audit(self,cid,kind,sql,status,**extra):
         with self.store.lock:
             entries=self.store.read(cid,'history',[])
@@ -67,6 +77,20 @@ class App:
         return policy['sql']
     def action(self,cid,action,data):
         s=self.store
+        if action.startswith('memory-'):
+            if action=='memory-status':
+                self.memory_jobs.recover(cid)
+                return self.memory.status(cid)
+            if action=='memory-document':return self.memory.document(cid,data.get('memoryId'),data.get('version'))
+            operations={'memory-accept':'accept','memory-edit':'edit','memory-dismiss':'dismiss','memory-revert':'revert','memory-review':'review'}
+            if action in operations:return getattr(self.memory,operations[action])(cid,data)
+            if action=='memory-retry':
+                with s.lock:
+                    item=self.memory._candidate(cid,self.memory._manifest(cid),data,False)
+                    if item['state'] not in {'failed','uncertain','awaiting_manual_review','temporary'}:raise ValueError('다시 판정할 후보가 아닙니다.')
+                self.memory_jobs.retry(cid,item['id'])
+                return {'ok':True}
+            raise LookupError('기억 API를 찾지 못했습니다.')
         if action=='discover-scopes':return self.db.discover_scopes(cid)
         if action=='select-scopes':
             c=s.connection(cid); scopes=data.get('schemas')
@@ -135,12 +159,14 @@ class App:
             user_message={'role':'user','text':question,'at':now(),'requestId':request_id,'conversationId':conversation_id,'conversationRootRequestId':root_request,'viewSql':view_sql}
             if inherited:user_message['inheritedHistory']=inherited
             self.message(cid,user_message)
+            evidence=[{'requestId':m['requestId'],'text':self.safe_text(cid,m['text'])} for m in history if m.get('role')=='user' and m.get('requestId')]
+            evidence.append({'requestId':'CURRENT','text':self.safe_text(cid,question)})
             try:
-                proposal=providers.propose(data.get('provider','codex'),question,context,history,c['engine'])
+                proposal=providers.propose(data.get('provider','codex'),question,context,history,c['engine'],memory_evidence=evidence)
                 for _ in range(2):
                     if proposal.get('sql') or not proposal.get('tables'):break
                     context=self.knowledge.expand_context(cid,context,proposal['tables'])
-                    proposal=providers.propose(data.get('provider','codex'),question,context,history,c['engine'])
+                    proposal=providers.propose(data.get('provider','codex'),question,context,history,c['engine'],memory_evidence=evidence)
                 if proposal.get('tables') and not proposal.get('sql'):
                     proposal={'text':'상세 스키마를 추가로 확인했지만 조회 범위를 확정하지 못했습니다. 필요한 상품 또는 가격 기준을 조금 더 구체적으로 알려주세요.','sql':None}
                 proposal=location.prepare(proposal,question,history,context,s.read(cid,'schema',{}),c['engine'])
@@ -151,6 +177,13 @@ class App:
                     raise requests.RejectedProposal(str(error),self.safe_text(cid,sql)) from error
                 message={'role':'assistant','text':proposal['text'],'sql':p['sql'] if p else None,
                          'kind':('select' if p['kind']=='read' else p['kind']) if p else 'answer','sources':context['sources'],'at':now(),'requestId':request_id,'conversationId':conversation_id}
+                if request_id and proposal.get('memoryCandidates'):
+                    try:
+                        candidates=self.memory.stage(cid,request_id,proposal['memoryCandidates'],history+[user_message])
+                        self.memory_jobs.enqueue(cid,[item['id'] for item in candidates])
+                    except Exception:
+                        message['memoryWarning']='기억 후보를 준비하지 못했습니다. 조회 결과에는 영향이 없습니다.'
+                elif proposal.get('memoryWarning'):message['memoryWarning']=proposal['memoryWarning']
                 self.message(cid,message); response={'message':message}
                 if p and p['kind']=='read' and data.get('executeRead',True):
                     response['result']=self.action(cid,'query',{'sql':p['sql']})
@@ -258,7 +291,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.respond(200,result);return
                 raise LookupError('API를 찾지 못했습니다.')
             if self.command!='GET':raise LookupError('페이지를 찾지 못했습니다.')
-            asset={'/':'index.html','/static/app.js':'app.js','/static/sql-completion.js':'sql-completion.js','/static/editor-completion.js':'editor-completion.js','/static/style.css':'style.css','/static/conversation.js':'conversation.js','/static/updates.js':'updates.js'}.get(path)
+            asset={'/':'index.html','/static/app.js':'app.js','/static/sql-completion.js':'sql-completion.js','/static/editor-completion.js':'editor-completion.js','/static/style.css':'style.css','/static/conversation.js':'conversation.js','/static/updates.js':'updates.js','/static/memory.js':'memory.js'}.get(path)
             if not asset:raise LookupError('페이지를 찾지 못했습니다.')
             file=STATIC/asset
             self.respond(200,file.read_bytes(),(mimetypes.guess_type(file.name)[0] or 'text/plain')+'; charset=utf-8')
@@ -269,5 +302,10 @@ class Handler(BaseHTTPRequestHandler):
     do_POST=handle_request
     do_DELETE=handle_request
 
+class WorkbenchServer(ThreadingHTTPServer):
+    def server_close(self):
+        if hasattr(self,'app'):self.app.memory_jobs.close()
+        super().server_close()
+
 def make_server(root,port=8765):
-    server=ThreadingHTTPServer(('127.0.0.1',port),Handler);server.daemon_threads=True;server.app=App(root);return server
+    server=WorkbenchServer(('127.0.0.1',port),Handler);server.daemon_threads=True;server.app=App(root);return server

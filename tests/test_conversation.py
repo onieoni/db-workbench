@@ -37,7 +37,7 @@ class ConversationTests(unittest.TestCase):
 
     def test_clarification_then_followup_read_has_linked_messages_and_view_without_rows(self):
         seen=[]
-        def propose(provider,question,context,history,engine):
+        def propose(provider,question,context,history,engine,**kwargs):
             seen.append((question,context,history))
             if len(seen)==1:return dict(text='login_id가 sdp인 사용자인가요?',sql=None)
             return dict(text='대상 사용자입니다.',sql="SELECT * FROM main.users WHERE login_id='sdp'")
@@ -107,7 +107,7 @@ class ConversationTests(unittest.TestCase):
 
     def test_new_request_does_not_inherit_previous_domain_or_view(self):
         seen=[]
-        def propose(provider,question,context,history,engine):
+        def propose(provider,question,context,history,engine,**kwargs):
             seen.append((context,history))
             return dict(text='clinkers 도메인 설명' if len(seen)==1 else '일반 사용자 조회',sql=None)
         with patch('dbworkbench.providers.propose',side_effect=propose):
@@ -120,7 +120,7 @@ class ConversationTests(unittest.TestCase):
 
     def test_continuation_selects_only_anchored_request_group(self):
         seen=[]
-        def propose(provider,question,context,history,engine):
+        def propose(provider,question,context,history,engine,**kwargs):
             seen.append(history)
             return dict(text='설명 '+question,sql=None)
         with patch('dbworkbench.providers.propose',side_effect=propose):
