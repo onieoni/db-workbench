@@ -57,7 +57,7 @@ window.ConversationPanel={attach({onNew,onResult,onLayout}){
       if(message.executionError)item.append(make('p',message.executionError,'error'));
       const tab=tabs.find(t=>message.requestId&&t.requestId===message.requestId&&t.response?.result);
       if(tab){const link=make('button','결과 보기 ↗','quiet conversation-result-link');link.disabled=blocked;link.onclick=()=>{if(!blocked)onResult(tab.id);};item.append(link);}
-      if(message.requestId){const follow=make('button','이 대화 이어서','quiet conversation-follow');follow.disabled=blocked;follow.onclick=()=>{if(blocked)return;context={contextRequestId:message.requestId,viewContext:null};$('conversation-input').value='';focusAllowed=true;show('conversation');queueFocus('conversation-input');render();};item.append(follow);}
+      if(message.requestId&&message.requestId!==context.contextRequestId){const follow=make('button','이 대화로 돌아가기','quiet conversation-follow');follow.disabled=blocked;follow.onclick=()=>{if(blocked)return;context={contextRequestId:message.requestId,viewContext:null};$('conversation-input').value='';focusAllowed=true;show('conversation');queueFocus('conversation-input');render();};item.append(follow);}
       if(!tab&&message.kind==='select'&&(status==='success'))item.append(make('small','결과 탭이 현재 열려 있지 않습니다.','conversation-result-unavailable'));
     }
     if(message.role!=='user'&&message.requestId){const memories=make('div');memories.dataset.memoryRequest=message.requestId;item.append(memories);}
@@ -83,7 +83,7 @@ window.ConversationPanel={attach({onNew,onResult,onLayout}){
   for(const name of ['conversation','history'])$('side-'+name+'-tab').onkeydown=event=>{
     if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();const next=event.key==='Home'?'conversation':event.key==='End'?'history':name==='conversation'?'history':'conversation';show(next);$('side-'+next+'-tab').focus();}
   };
-  $('undock-conversation').onclick=()=>{if(!blocked)home(true);};
+  $('undock-conversation').onclick=()=>{if(!blocked)onNew();};
   $('new-conversation').onclick=()=>{if(!blocked)onNew();};
   return {
     show,home,

@@ -15,11 +15,27 @@ const memoryPanel=MemoryPanel.attach({api,onNotice:notice,onClarify:async reques
 const conversation=ConversationPanel.attach({
   onLayout:resizeRequestInput,
   onResult:id=>{if(state.busy||state.loadingConnection)return;state.activeResultId=id;renderResultTabs();},
-  onNew:()=>{if(state.busy||state.loadingConnection)return;conversation.reset();notice('아래에서 새 요청을 시작하세요. 이전 대화 기록은 유지됩니다.');}
+  onNew:()=>startFreshQuestion()
 });
 const documentsPanel=DocumentsPanel.attach({api,onNotice:notice,isBlocked:()=>state.busy||state.loadingConnection});
 function syncConversation(){documentsPanel.update(state.detail);memoryPanel.update(state.detail?.connection,state.detail?.memory,state.detail?.schema?.tables);conversation.update(state.detail,state.resultTabs,activeResult());document.querySelectorAll("[data-memory-request]").forEach(el=>memoryPanel.renderRequest(el.dataset.memoryRequest,el));}
 function currentView(){const tab=activeResult(),c=state.detail?.connection;return tab?.response?.result&&tab.sql&&c?{connectionId:tab.connectionId,revision:tab.connectionRevision,sql:tab.sql}:null;}
+let mainFresh=false,mainResultKey=null;
+function renderMainContext(){
+  const tab=activeResult(),view=currentView(),key=view?tab.id+':'+view.revision:null;
+  if(key!==mainResultKey){mainResultKey=key;mainFresh=false;}
+  const useView=Boolean(view&&!mainFresh);
+  $('main-context-label').textContent=useView?'현재 결과 기준 · '+tab.title:'새 질문 · 이전 대화와 결과 조건 없음';
+  $('main-context-label').title=useView?'현재 결과의 조회 SQL만 참조합니다. 결과 행과 이전 대화는 자동으로 보내지 않습니다.':'선택한 DB의 스키마와 승인 지식은 계속 활용합니다.';
+  $('main-new-question').hidden=!useView;$('main-use-result').hidden=!view||useView;
+  $('request-input').placeholder=useView?'현재 결과에 대해 질문하거나 SQL을 입력하세요':'새 질문이나 SQL을 입력하세요';
+}
+function startFreshQuestion(){
+  if(state.busy||state.loadingConnection)return;
+  mainFresh=true;conversation.reset();renderMainContext();$('request-input').value='';resizeRequestInput();$('request-input').focus();
+}
+$('main-new-question').onclick=startFreshQuestion;
+$('main-use-result').onclick=()=>{if(state.busy||state.loadingConnection)return;mainFresh=false;renderMainContext();$('request-input').focus();};
 let composerWidth=0;
 new ResizeObserver(entries=>{const width=entries[0].contentRect.width;if(width&&width!==composerWidth){composerWidth=width;resizeRequestInput();}}).observe($('request-form'));
 
@@ -45,7 +61,7 @@ function notice(text,error=false){$('notice').textContent=text;$('notice').class
 async function api(path,body,method){const opts={headers:{'X-DB-Workbench':'1'}};if(body!==undefined){opts.method=method||'POST';opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(body);}else if(method)opts.method=method;const response=await fetch('/api'+path,opts);let value;try{value=await response.json();}catch{throw new Error('서버 응답을 읽지 못했습니다. 앱 실행 상태를 확인하세요.');}if(!response.ok)throw new Error(value.error||'요청을 처리하지 못했습니다.');return value;}
 const route = suffix => '/connections/'+encodeURIComponent(state.active)+(suffix||'');
 async function busy(button,message,action){if(state.busy||state.loadingConnection)return;state.busy=true;applyPermissions();const old=button.textContent,iconButton=button.id==='run-request';button.disabled=true;if(!iconButton)button.textContent='처리 중…';notice(message);try{await action();}catch(err){notice(err.message,true);}finally{state.busy=false;button.disabled=false;if(!iconButton)button.textContent=old;applyPermissions();}}
-function applyPermissions(){const c=state.detail?.connection,blocked=state.busy||state.loadingConnection;conversation.setBlocked(blocked);for(const button of document.querySelectorAll('#analysis-interviews button,#analysis-guidance button'))button.disabled=blocked;if(blocked)completion.close();$('workspace').inert=state.loadingConnection;$('connection-form').inert=blocked;$('cell-form').inert=blocked;for(const button of document.querySelectorAll('[data-close="preview-dialog"]'))button.disabled=blocked;$('result-tabs').inert=blocked;$('workspace').setAttribute('aria-busy',String(blocked));$('run-request').disabled=!c||blocked||!hasScopes();$('run-request').setAttribute('aria-busy',String(state.busy));$('run-request').setAttribute('aria-label',state.busy?'요청 처리 중':'쿼리 실행');$('request-input').disabled=blocked;$('choose-sql').disabled=blocked;$('choose-natural').disabled=blocked;$('table-sidebar').inert=blocked;$('request-history').inert=blocked;$('provider').disabled=blocked;$('connection-select').disabled=blocked||!state.connections.length;$('start-analysis').disabled=!hasScopes()||blocked||state.detail?.analysis?.job?.state==='running';$('confirm-write').disabled=!state.preview||blocked;$('edit-connection').disabled=!c||blocked;$('add-connection').disabled=blocked;$('welcome-add').disabled=blocked;$('scope-form').inert=blocked;$('refresh-schema').disabled=blocked||!hasScopes();}
+function applyPermissions(){const c=state.detail?.connection,blocked=state.busy||state.loadingConnection;conversation.setBlocked(blocked);$('main-new-question').disabled=blocked;$('main-use-result').disabled=blocked;for(const button of document.querySelectorAll('#analysis-interviews button,#analysis-guidance button'))button.disabled=blocked;if(blocked)completion.close();$('workspace').inert=state.loadingConnection;$('connection-form').inert=blocked;$('cell-form').inert=blocked;for(const button of document.querySelectorAll('[data-close="preview-dialog"]'))button.disabled=blocked;$('result-tabs').inert=blocked;$('workspace').setAttribute('aria-busy',String(blocked));$('run-request').disabled=!c||blocked||!hasScopes();$('run-request').setAttribute('aria-busy',String(state.busy));$('run-request').setAttribute('aria-label',state.busy?'요청 처리 중':'쿼리 실행');$('request-input').disabled=blocked;$('choose-sql').disabled=blocked;$('choose-natural').disabled=blocked;$('table-sidebar').inert=blocked;$('request-history').inert=blocked;$('provider').disabled=blocked;$('connection-select').disabled=blocked||!state.connections.length;$('start-analysis').disabled=!hasScopes()||blocked||state.detail?.analysis?.job?.state==='running';$('confirm-write').disabled=!state.preview||blocked;$('edit-connection').disabled=!c||blocked;$('add-connection').disabled=blocked;$('welcome-add').disabled=blocked;$('scope-form').inert=blocked;$('refresh-schema').disabled=blocked||!hasScopes();}
 function renderConnections(){
   const select=$('connection-select');select.replaceChildren();
   const placeholder=node('option',state.connections.length?'연결을 선택하세요':'등록된 연결이 없습니다');placeholder.value='';placeholder.disabled=true;select.append(placeholder);
@@ -332,6 +348,7 @@ function renderResultTabs(){
   if(active){const a=active.getBoundingClientRect(),r=root.getBoundingClientRect();if(a.right>r.right)root.scrollLeft+=a.right-r.right;else if(a.left<r.left)root.scrollLeft-=r.left-a.left;}
 }
 function renderActiveResult(){
+  renderMainContext();
   const tab=activeResult();
   $('continue-result').hidden=!tab?.response?.result;
   $('result-edit-hint').hidden=true;$('result-title').textContent=tab?.title||'조회 결과';$('result-meta').textContent='';
@@ -428,11 +445,7 @@ function submitRequest(inputType='auto',side=false){
   if(state.busy||state.loadingConnection)return;
   if(!hasScopes()){notice('탐색기에서 조회할 DB 또는 스키마를 먼저 선택하세요.',true);return;}
   const input=$(side?'conversation-input':'request-input').value;
-  let context=side?conversation.context:{contextRequestId:null,viewContext:null};
-  if(!side&&inputType!=='sql'&&currentView()&&/^(그중|그 중|그 대상|그 사용자|이 결과|이 테이블|지금 화면|현재 결과)/.test(input.trim())){
-    if(!window.confirm('현재 결과를 기준으로 이어갈까요? 취소하면 내용을 수정할 수 있습니다.'))return;
-    context=resultContext();
-  }
+  const context=side?conversation.context:{contextRequestId:null,viewContext:inputType!=='sql'&&!mainFresh?currentView():null};
   state.selectedTable=null;renderSchema();
   return performRequest($(side?'run-conversation':'run-request'),'execute',{input,provider:$('provider').value,inputType:side?'natural':inputType,connectionRevision:state.detail.connection.revision,...context});
 }
