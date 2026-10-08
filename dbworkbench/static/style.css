@@ -276,3 +276,8 @@ th{background:#30373e;color:#b9c9d8}td{border-color:#3a4046}tr:hover td{backgrou
 button.feedback-icon{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;min-height:28px;padding:5px;border:0;background:transparent;color:var(--muted);vertical-align:middle}
 button.feedback-icon:hover,button.feedback-icon:focus-visible{color:#d9dee5;background:rgba(128,160,190,.14)}
 .feedback-icon svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.request-progress{display:flex;align-items:center;gap:9px;margin-bottom:12px;padding:11px 13px;border:1px solid var(--line);border-radius:9px;background:#262e36;font-size:12px;line-height:1.5}
+.request-progress[hidden]{display:none}.request-progress small{margin-left:auto;white-space:nowrap}.request-progress-dot{width:7px;height:7px;border-radius:50%;background:#78b7eb;flex-shrink:0}
+.request-progress[data-state=pending] .request-progress-dot{animation:request-progress-pulse 1.4s ease-in-out infinite}.request-progress[data-state=error] .request-progress-dot{background:#e69a92}
+@keyframes request-progress-pulse{50%{opacity:.35;transform:scale(.8)}}
+@media(prefers-reduced-motion:reduce){.request-progress[data-state=pending] .request-progress-dot{animation:none}}

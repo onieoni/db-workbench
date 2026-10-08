@@ -45,5 +45,6 @@ jobs:
           node tests/browser_memory_review.cjs
           node tests/browser_analysis_guidance.cjs
           node tests/browser_documents.cjs
+          node tests/browser_progress.cjs
           node tests/browser_explorer.cjs
           node tests/browser_updates.cjs

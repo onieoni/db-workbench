@@ -87,7 +87,7 @@ async function selectConnection(id){
   }catch(err){if(version===selectionVersion)notice(err.message,true);}
   finally{if(version===selectionVersion){state.loadingConnection=false;renderConnections();applyPermissions();}}
 }
-function renderDetail(){const d=state.detail,c=d.connection;$('welcome').hidden=true;$('workspace').hidden=false;$('connection-title').textContent=c.name;$('connection-meta').replaceChildren(node('span',envNames[c.environment]||c.environment,'badge '+c.environment),document.createTextNode('  '+(c.engine==='postgres'?'PostgreSQL':'MariaDB')+'  ·  '+c.host+':'+c.port+' / '+(c.database||'기본 DB 미지정')));$('write-status').textContent=c.allowWrites?'변경 허용 · 적용 전 확인':'읽기 전용';$('request-input').value='';resizeRequestInput();state.selectedTable=null;state.resultTabs=[];state.activeResultId=null;state.resultCounter=0;resetOutput();renderResultTabs();$('table-sidebar').hidden=false;empty($('results'),'질문하거나 SQL을 실행하면 결과가 여기에 표시됩니다.');$('result-meta').textContent='';renderRequestHistory();renderAnalysis(true);renderSchema();renderSources();renderNotes();renderHistory();syncConversation();applyPermissions();}
+function renderDetail(){clearInterval(requestProgressTimer);requestProgressTimer=null;$('request-progress').hidden=true;const d=state.detail,c=d.connection;$('welcome').hidden=true;$('workspace').hidden=false;$('connection-title').textContent=c.name;$('connection-meta').replaceChildren(node('span',envNames[c.environment]||c.environment,'badge '+c.environment),document.createTextNode('  '+(c.engine==='postgres'?'PostgreSQL':'MariaDB')+'  ·  '+c.host+':'+c.port+' / '+(c.database||'기본 DB 미지정')));$('write-status').textContent=c.allowWrites?'변경 허용 · 적용 전 확인':'읽기 전용';$('request-input').value='';resizeRequestInput();state.selectedTable=null;state.resultTabs=[];state.activeResultId=null;state.resultCounter=0;resetOutput();renderResultTabs();$('table-sidebar').hidden=false;empty($('results'),'질문하거나 SQL을 실행하면 결과가 여기에 표시됩니다.');$('result-meta').textContent='';renderRequestHistory();renderAnalysis(true);renderSchema();renderSources();renderNotes();renderHistory();syncConversation();applyPermissions();}
 function renderTable(target,data,tab=null){
   target.replaceChildren();
   if(!data.columns?.length){empty(target,data.rowCount?'결과 '+data.rowCount+'행':'조회 결과가 없습니다.');return;}
@@ -372,11 +372,23 @@ function displayResponse(response,tab){
   notice(response.historyWarning||response.result?.auditWarning||(response.preview?'변경 미리보기입니다. 아직 적용하지 않았습니다.':'요청을 처리했습니다.'));
 }
 function switchToQuery(){document.querySelector('[data-tab="query"]').click();}
+let requestProgressTimer=null;
+function beginRequestProgress(inputType){
+  clearInterval(requestProgressTimer);
+  const start=performance.now(),root=$('request-progress');root.hidden=false;root.dataset.state='pending';
+  $('request-progress-label').textContent=inputType==='sql'?'SQL 실행 결과를 기다리는 중…':'질문을 전달했습니다. AI 응답·실행 결과를 기다리는 중…';
+  const tick=()=>{$('request-progress-time').textContent=Math.floor((performance.now()-start)/1000)+'초 경과';};tick();requestProgressTimer=setInterval(tick,1000);
+}
+function endRequestProgress(label,failed=false){
+  clearInterval(requestProgressTimer);requestProgressTimer=null;
+  $('request-progress').dataset.state=failed?'error':'done';$('request-progress-label').textContent=label;
+}
 async function performRequest(button,action,payload){
   await busy(button,'요청을 처리하는 중… 자연어 요청은 최대 3분 정도 걸릴 수 있습니다.',async()=>{
-    resetOutput();switchToQuery();const input=payload.input;conversation.begin(input,payload,button.id==='run-conversation');
+    resetOutput();switchToQuery();const input=payload.input;conversation.begin(input,payload,button.id==='run-conversation');beginRequestProgress(payload.inputType);
     try{
       const response=await api(route('/'+action),payload);conversation.end();
+      endRequestProgress(response.needsInputType?'입력 종류를 선택해 주세요.':response.preview?'변경 미리보기가 준비되었습니다.':response.result?'조회 결과가 도착했습니다.':'답변이 도착했습니다.');
       if(response.needsInputType){$('input-choice').hidden=false;notice(response.message);return;}
       if(response.inputType==='natural'&&response.message){
         state.detail.messages=[...(state.detail.messages||[]),{role:'user',text:input,requestId:response.requestId},response.message];syncConversation();
@@ -391,7 +403,7 @@ async function performRequest(button,action,payload){
         const editor=button.id==='run-conversation'?$('conversation-input'):$('request-input');editor.value='';resizeRequestInput();
       }
       conversation.received(response);
-    }catch(error){conversation.end();conversation.fail(input,error.message);throw error;}
+    }catch(error){endRequestProgress('요청을 완료하지 못했습니다. 오류 안내를 확인해 주세요.',true);conversation.end();conversation.fail(input,error.message);throw error;}
     finally{try{await refreshDetail();}catch(error){notice('대화와 히스토리를 갱신하지 못했습니다: '+error.message,true);}}
   });
 }
