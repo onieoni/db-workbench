@@ -2,6 +2,7 @@
 
 Personal loopback-only Python app. See README.md and docs/superpowers/specs/2026-09-22-db-workbench.md.
 
+- Follow docs/product-principles.md: keep DB-specific business knowledge in reviewed Markdown, use a common execution workflow, and distinguish knowledge/retrieval/planning defects from execution bugs. Avoid hardcoding domain IDs or table-specific behavior.
 - Treat configured document repositories as read-only. Store personal notes as Markdown in the app data directory.
 - No credentials in source/config JSON/prompts/history. Passwords stay in memory or macOS Keychain.
 - Keep DB execution separate from AI proposal. Never auto-apply writes.

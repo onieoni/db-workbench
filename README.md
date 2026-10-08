@@ -2,6 +2,8 @@
 
 여러 회사·프로젝트의 MariaDB와 PostgreSQL을 한 화면에서 사용하는 개인용 로컬 DB 작업실입니다. Codex CLI 또는 Claude Code CLI가 SQL을 제안하고, 앱이 검증·실행합니다.
 
+개발 방향과 개선 판단 기준은 [개발 원칙](docs/product-principles.md)을 따릅니다. 공통 처리 절차와 DB별 Markdown 지식을 분리하며, 구조 안정화 후에는 문서 품질을 중심으로 DB별 정확도를 개선합니다.
+
 ## 실행
 
 macOS에서 `start.command`를 실행하거나:
