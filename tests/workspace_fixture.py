@@ -28,6 +28,7 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         conn.execute('CREATE TABLE empty_table (id INTEGER PRIMARY KEY)')
     server=make_server(Path(root)/'state',0)
     app=server.app
+    app.memory_jobs.enabled=False
     schema={'collectedAt':'2026-10-06T12:00:00+09:00','tables':[
         dict(schema='main',name='orders',primaryKey=['id'],columns=[dict(name='id',type='integer',nullable=False),dict(name='customer',type='text',nullable=True),dict(name='amount',type='integer',nullable=True)]),
         dict(schema='main',name='empty_table',primaryKey=['id'],columns=[dict(name='id',type='integer',nullable=False)])]}
@@ -42,8 +43,11 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         try:yield conn
         finally:conn.raw.rollback();conn.raw.close()
     count=[0]
-    def propose(provider,question,context,history,engine):
+    def propose(provider,question,context,history,engine,**kwargs):
         count[0]+=1
+        if question=='고객 정보는 orders에서 조회해':
+            return {'text':'고객 정보의 조회 위치를 확인했습니다.','sql':None,'memoryCandidates':[{'title':'고객 정보 조회','body':'고객 정보는 main.orders에서 조회한다.','kind':'data_location','tables':[{'schema':'main','name':'orders','columns':['customer']}],'evidence':[{'requestId':'CURRENT','quote':question}]}]}
+
         if question=='없는 컬럼 조회해줘':return {'text':'조회합니다.','sql':'SELECT missing FROM main.orders'}
         if question=='사용자 삭제해줘':return {'text':'id가 1인 사용자만 삭제할까요?','sql':None}
         if question=='응 그 사용자만':

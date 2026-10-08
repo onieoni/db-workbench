@@ -1,0 +1,76 @@
+/* Approval cards update independently of the conversation and its editor focus. */
+window.MemoryPanel={attach({api,onNotice,isBlocked,onSnapshot}){
+  let schema=[],connection=null,snapshot={candidates:[],memories:[]},epoch=0,timer=null,documentSequence=0,statusSequence=0;
+  const make=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;};
+  const list=document.getElementById('memory-list'),pending=document.getElementById('memory-candidates');
+  const dialog=make('dialog');dialog.addEventListener('close',()=>documentSequence++);dialog.setAttribute('aria-label','기억 내용 검토');document.body.append(dialog);
+  const labels={queued:'판정 대기',evaluating:'판정 중',proposed:'기억할까요?',manual_review:'검토한 내용을 기억할까요?',awaiting_manual_review:'직접 검토 가능',failed:'판정하지 못함',uncertain:'추가 확인 필요',temporary:'일시적인 내용',duplicate:'이미 기억한 내용',accepted:'기억함',dismissed:'이번만 사용',stale:'DB 정보 변경 · 다시 확인 필요'};
+  const payload=c=>({candidateId:c.id,candidateRevision:c.revision,connectionRevision:connection.revision,targetId:c.targetId??null,targetVersion:c.targetVersion??null});
+  function button(text,fn){const b=make('button',text,'quiet');b.type='button';b.onclick=async()=>{if(isBlocked())return;b.disabled=true;try{await fn();}catch(e){onNotice(e.message,true);}finally{b.disabled=false;}};return b;}
+  async function action(name,data){const cid=connection.id,version=epoch;const result=await api('/connections/'+encodeURIComponent(cid)+'/memory-'+name,data);if(version!==epoch||connection?.id!==cid)return null;await refresh();return result;}
+  async function editor(c){
+    const version=epoch;dialog.replaceChildren();dialog.append(make('h2','기억 내용 수정'));
+    const title=make('input');title.value=c.title;title.maxLength=200;title.setAttribute('aria-label','기억 제목');
+    const body=make('textarea');body.value=c.body;body.maxLength=4000;body.rows=8;body.setAttribute('aria-label','기억 내용');
+    const tables=make('fieldset');tables.append(make('legend','관련 테이블'));
+    for(const table of schema){
+      const group=make('div'),label=make('label'),check=make('input'),prior=c.tables.find(t=>t.schema===table.schema&&t.name===table.name);
+      check.type='checkbox';check.className='memory-table';check.checked=Boolean(prior);check.value=table.schema+'\u001f'+table.name;label.append(check,document.createTextNode(table.schema+'.'+table.name));group.append(label);
+      const columns=make('select');columns.multiple=true;columns.setAttribute('aria-label',table.schema+'.'+table.name+' 관련 컬럼');
+      for(const column of table.columns||[]){const option=make('option',column.name);option.value=column.name;option.selected=prior?.columns.includes(column.name)||false;columns.append(option);}group.append(columns);tables.append(group);
+    }
+    dialog.append(title,body,tables,make('p','수정 후 내용을 다시 확인하고 기억하기를 눌러야 저장됩니다.'));
+    dialog.append(button('수정 내용 검토',async()=>{if(version!==epoch)return;await action('edit',{...payload(c),title:title.value,body:body.value,tables:Array.from(tables.querySelectorAll('.memory-table:checked'),el=>{const [schema,name]=el.value.split('\u001f');return {schema,name,columns:Array.from(el.closest('div').querySelector('select').selectedOptions,o=>o.value)};})});dialog.close();}),button('닫기',()=>dialog.close()));dialog.showModal();
+  }
+  async function documentView(memory){
+    const version=epoch,cid=connection.id,sequence=++documentSequence;
+    const doc=await api('/connections/'+encodeURIComponent(cid)+'/memory-document',{memoryId:memory.memoryId});
+    if(version!==epoch||sequence!==documentSequence)return;
+    dialog.replaceChildren(make('h2',doc.title),make('small','출처: '+doc.evidence.map(e=>e.quote).join(' / ')));
+    const select=make('select');select.setAttribute('aria-label','기억 버전');
+    for(const v of memory.versions){const option=make('option','버전 '+v);option.value=v;option.selected=v===memory.version;select.append(option);}
+    const preview=make('pre',doc.body,'memory-body');
+    let previewVersion=memory.version,previewSequence=0;
+    const restore=button('선택 버전으로 되돌리기',async()=>{
+      const selected=Number(select.value);
+      if(version!==epoch||sequence!==documentSequence||previewVersion!==selected||(!memory.disabled&&selected===memory.version))return;
+      await action('revert',{memoryId:memory.memoryId,expectedVersion:memory.version,restoreVersion:selected,connectionRevision:connection.revision});dialog.close();
+    });
+    select.onchange=async()=>{
+      const selected=Number(select.value),request=++previewSequence;previewVersion=null;restore.disabled=true;preview.textContent='선택한 버전을 불러오는 중…';
+      try{const value=await api('/connections/'+encodeURIComponent(cid)+'/memory-document',{memoryId:memory.memoryId,version:selected});
+        if(version!==epoch||sequence!==documentSequence||request!==previewSequence)return;
+        preview.textContent=value.body;previewVersion=selected;restore.disabled=false;
+      }catch(e){if(request===previewSequence)onNotice(e.message,true);}
+    };
+    dialog.append(select,preview,restore,button('이 기억 사용 중지',async()=>{if(version!==epoch)return;await action('deactivate',{memoryId:memory.memoryId,expectedVersion:memory.version,connectionRevision:connection.revision});dialog.close();}),button('닫기',()=>dialog.close()));dialog.showModal();
+  }
+  function card(c){
+    const root=make('article',undefined,'memory-card');root.dataset.candidateId=c.id;
+    root.append(make('small',labels[c.state]||c.state),make('h3',c.title),make('p',c.body,'memory-body'));
+    root.append(make('small',c.tables.map(t=>t.schema+'.'+t.name).join(', ')),make('blockquote',c.evidence.map(e=>e.quote).join('\n')));
+    if(c.targetId){
+      const prior=make('details'),summary=make('summary','기존 기억 버전 '+c.targetVersion+'과 비교');prior.append(summary);root.append(prior);
+      prior.ontoggle=async()=>{if(!prior.open||prior.childElementCount>1)return;try{const doc=await api('/connections/'+encodeURIComponent(connection.id)+'/memory-document',{memoryId:c.targetId,version:c.targetVersion});if(prior.isConnected)prior.append(make('pre',doc.body,'memory-body'));}catch(e){onNotice(e.message,true);}};
+    }
+    const actions=make('div',undefined,'memory-actions');
+    if(['proposed','manual_review'].includes(c.state))actions.append(button(c.targetId?'기억 업데이트':'기억하기',()=>action('accept',payload(c))),button('수정',()=>editor(c)));
+    if(['awaiting_manual_review','failed','uncertain','temporary'].includes(c.state))actions.append(button('직접 검토',()=>action('review',payload(c))),button('Jev로 판정',()=>action('retry',payload(c))));
+    if(!['accepted','dismissed','stale'].includes(c.state))actions.append(button('이번만 사용',()=>action('dismiss',payload(c))));
+    root.append(actions);return root;
+  }
+  function renderRequest(id,container){container.replaceChildren(...snapshot.candidates.filter(c=>c.requestId===id&&!['dismissed','duplicate'].includes(c.state)).map(card));}
+  function render(){
+    pending.replaceChildren(...snapshot.candidates.filter(c=>!['accepted','dismissed','duplicate'].includes(c.state)).map(card));
+    list.replaceChildren();
+    for(const memory of snapshot.memories)list.append(button(memory.title+' · v'+memory.version+(memory.disabled?' · 사용 중지':memory.needsReview?' · 재검토 필요':''),()=>documentView(memory)));
+    if(!snapshot.memories.length)list.append(make('p','아직 승인한 DB 기억이 없습니다.','muted'));
+    document.querySelectorAll('[data-memory-request]').forEach(el=>renderRequest(el.dataset.memoryRequest,el));
+    clearTimeout(timer);
+    if(!document.hidden&&snapshot.candidates.some(c=>['queued','evaluating'].includes(c.state)))timer=setTimeout(refresh,1500);
+  }
+  async function refresh(){if(!connection)return;const cid=connection.id,version=epoch,request=++statusSequence;try{const next=await api('/connections/'+encodeURIComponent(cid)+'/memory-status',{});if(version!==epoch||connection?.id!==cid||request!==statusSequence)return;snapshot=next;onSnapshot?.(cid,next);render();}catch(e){if(version===epoch)onNotice('기억 상태를 가져오지 못했습니다: '+e.message,true);}}
+  function clear(){epoch++;connection=null;snapshot={candidates:[],memories:[]};clearTimeout(timer);dialog.close();render();}
+  document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden)refresh();});
+  return {refresh,clear,renderRequest,update(next,data,tables=[]){schema=tables;if(!next){clear();return;}if(connection?.id!==next.id||connection?.revision!==next.revision){epoch++;dialog.close();}connection=next;snapshot=data||{candidates:[],memories:[]};render();}};
+}};

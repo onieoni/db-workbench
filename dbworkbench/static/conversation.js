@@ -59,6 +59,7 @@ window.ConversationPanel={attach({onNew,onResult,onLayout}){
       if(message.requestId){const follow=make('button','이 대화 이어서','quiet conversation-follow');follow.disabled=blocked;follow.onclick=()=>{if(blocked)return;context={contextRequestId:message.requestId,viewContext:null};$('conversation-input').value='';focusAllowed=true;show('conversation');queueFocus('conversation-input');render();};item.append(follow);}
       if(!tab&&message.kind==='select'&&(status==='success'))item.append(make('small','결과 탭이 현재 열려 있지 않습니다.','conversation-result-unavailable'));
     }
+    if(message.role!=='user'&&message.requestId){const memories=make('div');memories.dataset.memoryRequest=message.requestId;item.append(memories);}
     return item;
   }
   function render(){

@@ -11,12 +11,13 @@ function resizeRequestInput(){
   const height=Math.min(280,Math.max(88,editor.scrollHeight));
   editor.style.height=height+'px';editor.style.overflowY=editor.scrollHeight>height?'auto':'hidden';
 }
+const memoryPanel=MemoryPanel.attach({api,onNotice:notice,isBlocked:()=>state.busy||state.loadingConnection,onSnapshot:(cid,snapshot)=>{if(state.detail?.connection.id===cid)state.detail.memory=snapshot;}});
 const conversation=ConversationPanel.attach({
   onLayout:resizeRequestInput,
   onResult:id=>{if(state.busy||state.loadingConnection)return;state.activeResultId=id;renderResultTabs();},
   onNew:()=>{if(state.busy||state.loadingConnection)return;conversation.reset();notice('아래에서 새 요청을 시작하세요. 이전 대화 기록은 유지됩니다.');}
 });
-function syncConversation(){conversation.update(state.detail,state.resultTabs,activeResult());}
+function syncConversation(){memoryPanel.update(state.detail?.connection,state.detail?.memory,state.detail?.schema?.tables);conversation.update(state.detail,state.resultTabs,activeResult());document.querySelectorAll("[data-memory-request]").forEach(el=>memoryPanel.renderRequest(el.dataset.memoryRequest,el));}
 function currentView(){const tab=activeResult(),c=state.detail?.connection;return tab?.response?.result&&tab.sql&&c?{connectionId:tab.connectionId,revision:tab.connectionRevision,sql:tab.sql}:null;}
 let composerWidth=0;
 new ResizeObserver(entries=>{const width=entries[0].contentRect.width;if(width&&width!==composerWidth){composerWidth=width;resizeRequestInput();}}).observe($('request-form'));
@@ -532,7 +533,7 @@ $('connection-form').onsubmit=async event=>{
 $('connection-form').addEventListener('input',()=>{$('form-test-status').textContent='';});
 $('connection-form').addEventListener('change',()=>{$('form-test-status').textContent='';});
 $('connection-dialog').addEventListener('cancel',event=>{if(state.busy)event.preventDefault();});
-$('delete-connection').onclick=()=>{const c=state.detail.connection;if(!window.confirm('“'+c.name+'” 연결과 이 연결의 개인 노트·기록을 삭제할까요? 원격 DB와 원본 문서는 유지됩니다.'))return;busy($('delete-connection'),'연결을 삭제하는 중…',async()=>{await api(route(),undefined,'DELETE');state.active=null;state.detail=null;state.preview=null;state.resultTabs=[];state.activeResultId=null;renderResultTabs();$('connection-dialog').close();await loadState();$('workspace').hidden=true;$('table-sidebar').hidden=!state.connections.length;clearTimeout(analysisTimer);$('welcome').hidden=false;$('connection-title').textContent='데이터와 대화를 시작하세요';$('connection-meta').textContent='회사와 프로젝트별로 연결을 관리합니다.';notice('연결을 삭제했습니다.');});};
+$('delete-connection').onclick=()=>{const c=state.detail.connection;if(!window.confirm('“'+c.name+'” 연결과 이 연결의 개인 노트·기록을 삭제할까요? 원격 DB와 원본 문서는 유지됩니다.'))return;busy($('delete-connection'),'연결을 삭제하는 중…',async()=>{await api(route(),undefined,'DELETE');state.active=null;state.detail=null;memoryPanel.clear();state.preview=null;state.resultTabs=[];state.activeResultId=null;renderResultTabs();$('connection-dialog').close();await loadState();$('workspace').hidden=true;$('table-sidebar').hidden=!state.connections.length;clearTimeout(analysisTimer);$('welcome').hidden=false;$('connection-title').textContent='데이터와 대화를 시작하세요';$('connection-meta').textContent='회사와 프로젝트별로 연결을 관리합니다.';notice('연결을 삭제했습니다.');});};
 $('confirm-write').onclick=()=>{
   if(!state.preview)return;const token=state.preview.token,cell=state.previewCell;
   busy($('confirm-write'),'검토한 변경을 적용하는 중…',async()=>{
