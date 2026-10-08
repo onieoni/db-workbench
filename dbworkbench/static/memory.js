@@ -7,6 +7,7 @@ window.MemoryPanel={attach({api,onNotice,isBlocked,onSnapshot,onClarify}){
   const labels={queued:'판정 대기',evaluating:'판정 중',proposed:'기억할까요?',manual_review:'검토한 내용을 기억할까요?',awaiting_manual_review:'직접 검토 가능',failed:'판정하지 못함',uncertain:'추가 확인 필요',temporary:'일시적인 내용',duplicate:'이미 기억한 내용',accepted:'기억함',dismissed:'이번만 사용',stale:'DB 정보 변경 · 다시 확인 필요'};
   const categories={missed:'기억할 내용을 놓침',unnecessary:'불필요한 기억 제안',wrong_target:'잘못된 기억 수정 대상',not_used:'저장한 기억이 반영되지 않음',wrong_query:'기억을 사용한 쿼리가 잘못됨'};
   const statuses={open:'접수',reviewing:'검토 중',resolved:'해결',deferred:'보류'};
+  const causes={unknown:'아직 판단하지 않음',knowledge:'지식 부족·잘못된 문서',retrieval:'문서 검색·전달 문제',planning:'쿼리 계획·조건 오류',execution:'실행·출력 오류'};
   const payload=c=>({candidateId:c.id,candidateRevision:c.revision,connectionRevision:connection.revision,targetId:c.targetId??null,targetVersion:c.targetVersion??null});
   function button(text,fn){const b=make('button',text,'quiet');b.type='button';b.onclick=async()=>{if(isBlocked())return;b.disabled=true;try{await fn();}catch(e){onNotice(e.message,true);}finally{b.disabled=false;}};return b;}
   function feedbackIcon(label,fn){
@@ -21,7 +22,13 @@ window.MemoryPanel={attach({api,onNotice,isBlocked,onSnapshot,onClarify}){
     const select=make('select');select.setAttribute('aria-label',report?'피드백 처리 상태':'피드백 유형');
     for(const [value,label] of Object.entries(report?statuses:categories)){const option=make('option',label);option.value=value;option.selected=value===(report?.status||'missed');select.append(option);}
     const text=make('textarea');text.rows=5;text.maxLength=2000;text.setAttribute('aria-label',report?'처리 내용':'기대했던 동작');
-    if(report){dialog.append(make('p',categories[report.category]+' · '+report.expected));for(const entry of report.history)dialog.append(make('small',entry.at+' · '+statuses[entry.status]+' '+entry.note));}
+    const cause=make('select');cause.setAttribute('aria-label','개선 원인');
+    if(report){
+      for(const [value,label] of Object.entries(causes)){const option=make('option',label);option.value=value;option.selected=value===(report.history.at(-1)?.cause||'unknown');cause.append(option);}
+      dialog.append(make('p',categories[report.category]+' · '+report.expected));for(const entry of report.history)dialog.append(make('small',entry.at+' · '+statuses[entry.status]+' · '+causes[entry.cause||'unknown']+' · '+entry.note));
+      const trace=window.RequestDiagnostics.render(report.diagnostics);if(trace)dialog.append(trace);
+      dialog.append(cause);
+    }
     else{if(source.body)dialog.append(make('pre',source.body,'memory-body'));dialog.append(make('p','기대했던 관계·조건이나 실제로 잘못된 점을 적어 주세요. 조회 결과 행과 대화 원문은 자동으로 복사하지 않습니다.'));}
     const error=make('p',undefined,'error');error.setAttribute('role','alert');
     dialog.append(select,text,error,make('small','피드백은 로컬 개선 기록입니다. 기억이나 판정 기준을 자동으로 바꾸지 않습니다.'));
@@ -29,7 +36,7 @@ window.MemoryPanel={attach({api,onNotice,isBlocked,onSnapshot,onClarify}){
       if(version!==epoch)return;
       if(!text.value.trim()){error.textContent='내용을 입력해 주세요.';return;}
       try{
-        const data=report?{feedbackId:report.id,feedbackRevision:report.revision,status:select.value,note:text.value}:{requestId:source.requestId,candidateId:source.id,candidateRevision:source.revision,memoryId:source.memoryId,version:source.version,category:select.value,expected:text.value};
+        const data=report?{feedbackId:report.id,feedbackRevision:report.revision,status:select.value,note:text.value,cause:cause.value}:{requestId:source.requestId,candidateId:source.id,candidateRevision:source.revision,memoryId:source.memoryId,version:source.version,category:select.value,expected:text.value};
         await action(report?'feedback-update':'feedback',{...data,connectionRevision:revision});
         if(version===epoch){dialog.close();onNotice('피드백을 기록했습니다.');}
       }catch(e){error.textContent=e.message;}

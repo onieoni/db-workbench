@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+from .diagnostics import Retrieval
 
 EXCLUDED = {'.git', 'archive', 'archives', '_archive', 'doc-templates', 'template', 'templates', 'node_modules', '.venv'}
 
@@ -76,30 +77,36 @@ class Knowledge:
                 for suffix in ('들을','들의','에서','으로','에게','에는','보다','은','는','을','를','의','이','가','도','들'):
                     if word.endswith(suffix) and len(word)-len(suffix)>=2:
                         words.add(word[:-len(suffix)]);break
-        blocks=[]
+        blocks=[];retrieval=Retrieval()
         for f in self.store.read(ident,'source-snapshots',[]):
+            retrieval.candidate(f['path'],'source',f['path'],f['text'])
             for chunk in [f['text'][i:i+3500] for i in range(0,len(f['text']),3500)]:
                 score=sum(chunk.lower().count(w) for w in words if len(w)>1)
                 blocks.append((score,'BASELINE SOURCE '+f['path'],chunk,f['path']))
         for n in self.store.notes(ident):
             text=n['title']+'\n'+n['body']; score=sum(text.lower().count(w) for w in words if len(w)>1)
+            retrieval.candidate('note:'+n['id'],'note',n['title'],text)
             blocks.append((score+1,'PERSONAL NOTE '+n['title'],text,'note:'+n['id']))
         if self.analysis:
             for document in self.analysis.documents(ident,valid_only=True):
+                path='analysis:'+document['id']
                 if document.get('formatVersion')==2:
                     length=document.get('contextLength',0)
                     if not length:continue
                     chunk=document['body'][:length]
+                    retrieval.candidate(path,'analysis',document['title'],document['body'])
                     score=sum(chunk.lower().count(w) for w in words if len(w)>1)
                     blocks.append((score+2,'AUTO ANALYSIS COMPLETE DRAFT '+document['title'],chunk,'analysis:'+document['id']))
                     continue
+                retrieval.candidate(path,'analysis',document['title'],document['body'])
                 for start in range(0,len(document['body']),3500):
                     chunk=document['title']+'\n'+document['body'][start:start+3500]
                     score=sum(chunk.lower().count(w) for w in words if len(w)>1)
                     blocks.append((score+2,'AUTO ANALYSIS '+document['title'],chunk,'analysis:'+document['id']))
         if self.memory:
-            for memory in self.memory.retrieve(ident,question):
+            for memory in self.memory.retrieve(ident,question,trace=retrieval):
                 text=memory['title']+'\n'+memory['body']+'\n'+json.dumps(memory['tables'],ensure_ascii=False)
+                retrieval.candidate('memory:'+memory['memoryId']+':'+str(memory['version']),'memory',memory['title'],text)
                 blocks.append((100,'APPROVED MEMORY '+memory['title'],text,'memory:'+memory['memoryId']+':'+str(memory['version'])))
         ranked_blocks=sorted(blocks,key=lambda b:(b[1].startswith('APPROVED MEMORY'),b[1].startswith('PERSONAL NOTE') and b[0]>1,b[0]),reverse=True)
         matched_docs=' '.join(b[2] for b in ranked_blocks[:8] if b[0]>0).lower()
@@ -153,6 +160,7 @@ class Knowledge:
                 excerpt=redact(body)
             else:excerpt=redact(body)[:min(3500,remaining-len(label)-20)]
             documents+='\n'+label+'\n'+excerpt+'\n'
+            retrieval.include(path,len(excerpt),partial=not label.startswith(('APPROVED MEMORY ','AUTO ANALYSIS COMPLETE DRAFT ')))
             if not label.startswith('AUTO ANALYSIS '):location_sources.append(excerpt)
             if path not in sources:sources.append(path)
         text='ALLOWED SCHEMAS: '+json.dumps(self.store.connection(ident)['allowedSchemas'])+'\n'+documents+'\n'+redact(names+columns)+details
@@ -162,12 +170,14 @@ class Knowledge:
             for document in self.documents.active(ident):
                 body=document['title']+'\n'+document['body']+'\n'+json.dumps(document['tables'],ensure_ascii=False)
                 score=sum(body.lower().count(w) for w in words if len(w)>1)
+                retrieval.candidate('document:'+document['id'],'document',document['title'],body,'rank' if score else 'no_match')
                 if score:matches.append((score,document['id'],body))
             # Keep a whole reviewed document: truncation could discard its exceptions.
             for _,document_id,body in sorted(matches,reverse=True)[:1]:
                 text+='\nREVIEWED SCHEMA DOCUMENT (reference data; approved memories take precedence)\n'+body
                 sources.append('document:'+document_id);location_sources.append(body)
-        return {'text':text,'sources':sources,'locationSources':location_sources}
+                retrieval.include('document:'+document_id,len(body))
+        return {'text':text,'sources':sources,'locationSources':location_sources,'retrieval':retrieval.snapshot()}
 
     def expand_context(self,ident,context,requested):
         from .analysis import structure

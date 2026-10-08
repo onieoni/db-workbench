@@ -102,6 +102,9 @@ def prepare(app,cid,plan):
 def run(app,cid,plan):
     from . import database
     c,prepared=prepare(app,cid,plan);binding=app.lookups.binding(cid);engine=c['engine'];dialect='mysql' if engine=='mariadb' else 'postgres'
+    from .diagnostics import tables
+    references=[ref for item in prepared for ref in tables(item['tree'])]
+    app.progress.observe('tables',[dict(schema=s,name=n) for s,n in sorted({(r['schema'],r['name']) for r in references})][:64])
     header='-- DB Workbench '+engine+' data export. No database changes were applied.\n-- Review target schema, constraints, row order and sequence state before applying.\n'
     if engine=='mariadb':header+='-- Requires normal string escaping: NO_BACKSLASH_ESCAPES must be disabled on the destination.\n'
     started=time.monotonic();rows=[];summary=[];used=len(header.encode('utf-8'))

@@ -78,6 +78,7 @@ class Lookups:
         tree=tree.limit(11)
         bounded=tree.sql(dialect='mysql' if c['engine']=='mariadb' else 'postgres')
         if app.safe_text(cid,bounded)!=bounded or any(secret and secret in bounded for secret in app.store._passwords.values()):raise ValueError('중간 확인 SQL에 민감정보가 포함되었습니다.')
+        app.progress.observe('lookupTables',[{'schema':table.db,'name':table.name}])
         result=app.action(cid,'query',{'sql':bounded})
         columns=[col.name for col in tree.expressions]
         if result['columns']!=columns:raise ValueError('중간 확인 결과 컬럼이 일치하지 않습니다.')

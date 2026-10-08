@@ -195,6 +195,7 @@ class App:
             if interview_id:self.analysis.question(cid,interview_id)
             recent='\n'.join(str(m.get(key) or '')[:4000] for m in history for key in ('text','sql','viewSql'))
             context=self.knowledge.context(cid,question+'\n'+view_sql+'\n'+recent[:40000])
+            self.progress.observe('retrieval',context.get('retrieval',{}))
             context['text']+='\nCONNECTION DIALECT FACTS (unknown settings must not be assumed):\n'+self.safe_text(cid,json.dumps(connection_profile(c,s.read(cid,'dialect-runtime',{})),ensure_ascii=False))
             exporting=script_request(question,history)
             if exporting:context['text']+='\nOUTPUT MODE: return a table-by-table exportPlan, not a SQL string-building query. Do not propose a write operation.'
@@ -245,6 +246,7 @@ class App:
                         proposal={'text':'상세 스키마 확인 한도에 도달했습니다. 조회 범위를 더 구체적으로 알려주세요.','sql':None};break
                     self.progress.stage('schema')
                     context=self.knowledge.expand_context(cid,context,proposal['tables'])
+                    self.progress.observe('schemaExpanded',proposal['tables'])
                 if binding!=self.lookups.binding(cid):raise ValueError('DB 구조가 변경되었습니다. 새 질문으로 다시 확인하세요.')
                 self.progress.stage('validation')
                 if proposal.get('exportPlan'):
@@ -387,7 +389,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.respond(200,result);return
                 raise LookupError('API를 찾지 못했습니다.')
             if self.command!='GET':raise LookupError('페이지를 찾지 못했습니다.')
-            asset={'/':'index.html','/static/app.js':'app.js','/static/sql-completion.js':'sql-completion.js','/static/editor-completion.js':'editor-completion.js','/static/style.css':'style.css','/static/conversation.js':'conversation.js','/static/updates.js':'updates.js','/static/memory.js':'memory.js','/static/documents.js':'documents.js'}.get(path)
+            asset={'/':'index.html','/static/app.js':'app.js','/static/sql-completion.js':'sql-completion.js','/static/editor-completion.js':'editor-completion.js','/static/style.css':'style.css','/static/conversation.js':'conversation.js','/static/updates.js':'updates.js','/static/memory.js':'memory.js','/static/documents.js':'documents.js','/static/diagnostics.js':'diagnostics.js'}.get(path)
             if not asset:raise LookupError('페이지를 찾지 못했습니다.')
             file=STATIC/asset
             self.respond(200,file.read_bytes(),(mimetypes.guess_type(file.name)[0] or 'text/plain')+'; charset=utf-8')

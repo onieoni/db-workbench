@@ -6,6 +6,7 @@ import uuid
 import sqlglot
 from sqlglot import exp
 from .database import now
+from .diagnostics import tables
 
 SQL_STARTS = {'SELECT','WITH','INSERT','UPDATE','DELETE','REPLACE','CREATE','ALTER','DROP',
               'TRUNCATE','EXPLAIN','SHOW','DESCRIBE','DESC','SET','CALL','GRANT','REVOKE',
@@ -59,6 +60,15 @@ def progress(app,stage):
     tracker=getattr(app,'progress',None)
     if tracker:tracker.stage(stage)
 
+def capture(app,cid):
+    def clean(value):
+        if isinstance(value,str):return app.safe_text(cid,value)
+        if isinstance(value,list):return [clean(v) for v in value]
+        if isinstance(value,dict):return {k:clean(v) for k,v in value.items()}
+        return value
+    try:return clean(app.progress.diagnostics())
+    except Exception:return {'version':1,'unavailable':True}
+
 def execute(app, cid, data):
     text = data.get('input', '')
     if not isinstance(text, str) or not text.strip() or len(text) > 20000:
@@ -96,6 +106,7 @@ def execute(app, cid, data):
             entry['sql'] = statement
             progress(app,'validation')
             policy = app.db.policy(cid, statement)
+            app.progress.observe('tables',tables(policy['tree']))
             response['sql'] = policy['sql']
             # Display-only formatting; execution and approval continue to use sql.
             response['formattedSql'] = policy['tree'].sql(
@@ -123,10 +134,12 @@ def execute(app, cid, data):
         if isinstance(error, RejectedProposal):
             entry['sql'] = error.sql
         entry['error'] = app.safe_error(cid, error)
+        entry['diagnostics']=capture(app,cid)
         with contextlib.suppress(Exception):
             save_entry(app, cid, entry)
             app.message_outcome(cid, entry['id'], 'error', error=entry['error'])
         raise
+    entry['diagnostics']=response['diagnostics']=capture(app,cid)
     try:
         save_entry(app, cid, entry)
         app.message_outcome(cid, entry['id'], entry['status'], row_count=response.get('result', {}).get('rowCount'))

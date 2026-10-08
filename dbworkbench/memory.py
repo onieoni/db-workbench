@@ -1,5 +1,6 @@
 """User-approved, target-scoped Markdown memories. No model can approve a record."""
 import copy
+import json
 import math
 import os
 from pathlib import Path
@@ -225,7 +226,7 @@ class MemoryStore:
                 try:result.append(self._read_version(cid,mid,version,meta))
                 except ValueError:continue
             return result
-    def retrieve(self,cid,question,limit=8):
+    def retrieve(self,cid,question,limit=8,*,trace=None):
         words=set(re.findall(r'\w+',question.lower()))
         for word in list(words):
             if re.fullmatch(r'[가-힣]+',word):
@@ -236,6 +237,8 @@ class MemoryStore:
         for item in self.active(cid):
             text=(item['title']+' '+item['body']+' '+ ' '.join(t['schema']+'.'+t['name'] for t in item['tables'])).lower()
             score=sum(text.count(word) for word in words if len(word)>1)
+            if trace is not None:
+                trace.candidate('memory:'+item['memoryId']+':'+str(item['version']),'memory',item['title'],item['title']+'\n'+item['body']+'\n'+json.dumps(item['tables'],ensure_ascii=False),'rank' if score else 'no_match')
             if score:ranked.append((score,item))
         return [item for _,item in sorted(ranked,key=lambda pair:pair[0],reverse=True)[:min(8,limit)]]
 
@@ -281,6 +284,8 @@ class MemoryStore:
             if duplicate:return copy.deepcopy(duplicate)
             if len(reports)>=1000:raise ValueError('피드백 저장 한도에 도달했습니다. 기존 기록을 확인하세요.')
             report=dict(id=fresh(),revision=fresh(),at=now(),connectionRevision=config['revision'],requestId=request_id,category=category,expected=expected,status='open',history=[{'status':'open','at':now(),'note':''}],signature=signature,**source)
+            request=next((r for r in self.store.read(cid,'requests',[]) if r['id']==request_id and r['connectionRevision']==config['revision']),None)
+            if request and request.get('diagnostics'):report['diagnostics']=copy.deepcopy(request['diagnostics'])
             reports.append(report);self.store.write(cid,'memory-feedback',reports);return copy.deepcopy(report)
 
     def feedback_update(self,cid,data):
@@ -292,6 +297,8 @@ class MemoryStore:
             status=data.get('status')
             if status not in {'open','reviewing','resolved','deferred'}:raise ValueError('처리 상태를 확인하세요.')
             note=self._clean(cid,data.get('note'),2000)
+            cause=data.get('cause','unknown')
+            if cause not in {'unknown','knowledge','retrieval','planning','execution'}:raise ValueError('개선 원인을 확인하세요.')
             if len(report['history'])>=100:raise ValueError('처리 이력 한도에 도달했습니다.')
-            report['status']=status;report['revision']=fresh();report['history'].append({'status':status,'at':now(),'note':note})
+            report['status']=status;report['revision']=fresh();report['history'].append({'status':status,'at':now(),'note':note,'cause':cause})
             self.store.write(cid,'memory-feedback',reports);return copy.deepcopy(report)

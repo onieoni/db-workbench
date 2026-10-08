@@ -494,6 +494,7 @@ function renderRequestHistory(){
       notice(changed?'원문을 불러왔습니다. 연결 설정이 변경된 기록이므로 대상 DB를 확인한 뒤 실행하세요.':'원문을 입력창에 불러왔습니다. 실행 버튼을 누르면 조회합니다.');
     };
     item.append(button);
+    const diagnostics=window.RequestDiagnostics.render(e.diagnostics);if(diagnostics)item.append(diagnostics);
     if(e.inputType==='natural'){
       const replay=node('button','당시 문맥으로 재실행','quiet');
       replay.disabled=changed;

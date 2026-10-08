@@ -52,6 +52,7 @@ window.ConversationPanel={attach({onNew,onResult,onLayout}){
       const choices=lookupChoices.get(message.requestId);
       if(choices){const box=make('div',undefined,'lookup-choices');box.append(make('small','임시 확인 후보 · 10분 후 또는 새로고침 시 사라집니다.'));for(const row of choices.value.rows)box.append(make('p',choices.value.columns.map((name,index)=>name+'='+String(row[index]??'NULL')).join(' · ')));item.append(box);}
       const request=(detail?.requests||[]).find(r=>r.id===message.requestId),status=message.executionStatus||request?.status;
+      const diagnostics=window.RequestDiagnostics.render(request?.diagnostics);if(diagnostics)item.append(diagnostics);
       if(message.sql||status==='error'){
         const labels={preview:'변경 미리보기 · 아직 적용한 기록이 아닙니다',error:'요청 실패',applied:'변경 적용 완료',pending:'실행 상태 확인 중'};
         let label=labels[status]||'';
