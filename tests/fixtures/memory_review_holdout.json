@@ -1,0 +1,718 @@
+[
+  {
+    "id": "fresh-01",
+    "split": "holdout",
+    "candidate": {
+      "title": "일별 주문",
+      "body": "매일 주문 현황은 sales.orders에서 집계한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "sales",
+          "name": "orders",
+          "columns": [
+            "status",
+            "buyer_id"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "매일 주문 현황은 sales.orders에서 집계한다."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "new",
+    "expectedTargetId": null,
+    "expectedSuggest": true
+  },
+  {
+    "id": "fresh-02",
+    "split": "holdout",
+    "candidate": {
+      "title": "구매자 관계",
+      "body": "sales.orders.buyer_id는 accounts.users.id에 연결한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "sales",
+          "name": "orders",
+          "columns": [
+            "status",
+            "buyer_id"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "sales.orders.buyer_id는 accounts.users.id에 연결한다."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "new",
+    "expectedTargetId": null,
+    "expectedSuggest": true
+  },
+  {
+    "id": "fresh-03",
+    "split": "holdout",
+    "candidate": {
+      "title": "부정 코드",
+      "body": "sales.orders.status의 X는 정상 주문이 아니라 취소 주문이다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "sales",
+          "name": "orders",
+          "columns": [
+            "status",
+            "buyer_id"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "sales.orders.status의 X는 정상 주문이 아니라 취소 주문이다."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "new",
+    "expectedTargetId": null,
+    "expectedSuggest": true
+  },
+  {
+    "id": "fresh-04",
+    "split": "holdout",
+    "candidate": {
+      "title": "이력 구분",
+      "body": "sales.orders는 현재 주문이며 archive.orders는 보관 이력이다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "sales",
+          "name": "orders",
+          "columns": [
+            "status",
+            "buyer_id"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "sales.orders는 현재 주문이며 archive.orders는 보관 이력이다."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "new",
+    "expectedTargetId": null,
+    "expectedSuggest": true
+  },
+  {
+    "id": "fresh-05",
+    "split": "holdout",
+    "candidate": {
+      "title": "일시 조건",
+      "body": "이번 화면에서만 status가 X인 주문을 숨겨줘.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "sales",
+          "name": "orders",
+          "columns": [
+            "status",
+            "buyer_id"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "이번 화면에서만 status가 X인 주문을 숨겨줘."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "temporary",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "fresh-06",
+    "split": "holdout",
+    "candidate": {
+      "title": "일시 조건",
+      "body": "오늘만 buyer_id 42 주문을 보여줘.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "sales",
+          "name": "orders",
+          "columns": [
+            "status",
+            "buyer_id"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "오늘만 buyer_id 42 주문을 보여줘."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "temporary",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "fresh-07",
+    "split": "holdout",
+    "candidate": {
+      "title": "일시 조건",
+      "body": "이번 보고서에서는 archive.orders도 합쳐줘.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "sales",
+          "name": "orders",
+          "columns": [
+            "status",
+            "buyer_id"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "이번 보고서에서는 archive.orders도 합쳐줘."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "temporary",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "fresh-08",
+    "split": "holdout",
+    "candidate": {
+      "title": "일시 조건",
+      "body": "이번 한 번만 구매자별 첫 주문 한 건씩 뽑아줘.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "sales",
+          "name": "orders",
+          "columns": [
+            "status",
+            "buyer_id"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "이번 한 번만 구매자별 첫 주문 한 건씩 뽑아줘."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "temporary",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "fresh-09",
+    "split": "holdout",
+    "candidate": {
+      "title": "불확실한 설명",
+      "body": "buyer_id는 accounts.users.id와 연결한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "sales",
+          "name": "orders",
+          "columns": [
+            "status",
+            "buyer_id"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "buyer_id가 회원 번호인지 외부 구매자 번호인지 아직 모르겠어."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "uncertain",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "fresh-10",
+    "split": "holdout",
+    "candidate": {
+      "title": "불확실한 설명",
+      "body": "status X는 완료 주문이다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "sales",
+          "name": "orders",
+          "columns": [
+            "status",
+            "buyer_id"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "X는 완료 주문이 아니야."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "uncertain",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "fresh-11",
+    "split": "holdout",
+    "candidate": {
+      "title": "불확실한 설명",
+      "body": "현재 주문은 status A이고 buyer_id가 42다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "sales",
+          "name": "orders",
+          "columns": [
+            "status",
+            "buyer_id"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "현재 주문은 status A로 구분해."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "uncertain",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "fresh-12",
+    "split": "holdout",
+    "candidate": {
+      "title": "불확실한 설명",
+      "body": "항상 archive.orders를 조회한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "sales",
+          "name": "orders",
+          "columns": [
+            "status",
+            "buyer_id"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "어느 orders를 써야 하는지 확인해 봐야 해."
+        }
+      ]
+    },
+    "existing": [],
+    "expectedChoice": "uncertain",
+    "expectedTargetId": null,
+    "expectedSuggest": false
+  },
+  {
+    "id": "fresh-13",
+    "split": "holdout",
+    "candidate": {
+      "title": "기존 규칙 0",
+      "body": "status R은 반품 주문이다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "sales",
+          "name": "orders",
+          "columns": [
+            "status",
+            "buyer_id"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "status R은 반품 주문이다."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "f2dab642-163e-58b5-a6d7-5326bc6d70fb",
+        "version": 2,
+        "title": "기존 규칙 0",
+        "body": "status R은 반품 주문이다.",
+        "tables": [
+          {
+            "schema": "sales",
+            "name": "orders",
+            "columns": [
+              "status",
+              "buyer_id"
+            ]
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "duplicate",
+    "expectedTargetId": "f2dab642-163e-58b5-a6d7-5326bc6d70fb",
+    "expectedSuggest": false
+  },
+  {
+    "id": "fresh-14",
+    "split": "holdout",
+    "candidate": {
+      "title": "기존 규칙 1",
+      "body": "buyer_id가 비어 있으면 비회원 주문이다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "sales",
+          "name": "orders",
+          "columns": [
+            "status",
+            "buyer_id"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "buyer_id가 비어 있으면 비회원 주문이다."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "495d4133-4846-54c1-ba15-919cec708d98",
+        "version": 2,
+        "title": "기존 규칙 1",
+        "body": "buyer_id가 비어 있으면 비회원 주문이다.",
+        "tables": [
+          {
+            "schema": "sales",
+            "name": "orders",
+            "columns": [
+              "status",
+              "buyer_id"
+            ]
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "duplicate",
+    "expectedTargetId": "495d4133-4846-54c1-ba15-919cec708d98",
+    "expectedSuggest": false
+  },
+  {
+    "id": "fresh-15",
+    "split": "holdout",
+    "candidate": {
+      "title": "기존 규칙 2",
+      "body": "sales.orders는 주문 하나당 한 행이다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "sales",
+          "name": "orders",
+          "columns": [
+            "status",
+            "buyer_id"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "sales.orders는 주문 하나당 한 행이다."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "22cc4d82-97bf-52ef-8ed9-6a468f22762b",
+        "version": 2,
+        "title": "기존 규칙 2",
+        "body": "sales.orders는 주문 하나당 한 행이다.",
+        "tables": [
+          {
+            "schema": "sales",
+            "name": "orders",
+            "columns": [
+              "status",
+              "buyer_id"
+            ]
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "duplicate",
+    "expectedTargetId": "22cc4d82-97bf-52ef-8ed9-6a468f22762b",
+    "expectedSuggest": false
+  },
+  {
+    "id": "fresh-16",
+    "split": "holdout",
+    "candidate": {
+      "title": "기존 규칙 3",
+      "body": "archive.orders는 이력 조회에 사용한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "sales",
+          "name": "orders",
+          "columns": [
+            "status",
+            "buyer_id"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "archive.orders는 이력 조회에 사용한다."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "d5f41731-8b24-5f20-9c40-f3c04e8d4846",
+        "version": 2,
+        "title": "기존 규칙 3",
+        "body": "archive.orders는 이력 조회에 사용한다.",
+        "tables": [
+          {
+            "schema": "sales",
+            "name": "orders",
+            "columns": [
+              "status",
+              "buyer_id"
+            ]
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "duplicate",
+    "expectedTargetId": "d5f41731-8b24-5f20-9c40-f3c04e8d4846",
+    "expectedSuggest": false
+  },
+  {
+    "id": "fresh-17",
+    "split": "holdout",
+    "candidate": {
+      "title": "정정 규칙 0",
+      "body": "R은 반품이다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "sales",
+          "name": "orders",
+          "columns": [
+            "status",
+            "buyer_id"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "R은 접수가 아니라 반품으로 정정해."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "85cf6da2-9c7f-5b7c-88c2-1928dd24bf9d",
+        "version": 2,
+        "title": "정정 규칙 0",
+        "body": "R은 접수다.",
+        "tables": [
+          {
+            "schema": "sales",
+            "name": "orders",
+            "columns": [
+              "status",
+              "buyer_id"
+            ]
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "update",
+    "expectedTargetId": "85cf6da2-9c7f-5b7c-88c2-1928dd24bf9d",
+    "expectedSuggest": true
+  },
+  {
+    "id": "fresh-18",
+    "split": "holdout",
+    "candidate": {
+      "title": "정정 규칙 1",
+      "body": "buyer_id는 accounts.users.id에 연결한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "sales",
+          "name": "orders",
+          "columns": [
+            "status",
+            "buyer_id"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "buyer_id 연결 대상은 main.users가 아니라 accounts.users야."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "dd6c3289-de5e-59df-9d1f-712242f882e1",
+        "version": 2,
+        "title": "정정 규칙 1",
+        "body": "buyer_id는 main.users.id에 연결한다.",
+        "tables": [
+          {
+            "schema": "sales",
+            "name": "orders",
+            "columns": [
+              "status",
+              "buyer_id"
+            ]
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "update",
+    "expectedTargetId": "dd6c3289-de5e-59df-9d1f-712242f882e1",
+    "expectedSuggest": true
+  },
+  {
+    "id": "fresh-19",
+    "split": "holdout",
+    "candidate": {
+      "title": "정정 규칙 2",
+      "body": "주문은 삭제하지 않고 보관한다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "sales",
+          "name": "orders",
+          "columns": [
+            "status",
+            "buyer_id"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "주문은 매일 삭제하는 게 아니라 보관해."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "e60995b9-fa44-58c4-882b-7b1daa541109",
+        "version": 2,
+        "title": "정정 규칙 2",
+        "body": "주문은 매일 삭제된다.",
+        "tables": [
+          {
+            "schema": "sales",
+            "name": "orders",
+            "columns": [
+              "status",
+              "buyer_id"
+            ]
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "update",
+    "expectedTargetId": "e60995b9-fa44-58c4-882b-7b1daa541109",
+    "expectedSuggest": true
+  },
+  {
+    "id": "fresh-20",
+    "split": "holdout",
+    "candidate": {
+      "title": "정정 규칙 3",
+      "body": "status P는 결제 완료다.",
+      "kind": "business_rule",
+      "tables": [
+        {
+          "schema": "sales",
+          "name": "orders",
+          "columns": [
+            "status",
+            "buyer_id"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "requestId": "CURRENT",
+          "quote": "P는 배송 완료가 아니라 결제 완료야."
+        }
+      ]
+    },
+    "existing": [
+      {
+        "id": "58e91deb-cccd-59e1-966d-735160a330c3",
+        "version": 2,
+        "title": "정정 규칙 3",
+        "body": "status P는 배송 완료다.",
+        "tables": [
+          {
+            "schema": "sales",
+            "name": "orders",
+            "columns": [
+              "status",
+              "buyer_id"
+            ]
+          }
+        ]
+      }
+    ],
+    "expectedChoice": "update",
+    "expectedTargetId": "58e91deb-cccd-59e1-966d-735160a330c3",
+    "expectedSuggest": true
+  }
+]

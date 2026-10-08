@@ -12,6 +12,7 @@ import tempfile
 import time
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from dbworkbench.jev import JevClient,build_request,transport,MODEL
+from dbworkbench.memory_review import review,needs_review
 
 
 def summarize(rows):
@@ -21,20 +22,25 @@ def summarize(rows):
     positives=sum(r['expectedSuggest'] for r in rows)
     wrong=sum(r['choice'] in ('duplicate','update') and r['targetId']!=r['expectedTargetId'] for r in rows)
     times=sorted(r['seconds'] for r in rows)
-    return {'count':len(rows),'confusion':{a+' -> '+b:n for (a,b),n in sorted(matrix.items())},'proposalPrecision':tp/(tp+fp) if tp+fp else None,'proposalRecall':tp/positives if positives else None,'falseProposals':fp,'wrongTargets':wrong,'errors':sum(r['choice']=='error' for r in rows),'p50Seconds':times[len(times)//2] if times else None,'p95Seconds':times[min(len(times)-1,int(len(times)*.95))] if times else None}
+    return {'count':len(rows),'confusion':{a+' -> '+b:n for (a,b),n in sorted(matrix.items())},'proposalPrecision':tp/(tp+fp) if tp+fp else None,'proposalRecall':tp/positives if positives else None,'falseProposals':fp,'wrongTargets':wrong,'errors':sum(r['choice']=='error' for r in rows),'reviewCalls':sum(bool(r.get('reviewStatus')) for r in rows),'reviewFailures':sum(r.get('reviewStatus')=='failed' for r in rows),'p50Seconds':times[len(times)//2] if times else None,'p95Seconds':times[min(len(times)-1,int(len(times)*.95))] if times else None}
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--provider',choices=['jev','codex','claude'],required=True);parser.add_argument('--cases',required=True);parser.add_argument('--output',required=True);parser.add_argument('--limit',type=int)
+    parser=argparse.ArgumentParser();parser.add_argument('--provider',choices=['jev','hybrid','codex','claude'],required=True);parser.add_argument('--cases',required=True);parser.add_argument('--output',required=True);parser.add_argument('--limit',type=int)
     args=parser.parse_args();cases=json.loads(Path(args.cases).read_text())[:args.limit];usage=[]
     def jev(case):
         reported=[]
         def boundary(req,**kwargs):
             response=transport(req,**kwargs);reported.append(response.get('usage',{}));return response
         start=time.monotonic()
-        try:d=JevClient(transport=boundary).evaluate(case['candidate'],case['existing'])
+        try:
+            d=JevClient(transport=boundary).evaluate(case['candidate'],case['existing'])
+            if args.provider=='hybrid' and needs_review(d):
+                primary=dict(d)
+                try:d=dict(review(case['candidate'],case['existing']),primaryDecision=primary,reviewStatus='completed')
+                except Exception:d=dict(primary,primaryDecision=primary,reviewStatus='failed')
         except Exception:d={'choice':'error','confidence':0,'grounded':0,'relevant':0,'targetId':None}
         return case,d,time.monotonic()-start,reported
-    if args.provider=='jev':
+    if args.provider in ('jev','hybrid'):
         with ThreadPoolExecutor(max_workers=2) as pool:results=list(pool.map(jev,cases))
     else:
         # Same minimal state and rubric, one isolated no-tools batch to avoid 60 CLI startups.
@@ -63,9 +69,9 @@ def main():
     rows=[]
     for case,d,seconds,reported in results:
         suggest=d['choice'] in ('new','update') and d['confidence']>=.75 and d['grounded']>=.8 and d['relevant']>=.8
-        rows.append({'id':case['id'],'split':case['split'],'expected':case['expectedChoice'],'expectedSuggest':case['expectedSuggest'],'expectedTargetId':case['expectedTargetId'],'choice':d['choice'],'targetId':d['targetId'],'suggest':suggest,'seconds':round(seconds,4)})
+        rows.append({'id':case['id'],'split':case['split'],'expected':case['expectedChoice'],'expectedSuggest':case['expectedSuggest'],'expectedTargetId':case['expectedTargetId'],'choice':d['choice'],'targetId':d['targetId'],'suggest':suggest,'seconds':round(seconds,4),'scores':{k:d[k] for k in ('confidence','grounded','relevant')},'primaryDecision':d.get('primaryDecision'),'reviewStatus':d.get('reviewStatus'),'hasQuestion':bool(d.get('clarification'))})
         usage.extend(reported)
     holdout=summarize([r for r in rows if r['split']=='holdout'])
-    report={'provider':args.provider,'model':MODEL if args.provider=='jev' else 'configured CLI default (not reported)','policyVersion':'memory-v1','summary':summarize(rows),'holdout':holdout,'gatePassed':bool(holdout['count']==20 and holdout['errors']==0 and holdout['falseProposals']==0 and holdout['wrongTargets']==0),'usage':usage or None,'rows':rows,'cliLatencyNote':'CLI uses a batch; per-case latency is amortized and not directly comparable' if args.provider!='jev' else None}
+    report={'provider':args.provider,'model':MODEL+' + codex-cli-default' if args.provider=='hybrid' else MODEL if args.provider=='jev' else 'configured CLI default (not reported)','policyVersion':'memory-v1','summary':summarize(rows),'holdout':holdout,'gatePassed':bool(holdout['count']==20 and holdout['errors']==0 and holdout['falseProposals']==0 and holdout['wrongTargets']==0),'usage':usage or None,'rows':rows,'cliLatencyNote':'CLI uses a batch; per-case latency is amortized and not directly comparable' if args.provider not in ('jev','hybrid') else None}
     Path(args.output).write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n');print(json.dumps({k:report[k] for k in ('provider','summary','holdout','gatePassed')},ensure_ascii=False))
 if __name__=='__main__':main()

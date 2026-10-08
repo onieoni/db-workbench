@@ -29,6 +29,8 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
     server=make_server(Path(root)/'state',0)
     app=server.app
     app.memory_jobs.enabled=False
+    app.memory_jobs.evaluator=lambda *args:dict(choice='new',confidence=.9,grounded=.4,relevant=.9,targetId=None,targetVersion=None,model='fixture-jev',policyVersion='fixture')
+    app.memory_jobs.reviewer=lambda *args:dict(choice='uncertain',confidence=.5,grounded=.5,relevant=.9,targetId=None,targetVersion=None,model='fixture-review',policyVersion='fixture',clarification='고객 조회 위치는 항상 orders인가요?')
     schema={'collectedAt':'2026-10-06T12:00:00+09:00','tables':[
         dict(schema='main',name='orders',primaryKey=['id'],columns=[dict(name='id',type='integer',nullable=False),dict(name='customer',type='text',nullable=True),dict(name='amount',type='integer',nullable=True)]),
         dict(schema='main',name='empty_table',primaryKey=['id'],columns=[dict(name='id',type='integer',nullable=False)])]}
@@ -48,6 +50,11 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         if question=='고객 정보는 orders에서 조회해':
             return {'text':'고객 정보의 조회 위치를 확인했습니다.','sql':None,'memoryCandidates':[{'title':'고객 정보 조회','body':'고객 정보는 main.orders에서 조회한다.','kind':'data_location','tables':[{'schema':'main','name':'orders','columns':['customer']}],'evidence':[{'requestId':'CURRENT','quote':question}]}]}
 
+        if question=='고객 조회 위치를 기억해줘':
+            app.memory_jobs.enabled=True
+            return {'text':'관계 확인이 필요합니다.','sql':None,'memoryCandidates':[{'title':'고객 조회 위치','body':'고객은 orders에서 조회한다.','kind':'data_location','tables':[{'schema':'main','name':'orders','columns':['customer']}],'evidence':[{'requestId':'CURRENT','quote':question}]}]}
+        if question=='항상 orders에서 조회해':
+            return {'text':'확인 질문 문맥 연결됨' if any('고객 조회 위치는 항상 orders인가요?' in m.get('text','') for m in history) else '문맥 누락','sql':None}
         if question=='없는 컬럼 조회해줘':return {'text':'조회합니다.','sql':'SELECT missing FROM main.orders'}
         if question=='사용자 삭제해줘':return {'text':'id가 1인 사용자만 삭제할까요?','sql':None}
         if question=='응 그 사용자만':

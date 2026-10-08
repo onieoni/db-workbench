@@ -17,7 +17,7 @@ DECISION_CHOICES={'new','temporary','duplicate','update','uncertain'}
 def fresh(): return str(uuid.uuid4())
 
 def public_candidate(item):
-    keys=('id','revision','state','title','body','kind','tables','evidence','requestId','at','targetId','targetVersion','decision','saved','reason','connectionRevision')
+    keys=('id','revision','state','title','body','kind','tables','evidence','requestId','at','targetId','targetVersion','decision','saved','reason','connectionRevision','provider','primaryDecision','reviewStatus','clarification')
     return {k:copy.deepcopy(item[k]) for k in keys if k in item}
 
 class MemoryStore:
@@ -53,7 +53,8 @@ class MemoryStore:
         try:_,hashes=self._tables(cid,item['tables'])
         except ValueError:return False
         return hashes==item.get('fingerprints')
-    def stage(self,cid,request_id,raw_candidates,user_messages):
+    def stage(self,cid,request_id,raw_candidates,user_messages,provider='codex'):
+        if provider not in ('codex','claude'):raise ValueError('지원하지 않는 대화 모델입니다.')
         self.store._id(request_id)
         if not isinstance(raw_candidates,list) or len(raw_candidates)>3:raise ValueError('기억 후보는 최대 3개입니다.')
         with self.store.lock:
@@ -73,7 +74,7 @@ class MemoryStore:
                 signature=digest({'identity':identity(config),'body':body,'tables':refs,'evidence':[e['quote'] for e in evidence]})
                 existing=next((c for c in manifest['candidates'].values() if c['signature']==signature and c['state'] in {'dismissed','accepted','proposed','manual_review','queued','evaluating','awaiting_manual_review'} and self._valid(cid,c)),None)
                 if existing:result.append(public_candidate(existing));continue
-                item=dict(id=fresh(),revision=fresh(),state='queued',title=title,body=body,kind=raw['kind'],tables=refs,evidence=evidence,requestId=request_id,at=now(),identity=identity(config),fingerprints=hashes,signature=signature,connectionRevision=config['revision'],targetId=None,targetVersion=None)
+                item=dict(provider=provider,id=fresh(),revision=fresh(),state='queued',title=title,body=body,kind=raw['kind'],tables=refs,evidence=evidence,requestId=request_id,at=now(),identity=identity(config),fingerprints=hashes,signature=signature,connectionRevision=config['revision'],targetId=None,targetVersion=None)
                 manifest['candidates'][item['id']]=item;result.append(public_candidate(item))
             # Bound pending/archive metadata; accepted documents have independent provenance.
             if len(manifest['candidates'])>500:
@@ -109,6 +110,17 @@ class MemoryStore:
                     n=decision.get(name)
                     if type(n) not in (float,int) or not math.isfinite(n) or not 0<=n<=1:raise ValueError('기억 분류 점수가 올바르지 않습니다.')
                 item['decision']={k:decision.get(k) for k in ('choice','confidence','grounded','relevant','model','policyVersion')}
+                for key in ('primaryDecision','reviewStatus','clarification'):item.pop(key,None)
+                if decision.get('primaryDecision'):
+                    primary=decision['primaryDecision']
+                    if primary.get('choice') not in DECISION_CHOICES:raise ValueError('최초 판정을 확인하세요.')
+                    for key in ('confidence','grounded','relevant'):
+                        value=primary.get(key)
+                        if type(value) not in (int,float) or not math.isfinite(value) or not 0<=value<=1:raise ValueError('최초 판정 점수를 확인하세요.')
+                    item['primaryDecision']={k:primary.get(k) for k in ('choice','confidence','grounded','relevant','model','policyVersion','targetId','targetVersion')}
+                if decision.get('reviewStatus') in {'completed','failed'}:item['reviewStatus']=decision['reviewStatus']
+                if decision.get('clarification'):item['clarification']=self._clean(cid,decision['clarification'],400)
+
                 item['targetId']=None;item['targetVersion']=None
                 if choice in {'update','duplicate'}:
                     target=manifest['memories'].get(decision.get('targetId'))
@@ -253,7 +265,7 @@ class MemoryStore:
             if data.get('candidateId'):
                 candidate=self._candidate(cid,manifest,data,False)
                 if request_id!=candidate['requestId']:raise ValueError('관련 요청이 일치하지 않습니다.')
-                source={k:copy.deepcopy(candidate[k]) for k in ('title','body','state','decision','targetId','targetVersion') if k in candidate}
+                source={k:copy.deepcopy(candidate[k]) for k in ('title','body','state','decision','primaryDecision','reviewStatus','clarification','targetId','targetVersion') if k in candidate}
                 source.update(candidateId=candidate['id'],candidateRevision=candidate['revision'])
                 if candidate.get('saved'):source.update(copy.deepcopy(candidate['saved']))
             elif data.get('memoryId'):

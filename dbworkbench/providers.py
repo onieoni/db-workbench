@@ -123,8 +123,14 @@ def propose(provider, question, context, history, engine, *, memory_evidence=Non
             'Do not reveal credentials. SQL will be independently validated and writes need preview and confirmation.\n'
             +json.dumps({'current_time':datetime.now().astimezone().isoformat(),'question':redact(question),'context':redact(content),'history':recent,'memory_evidence':memory_evidence or []},ensure_ascii=False))
     if len(prompt)>250000: raise ValueError('대화가 너무 깁니다. 지역·상품·반경 등 필요한 조건을 포함하여 새 요청을 시작하세요.')
+    return parse_output(provider, structured_cli(provider,prompt,SCHEMA))
+
+def structured_cli(provider,prompt,output_schema):
+    if provider not in ('codex','claude'):raise ValueError('Unsupported AI provider')
+    executable=shutil.which(provider)
+    if not executable:raise ValueError('AI CLI is not available')
     with tempfile.TemporaryDirectory(prefix='db-workbench-ai-') as temp:
-        schema=Path(temp)/'response-schema.json'; schema.write_text(json.dumps(SCHEMA))
+        schema=Path(temp)/'response-schema.json'; schema.write_text(json.dumps(output_schema))
         mcp=Path(temp)/'empty-mcp.json'; mcp.write_text('{"mcpServers":{}}')
         if provider=='codex':
             args=[executable,'exec','--ignore-user-config','--ephemeral','--skip-git-repo-check','--sandbox','read-only',
@@ -132,7 +138,7 @@ def propose(provider, question, context, history, engine, *, memory_evidence=Non
                   '--disable','plugins','--disable','remote_plugin','--disable','multi_agent','--disable','image_generation',
                   '-c','web_search="disabled"','--json','--output-schema',str(schema),'-']
         else:
-            args=[executable,'-p','--output-format','json','--json-schema',json.dumps(SCHEMA),'--tools','',
+            args=[executable,'-p','--output-format','json','--json-schema',json.dumps(output_schema),'--tools','',
                   '--strict-mcp-config','--mcp-config',str(mcp),'--setting-sources','','--no-session-persistence']
         # Keep login/session discovery while excluding arbitrary project and secret env settings.
         env={k:v for k,v in os.environ.items() if k in ('HOME','PATH','USER','LOGNAME','LANG','LC_ALL','TMPDIR','SYSTEMROOT')}
@@ -140,7 +146,7 @@ def propose(provider, question, context, history, engine, *, memory_evidence=Non
         except subprocess.TimeoutExpired: raise ValueError('AI CLI timed out after 180 seconds')
         except OSError: raise ValueError('Could not start AI CLI')
         if result.returncode: raise ValueError(provider+' CLI failed; check its login and subscription in a terminal')
-        return parse_output(provider,result.stdout)
+        return result.stdout
 
 
 def describe_tables(provider,tables,relations,engine):

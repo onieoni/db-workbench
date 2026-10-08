@@ -11,7 +11,7 @@ function resizeRequestInput(){
   const height=Math.min(280,Math.max(88,editor.scrollHeight));
   editor.style.height=height+'px';editor.style.overflowY=editor.scrollHeight>height?'auto':'hidden';
 }
-const memoryPanel=MemoryPanel.attach({api,onNotice:notice,isBlocked:()=>state.busy||state.loadingConnection,onSnapshot:(cid,snapshot)=>{if(state.detail?.connection.id===cid)state.detail.memory=snapshot;}});
+const memoryPanel=MemoryPanel.attach({api,onNotice:notice,onClarify:async requestId=>{const cid=state.active,version=selectionVersion,revision=state.detail?.connection.revision;await refreshDetail();if(cid!==state.active||version!==selectionVersion||revision!==state.detail?.connection.revision)return;conversation.follow({contextRequestId:requestId,viewContext:null});document.querySelectorAll('[data-memory-request]').forEach(el=>memoryPanel.renderRequest(el.dataset.memoryRequest,el));},isBlocked:()=>state.busy||state.loadingConnection,onSnapshot:(cid,snapshot)=>{if(state.detail?.connection.id===cid)state.detail.memory=snapshot;}});
 const conversation=ConversationPanel.attach({
   onLayout:resizeRequestInput,
   onResult:id=>{if(state.busy||state.loadingConnection)return;state.activeResultId=id;renderResultTabs();},

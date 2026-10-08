@@ -133,3 +133,11 @@ The UI's **새 조회** action returns attention to the bottom editor without ca
 - `memory-feedback-update`: `connectionRevision`, `feedbackId`, `feedbackRevision`, `status`(`open/reviewing/resolved/deferred`), `note`(1–2000자). 오래된 revision은 거절하고 처리 이력을 보존한다.
 - `memory-status.feedback`: 기록 목록. 연결별 `memory-feedback.json`에 저장하며 최대 1000건, 건별 처리 이력 최대 100개다. 한도 도달 시 기존 자료를 삭제하지 않고 오류를 반환한다.
 - 피드백은 검색·기억 승인·Jev 프롬프트에 자동 포함되지 않는다. 조회 행·접속 정보·전체 대화는 자동 수집하지 않는다. 해결 표시는 수동 처리 기록이며 코드나 모델을 자동 변경하지 않는다.
+
+### 불확실한 기억 재검토
+
+Jev의 `uncertain`, confidence < 0.75 또는 신규·수정·중복 후보의 grounded/relevant < 0.8이면 해당 대화에서 선택한 Codex/Claude CLI로 한 번만 재검토한다. 충분한 확신의 일시 조건은 재검토하지 않는다. 후보·사용자 인용·관련 기존 기억만 전달하며 본문을 새로 작성하거나 SQL을 실행하지 않는다. 작업은 기존 대기열 안에서 진행되며 CLI 실패 시 원래 판정과 직접 검토 경로를 유지한다. Jev 자체의 호출 실패는 기존 수동 경로로 처리한다.
+
+후보 및 피드백에 `primaryDecision`, 최종 `decision`, `reviewStatus`를 보존한다. 후보에는 선택적 `clarification`도 포함된다. 재검토는 기억 승인 권한을 갖지 않는다. CLI 모델 식별자는 설정된 기본 모델을 뜻하는 `codex-cli-default` / `claude-cli-default`이며 정확한 모델 버전을 보고받았다는 의미가 아니다.
+
+`memory-question`은 후보·연결 revision을 검증한 뒤 불확실 후보의 확인 질문을 같은 요청 대화에 assistant 메시지로 연결하고 `{requestId}`를 반환한다. 같은 후보 revision은 기존 질문을 반환한다. 사용자 답변은 기존 대화 실행 경로를 통해 새 근거로 검토되며 승인 없이 저장되지 않는다.

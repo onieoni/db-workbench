@@ -17,6 +17,7 @@ from .updates import Updates
 from .memory import MemoryStore
 from .memory_jobs import MemoryJobs, AUTO_SUGGEST_ENABLED
 from .jev import JevClient, JevUnavailable
+from .memory_review import review as review_memory
 
 STATIC=Path(__file__).parent/'static'
 DEFAULT_SOURCE='/Users/selee/dev/davinci-ragllm-documents/src_docs'
@@ -31,7 +32,7 @@ class App:
             except JevUnavailable:return []
         self.memory=MemoryStore(self.store,secrets)
         self.knowledge.memory=self.memory
-        self.memory_jobs=MemoryJobs(self.memory,self.jev.evaluate,enabled=AUTO_SUGGEST_ENABLED)
+        self.memory_jobs=MemoryJobs(self.memory,self.jev.evaluate,enabled=AUTO_SUGGEST_ENABLED,reviewer=review_memory)
         for config in self.store.connections():self.memory_jobs.recover(config['id'])
     def connection_lock(self,cid):
         with self.lock:return self.locks.setdefault(cid,threading.RLock())
@@ -83,6 +84,21 @@ class App:
             if action=='memory-status':
                 self.memory_jobs.recover(cid)
                 return self.memory.status(cid)
+            if action=='memory-question':
+                with s.lock:
+                    item=self.memory._candidate(cid,self.memory._manifest(cid),data,False)
+                    if item['state']!='uncertain' or not item.get('clarification'):raise ValueError('확인할 기억 질문이 없습니다.')
+                    messages=s.read(cid,'messages',[])
+                    prior=next((m for m in messages if m.get('memoryCandidateId')==item['id'] and m.get('memoryCandidateRevision')==item['revision']),None)
+                    if prior:return {'requestId':prior['requestId']}
+                    source=next((m for m in messages if m.get('requestId')==item['requestId'] and m.get('role')=='user'),None)
+                    if not source:raise ValueError('관련 대화가 만료되었습니다. 조건을 포함해 새 질문을 입력하세요.')
+                    rid=str(uuid.uuid4())
+                    self.message(cid,{'role':'assistant','kind':'answer','requestId':rid,'conversationId':source.get('conversationId') or item['requestId'],
+                        'conversationRootRequestId':source.get('conversationRootRequestId') or item['requestId'],
+                        'memoryCandidateId':item['id'],'memoryCandidateRevision':item['revision'],'at':now(),
+                        'text':'아직 저장하지 않은 기억 후보: '+item['body']+'\n확인 질문: '+item['clarification']})
+                    return {'requestId':rid}
             if action=='memory-document':return self.memory.document(cid,data.get('memoryId'),data.get('version'))
             operations={'memory-feedback':'feedback','memory-feedback-update':'feedback_update','memory-accept':'accept','memory-edit':'edit','memory-dismiss':'dismiss','memory-revert':'revert','memory-review':'review','memory-deactivate':'deactivate'}
             if action in operations:return getattr(self.memory,operations[action])(cid,data)
@@ -182,7 +198,7 @@ class App:
                          'kind':('select' if p['kind']=='read' else p['kind']) if p else 'answer','sources':context['sources'],'at':now(),'requestId':request_id,'conversationId':conversation_id}
                 if request_id and proposal.get('memoryCandidates'):
                     try:
-                        candidates=self.memory.stage(cid,request_id,proposal['memoryCandidates'],history+[user_message])
+                        candidates=self.memory.stage(cid,request_id,proposal['memoryCandidates'],history+[user_message],provider=data.get('provider','codex'))
                         self.memory_jobs.enqueue(cid,[item['id'] for item in candidates])
                     except Exception:
                         message['memoryWarning']='기억 후보를 준비하지 못했습니다. 조회 결과에는 영향이 없습니다.'

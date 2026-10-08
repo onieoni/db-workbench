@@ -1,12 +1,12 @@
 """Bounded background classification; never grants approval or runs SQL."""
 import threading
-from .memory import public_candidate
+from .memory_review import needs_review
 
 AUTO_SUGGEST_ENABLED = True  # memory-v1 / jev-1.13.0: 2026-10-08 synthetic holdout gate passed.
 
 class MemoryJobs:
-    def __init__(self, memory_store, evaluator, enabled=False):
-        self.memory = memory_store; self.evaluator = evaluator; self.enabled = enabled
+    def __init__(self, memory_store, evaluator, enabled=False, reviewer=None):
+        self.memory = memory_store; self.evaluator = evaluator; self.enabled = enabled; self.reviewer = reviewer
         self.condition = threading.Condition(); self.pending = []; self.active = set()
         self.threads = []; self.closed = False; self.recovered = set()
 
@@ -59,6 +59,15 @@ class MemoryJobs:
                     item=self.memory.set_state(cid,ident,'evaluating');revision=item['revision']
                     existing=[{**m,'id':m['memoryId']} for m in self.memory.retrieve(cid,item['title']+' '+item['body'])]
                 decision=self.evaluator(item,existing)
+                if self.reviewer and needs_review(decision):
+                    primary=dict(decision)
+                    with self.memory.store.lock:
+                        current=self.memory._manifest(cid)['candidates'].get(ident)
+                        if self.closed or not current or current['revision']!=revision or not self.memory._valid(cid,current) or current['connectionRevision']!=self.memory.store.connection(cid)['revision']:continue
+                    try:
+                        decision=dict(self.reviewer(item,existing),primaryDecision=primary,reviewStatus='completed')
+                    except Exception:
+                        decision=dict(primary,primaryDecision=primary,reviewStatus='failed')
                 with self.condition:
                     if not self.closed:self.memory.set_decision(cid,ident,decision,expected_revision=revision)
             except Exception:
