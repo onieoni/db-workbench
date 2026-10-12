@@ -1,0 +1,29 @@
+DB Workbench — macOS 설치 안내
+
+1. DB Workbench.app을 Applications(응용 프로그램) 폴더로 드래그합니다.
+2. 복사가 끝나면 디스크 이미지를 추출하고, 응용 프로그램에서 DB Workbench를 실행합니다.
+3. Python과 DB 드라이버는 포함되어 있습니다. 터미널 서버를 따로 켤 필요가 없습니다.
+
+이 파일은 @ARCH@ Mac용 로컬 빌드입니다. macOS @MIN_MACOS@ 이상이 필요합니다.
+최소 macOS 버전은 포함된 모든 실행 파일·라이브러리의 요구사항으로 결정됩니다.
+다른 CPU·이전 macOS 지원은 해당 환경에 맞는 Python으로 별도 빌드·검증이 필요합니다.
+Developer ID 서명과 Apple 공증은 적용되지 않았습니다. macOS가 개발자 확인 경고를 표시하면
+출처를 확인한 후 시스템 설정 > 개인정보 보호 및 보안 > 그래도 열기를 사용합니다.
+
+기존 데이터는 ~/.db-workbench에 그대로 보관됩니다. 설치 파일에 개인 데이터,
+회사 문서, DB 비밀번호, SSH 키, CLI 로그인 정보는 포함하지 않습니다.
+기존 start.command 서버가 실행 중이라면 먼저 Ctrl+C로 종료하세요.
+앱 메뉴의 종료(⌘Q)는 현재 처리 중인 요청이 끝난 후 서버와 함께 종료합니다.
+강제 종료 후에는 실행 중이던 DB 변경의 실제 결과를 확인하고 재시도하세요.
+
+AI 기능에는 별도 설치·로그인한 Codex CLI 또는 Claude CLI가 필요합니다.
+Finder 실행 시 /opt/homebrew/bin, /usr/local/bin, ~/.local/bin, ~/.npm-global/bin을 찾습니다.
+SSH 기능은 macOS OpenSSH 및 기존 SSH 키/known_hosts를 사용합니다.
+비밀번호는 기존과 같이 메모리 또는 macOS Keychain에 보관합니다.
+
+현재 앱의 업데이트 다운로드는 소스 ZIP입니다. 설치 앱 자동 교체 기능은 없습니다.
+새 DMG를 받으면 앱을 완전히 종료한 후 Applications의 앱을 교체하세요.
+앱만 삭제해도 개인 데이터와 Keychain 항목은 유지됩니다.
+
+설치 문제 진단(외부 서버 연결 없이 드라이버·인증서 확인):
+"/Applications/DB Workbench.app/Contents/Resources/backend/db-workbench-server" --diagnose

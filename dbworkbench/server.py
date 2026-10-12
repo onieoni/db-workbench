@@ -402,8 +402,8 @@ class Handler(BaseHTTPRequestHandler):
 
 class WorkbenchServer(ThreadingHTTPServer):
     def server_close(self):
-        if hasattr(self,'app'):self.app.memory_jobs.close()
         super().server_close()
+        if hasattr(self,'app'):self.app.memory_jobs.close()
 
 def make_server(root,port=8765):
     server=WorkbenchServer(('127.0.0.1',port),Handler);server.daemon_threads=True;server.app=App(root);return server

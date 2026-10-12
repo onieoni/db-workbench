@@ -4,6 +4,18 @@ from dbworkbench.memory_jobs import MemoryJobs
 from dbworkbench.providers import parse_output
 
 class MemoryJobsTests(MemoryCase):
+    def test_graceful_close_waits_for_active_evaluator_cleanup(self):
+        started=threading.Event();release=threading.Event();cleaned=threading.Event();closed=threading.Event()
+        def evaluate(*args):
+            started.set();release.wait(3);cleaned.set();return DECISION
+        jobs=MemoryJobs(self.memory,evaluate,enabled=True)
+        self.addCleanup(release.set);self.addCleanup(jobs.close)
+        item=self.stage();jobs.enqueue(self.cid,[item['id']]);self.assertTrue(started.wait(2))
+        def close():
+            jobs.close(wait=True);closed.set()
+        worker=threading.Thread(target=close,daemon=True);worker.start()
+        self.assertFalse(closed.wait(.1));release.set();worker.join(3)
+        self.assertTrue(closed.is_set());self.assertTrue(cleaned.is_set())
     def test_disabled_never_calls_evaluator(self):
         calls=[]; jobs=MemoryJobs(self.memory,lambda *a:calls.append(a));self.addCleanup(jobs.close)
         item=self.stage();jobs.enqueue(self.cid,[item['id']])

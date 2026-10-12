@@ -21,4 +21,8 @@ A failed build does not publish a release. Upload failures may leave a draft. In
 
 Users need Python 3.9+, local DB/AI CLI prerequisites and authenticated GitHub CLI for private downloads. The app verifies the downloaded archive SHA-256, then offers a source ZIP. Extract into a new folder, stop the previous local server, and run `start.command` (or `zsh start.command`). Preserve the default app data directory, or pass the same custom `--data-dir`. Downloading does not install dependencies, mutate the old checkout, execute downloaded code, or restart a running process.
 
-Keep the previous app folder for rollback. State format compatibility must be reviewed before future schema migrations; this release does not introduce a storage migration. Memory-only passwords need reentry after restart. Desktop binaries, code signing and automatic installation are deferred.
+Keep the previous app folder for rollback. State format compatibility must be reviewed before future schema migrations; this release does not introduce a storage migration. Memory-only passwords need reentry after restart.
+
+## Local macOS installer
+
+The native app and DMG can be built locally using [macOS packaging](macos-app.md). This is separate from the source ZIP release workflow: a development push does not publish the DMG, create a tag, advance `release`, or install it. The current local build uses ad-hoc signing and is not notarized. Developer ID signing, notarization, binary release assets and automatic installation remain separate release work. Source ZIP updates do not replace an installed `.app`.

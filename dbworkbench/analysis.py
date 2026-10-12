@@ -156,7 +156,7 @@ def build(app,cid,scopes,provider,progress=None,expected_revision=None):
 
 
 class Analysis:
-    def __init__(self,app):self.app=app;self.jobs={};self.lock=threading.Lock()
+    def __init__(self,app):self.app=app;self.jobs={};self.lock=threading.Lock();self.workers={};self.closed=False
     def directory(self,cid):
         self.app.store._id(cid);self.app.store.connection(cid)
         parent=self.app.store.root/cid
@@ -228,10 +228,18 @@ class Analysis:
         if not isinstance(scopes,list) or not scopes or any(s not in c['allowedSchemas'] for s in scopes):raise ValueError('분석할 스키마를 선택하세요.')
         if provider not in ('codex','claude'):raise ValueError('AI 제공자를 선택하세요.')
         with self.lock:
+            if self.closed:raise ValueError('분석 작업자가 종료되었습니다.')
             if self.jobs.get(cid,{}).get('state')=='running':raise ValueError('이미 분석 중입니다.')
             self.jobs[cid]={'state':'running','done':0,'total':0,'phase':'스키마 수집','cancel':False}
-        threading.Thread(target=self._run,args=(cid,scopes,provider,c['revision']),daemon=True).start()
+            worker=threading.Thread(target=self._run,args=(cid,scopes,provider,c['revision']),daemon=True)
+            self.workers[cid]=worker;worker.start()
         return self.status(cid)
+    def close(self):
+        with self.lock:
+            self.closed=True
+            for job in self.jobs.values():job['cancel']=True
+            workers=list(self.workers.values())
+        for worker in workers:worker.join()
     def cancel(self,cid):
         with self.lock:
             job=self.jobs.get(cid)
@@ -251,3 +259,6 @@ class Analysis:
             with self.lock:self.jobs[cid].update(state='success',phase='완료')
         except Exception as error:
             with self.lock:self.jobs[cid].update(state='cancelled' if isinstance(error,InterruptedError) else 'error',error=self.app.safe_error(cid,error))
+        finally:
+            with self.lock:
+                if self.workers.get(cid) is threading.current_thread():self.workers.pop(cid,None)

@@ -161,7 +161,7 @@ const path=require('node:path');
   assert.equal(await page.locator('.result-tab.active').getAttribute('data-kind'),'natural');
   assert.equal(await page.locator('.result-tab.active .result-tab-name').innerText(),'최근 주문 보여줘');
   const beforeGeneratedLoad=executions.length,generatedHistoryCount=await history(),generatedTabCount=await page.locator('#result-tabs [role="tab"]').count();
-  await page.locator('.request-entry').first().locator('summary').click();
+  await page.locator('.request-entry').first().locator('summary').filter({hasText:'당시 생성된 SQL'}).click();
   const historicSql=await page.locator('.history-sql-load').first().locator('pre').innerText();
   await page.locator('.history-sql-load').first().locator('pre').click();
   assert.equal(await page.inputValue('#request-input'),historicSql);

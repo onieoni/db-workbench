@@ -81,7 +81,9 @@ class MemoryJobs:
                     if (cid,ident) in self.pending:self.pending.remove((cid,ident))
                     self.condition.notify_all()
 
-    def close(self):
+    def close(self,wait=False):
         with self.condition:
             self.closed=True;self.condition.notify_all()
-        # Network calls have a bounded timeout; daemon workers must not delay shutdown.
+        # Desktop shutdown waits for bounded network calls and subprocess cleanup.
+        if wait:
+            for thread in self.threads:thread.join()

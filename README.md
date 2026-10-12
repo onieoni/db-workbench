@@ -6,6 +6,18 @@
 
 ## 실행
 
+### macOS 설치 앱
+
+macOS 전용 `.app`과 드래그 설치용 `.dmg`를 만들 수 있습니다. Python·DB 드라이버를 포함하고 기존 화면을 전용 앱 창에서 엽니다. DMG의 **DB Workbench.app**을 **Applications**로 복사한 뒤 실행하세요. 기존 터미널 서버는 먼저 Ctrl+C로 종료합니다. 같은 데이터 폴더를 쓰는 앱·서버의 중복 실행은 차단합니다.
+
+2026-10-12 로컬 빌드는 **Apple Silicon(arm64), macOS 26 이상**이며 macOS 26.6.2에서 확인했습니다. 최소 macOS 버전은 포함한 Python과 모든 네이티브 라이브러리를 검사해 설치 파일에 기록합니다. 이전 macOS·Intel 지원은 호환 Python으로 별도 빌드하고 검증해야 합니다. Developer ID 서명·Apple 공증 전의 로컬 빌드이므로 다른 Mac에서는 보안 설정의 실행 허용이 필요할 수 있습니다.
+
+데이터는 기존 `~/.db-workbench`, 비밀번호는 메모리 또는 Keychain을 사용합니다. 앱을 종료하면 로컬 서버도 종료하며 처리 중인 요청이 끝날 때까지 기다립니다. 앱 교체·삭제는 개인 데이터를 삭제하지 않습니다. AI용 Codex/Claude CLI 설치·로그인은 별도로 필요합니다. Finder 실행 시 Homebrew와 `~/.local/bin`, `~/.npm-global/bin`을 검색합니다.
+
+앱 재생성 방법과 검증 절차는 [macOS 패키징 문서](docs/macos-app.md)에 있습니다. 앱의 기존 업데이트 기능은 소스 ZIP을 내려받으며 설치 앱을 자동 교체하지 않습니다.
+
+### 소스에서 실행
+
 macOS에서 `start.command`를 실행하거나:
 
 ```sh
