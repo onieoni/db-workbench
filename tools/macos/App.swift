@@ -72,6 +72,7 @@ final class WorkbenchApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKN
         env["PATH"] = paths.joined(separator: ":")
         let dataPath = env["DB_WORKBENCH_HOME"] ?? home + "/.db-workbench"
         env["DB_WORKBENCH_HOME"] = URL(fileURLWithPath:dataPath, relativeTo:FileManager.default.homeDirectoryForCurrentUser).standardizedFileURL.path
+        if env["DBW_UPDATE_TRANSACTION"] != nil { env["DBW_UPDATE_GROUP"] = String(getpgrp()) }
         process.environment = env
         process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
         process.standardInput = lifetime

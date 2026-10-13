@@ -22,7 +22,7 @@ python3.13 -m venv .venv-macos
 .venv-macos/bin/python tools/build_macos.py --output dist/macos
 ```
 
-출력은 `DB Workbench.app`, `DB-Workbench-<version>-macos-<arch>.dmg`, DMG SHA-256 파일이다. 기존 출력 앱이 있으면 덮어쓰지 않으므로 다른 출력 폴더를 지정한다. `--app-only`는 DMG 없이 앱만 만든다. `build/`, `dist/`, `.venv-macos/`는 Git에서 제외한다.
+출력은 `DB Workbench.app`, `DB-Workbench-<version>-macos-<arch>.dmg`, DMG SHA-256 파일과 네이티브 업데이트 ZIP·체크섬·빌드 메타데이터 JSON이다. 기존 출력 앱이 있으면 덮어쓰지 않으므로 다른 출력 폴더를 지정한다. `--app-only`는 DMG 없이 앱과 업데이트 ZIP·체크섬·메타데이터를 만든다. `build/`, `dist/`, `.venv-macos/`는 Git에서 제외한다.
 
 앱 코드의 import 그래프와 명시한 정적 파일만 포함한다. 개인 데이터·문서 저장소·SSH 키·로그인 정보·설정 JSON을 복사하지 않는다. CA 인증서는 고정 버전 certifi에서 포함하며 frozen 런타임에만 적용한다. 명시적인 `SSL_CERT_FILE` 설정은 유지한다. 연결별 사설 CA 지정도 기존 동작을 유지한다. 앱 안의 `BUILD-INFO.txt`, `THIRD_PARTY_NOTICES.txt`, `INSTALL.txt`에서 빌드 요구사항·라이선스·안내를 확인할 수 있다.
 
@@ -48,8 +48,14 @@ hdiutil verify dist/macos/DB-Workbench-0.1.0-macos-arm64.dmg
 
 진단 명령은 DB에 접속하지 않고 드라이버·SQL 방언·Keychain 백엔드 import와 TLS 인증서 로딩을 확인한다. 실제 Keychain 읽기/쓰기는 하지 않는다. 패키지 회귀 테스트는 임시 빈 데이터·축소한 PATH·프로젝트 밖 작업 경로로 내장 서버를 실행하고 HTTP 경계, 부모 종료, SIGTERM, 중복 실행과 유휴 클라이언트 종료를 확인한다. 실제 DB/SSH/AI 서비스 통합 검증은 별도 대상 승인이 필요하다.
 
-네이티브 저장 창 회귀 확인은 `tests/macos_smoke.swift`를 `tools/macos/App.swift`와 함께 컴파일하고 **테스트용으로 복사한 앱**의 `Contents/MacOS/DBWorkbench`에 넣은 뒤 ad-hoc 재서명해서 실행한다. `DB_WORKBENCH_HOME`은 빈 임시 폴더, `DBW_SMOKE_OUTPUT`은 `$HOME/Downloads`로 지정한다. 저장 창에서 Save를 누르면 초기 화면·API 헤더 차단·한글 SQL Blob 저장·0600 권한을 검사하고 스크린샷을 만든다. UUID가 포함된 테스트 SQL/PNG는 검증 후 지운다. 배포 앱의 실행 파일을 이 테스트 실행 파일로 교체하지 않는다.
+네이티브 저장 창 회귀 확인은 `tests/macos_smoke.swift`를 `tools/macos/App.swift`, `tools/macos/NativeUpdates.swift`, `tools/macos/UpdateCore.swift`와 함께 컴파일하고 **테스트용으로 복사한 앱**의 `Contents/MacOS/DBWorkbench`에 넣은 뒤 ad-hoc 재서명해서 실행한다. `DB_WORKBENCH_HOME`은 빈 임시 폴더, `DBW_SMOKE_OUTPUT`은 `$HOME/Downloads`로 지정한다. 저장 창에서 Save를 누르면 초기 화면·API 헤더 차단·한글 SQL Blob 저장·0600 권한을 검사하고 스크린샷을 만든다. UUID가 포함된 테스트 SQL/PNG는 검증 후 지운다. 배포 앱의 실행 파일을 이 테스트 실행 파일로 교체하지 않는다.
 
 2026-10-12 검증: 단위 테스트 301개(설치본 전용 1개는 일반 실행에서 건너뜀), 실제 읽기 전용 DMG 내부 실행 파일의 7개 테스트, 네이티브 화면·저장 창 smoke, Python/JavaScript 정적 검사, 코드 서명·DMG 체크섬을 확인했다. 내장 런타임 진단은 psycopg binary와 121개 CA 인증서를 확인했다.
 
-이 작업은 개발 브랜치에 빌드 도구를 커밋·push하는 범위다. DMG 배포, release 브랜치 이동, 태그 생성·공증·자동 업데이트는 수행하지 않는다. 기존 앱 업데이트 버튼은 소스 ZIP 다운로드를 제공한다.
+## 앱 내 업데이트
+
+업데이트 버튼은 네이티브 호스트에 버전만 전달한다. 호스트는 번들 서버의 별도 준비 명령으로 다운로드·검증하며, 웹 API에는 설치 경로나 임의 명령을 받는 경로를 추가하지 않는다. 로컬 메인 프레임에서 보낸 메시지만 허용한다. 앱 번들 밖의 개인 임시 폴더에서 교체 도우미를 실행하고 기존 호스트·서버 종료를 확인한 뒤 같은 파일 시스템에서 앱을 교체한다. 새 서버 준비 확인 후 백업을 제거하며, 실패 시 안전한 복구를 시도한다.
+
+`tests/macos_update.swift`는 임시 디렉터리에서 교체/복구/종료 거부를 확인한다. `tests/macos_update_host.swift`는 브리지 origin·프레임·버전을 검사한다. `tests/macos_update_integration.swift`는 **임시 복사본**의 실제 서명된 앱을 교체·실행하고 사용자 지정 데이터 경로와 정상 종료를 확인한다. 사용자 설치본을 테스트 대상으로 지정하지 않는다.
+
+실제 릴리스 게시와 기존 설치본 업데이트는 별도 릴리스 범위에서 수행한다. 이 개발 작업에서는 설치된 사용자 앱을 교체하거나 태그를 게시하지 않는다. 업데이트 기능이 없는 기존 앱에는 한 번 수동 설치가 필요하다.

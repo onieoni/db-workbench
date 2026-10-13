@@ -105,7 +105,7 @@ async function selectConnection(id){
 }
 function renderDetail(){requestProgressGeneration++;clearTimeout(requestProgressPoll);clearInterval(requestProgressTimer);clearTimeout(requestProgressDismiss);requestProgressTimer=null;$('request-progress').hidden=true;const d=state.detail,c=d.connection;$('welcome').hidden=true;$('workspace').hidden=false;$('connection-title').textContent=c.name;$('connection-meta').replaceChildren(node('span',envNames[c.environment]||c.environment,'badge '+c.environment),document.createTextNode('  '+(c.engine==='postgres'?'PostgreSQL':'MariaDB')+'  ·  '+c.host+':'+c.port+' / '+(c.database||'기본 DB 미지정')));$('write-status').textContent=c.allowWrites?'변경 허용 · 적용 전 확인':'읽기 전용';$('request-input').value='';resizeRequestInput();state.selectedTable=null;const _dc=c.id,_dr=c.revision;for(const tab of state.resultTabs){if(tab.connectionId===_dc&&tab.connectionRevision!==_dr&&tab.response?.result?.edit){delete tab.response.result.edit;tab.editStale=true;}}state.activeResultId=[...state.resultTabs].reverse().find(t=>t.connectionId===_dc)?.id||null;resetOutput();renderResultTabs();$('table-sidebar').hidden=false;renderRequestHistory();renderAnalysis(true);renderSchema();renderSources();renderNotes();renderHistory();syncConversation();applyPermissions();}
 function renderTable(target,data,tab=null){
-  target.gridUpdate=null;
+  target.gridFinish?.();target.gridUpdate=null;target.gridFinish=null;
   if(tab&&data.rows?.length){ResultGrid.render(target,data,tab,{canEdit:()=>tab.connectionId===state.active&&tab.connectionRevision===state.detail?.connection.revision&&state.detail?.connection.allowWrites&&!tab.editStale,blocked:()=>state.busy||state.loadingConnection,notice,preview:previewGrid});return;}
   target.replaceChildren();
   if(!data.columns?.length){empty(target,data.rowCount?'결과 '+data.rowCount+'행':'조회 결과가 없습니다.');return;}
@@ -148,6 +148,15 @@ function previewGrid(tab){
     notice('아직 DB에 반영하지 않았습니다. 변경 내용을 확인하고 적용하세요.');
   });
 }
+let approvedUpdateDraft=null;
+window.DBWorkbenchUpdateReset=()=>{approvedUpdateDraft=null;};
+window.DBWorkbenchBeforeUpdate=()=>{
+  if(state.busy||state.loadingConnection){notice('진행 중인 작업을 마친 뒤 업데이트하세요.',true);return false;}
+  $('results').gridFinish?.();
+  const signature=JSON.stringify(state.resultTabs.filter(hasGridDraft).map(t=>[t.id,[...t.grid.edits]]));
+  if(signature!=='[]'&&signature!==approvedUpdateDraft&&!window.confirm('업데이트하면 저장하지 않은 결과 편집이 사라집니다. 계속할까요?'))return false;
+  approvedUpdateDraft=signature;return true;
+};
 window.addEventListener('beforeunload',event=>{if(state.resultTabs.some(hasGridDraft)){event.preventDefault();event.returnValue='';}});
 $('preview-dialog').addEventListener('cancel',event=>{if(state.busy)event.preventDefault();});
 $('preview-dialog').addEventListener('close',()=>{state.preview=null;state.previewCell=null;applyPermissions();});

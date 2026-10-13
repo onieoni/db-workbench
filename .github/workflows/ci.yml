@@ -31,6 +31,7 @@ jobs:
           python -m compileall -q dbworkbench tests tools
           for file in dbworkbench/static/*.js; do node --check "$file"; done
           node tests/sql_completion.cjs
+          node tests/grid_model.cjs
       - name: Browser regression tests (synthetic DB and AI only)
         env:
           DBW_TEST_PYTHON: python
@@ -39,6 +40,8 @@ jobs:
           sudo chmod 1777 /private/tmp
           node tests/browser_workspace.cjs
           node tests/browser_cell_edit.cjs
+          node tests/browser_grid_height.cjs
+          node tests/browser_cross_connection_tabs.cjs
           node tests/browser_conversation.cjs
           node tests/browser_conversation_focus.cjs
           node tests/browser_memory.cjs

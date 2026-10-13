@@ -1,0 +1,17 @@
+const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{once}=require('node:events'),assert=require('node:assert/strict'),path=require('node:path');
+(async()=>{const child=spawn(process.env.DBW_TEST_PYTHON||path.resolve(__dirname,'../.venv/bin/python'),[path.join(__dirname,'workspace_fixture.py')]);let browser;
+try{const [data]=await once(child.stdout,'data');browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1440,height:1000}});
+await page.goto('http://127.0.0.1:'+Number(String(data).trim()));
+const idle=()=>page.waitForFunction(()=>document.querySelector('#workspace').getAttribute('aria-busy')==='false');await idle();
+await page.fill('#request-input','SELECT * FROM main.orders WHERE id IN (1,2) ORDER BY id');await page.click('#run-request');await idle();
+const check=async()=>{const values=await page.locator('.result-grid tr').evaluateAll(rows=>rows.map(r=>r.getBoundingClientRect().height));assert(values.length>=2);assert(values.every(v=>Math.abs(v-32)<.5),values.join(','));};
+await check();const cell=page.locator('td[data-row="0"][data-column="customer"]');await cell.dblclick();
+const value='아주 긴 값 '.repeat(80)+'\n두 번째 줄\n세 번째 줄';await page.locator('.grid-editor').fill(value);await check();
+await page.locator('.grid-editor').evaluate(el=>el.style.height='220px');await check();await page.keyboard.press('Tab');await check();assert.equal(await cell.textContent(),value);
+await cell.click();const copy=await page.locator('.result-grid').evaluate(el=>{const clipboardData=new DataTransfer();el.dispatchEvent(new ClipboardEvent('copy',{bubbles:true,clipboardData}));return clipboardData.getData('application/x-dbworkbench-cells');});assert.equal(JSON.parse(copy).rows[0][0],value);
+await cell.dblclick();assert.equal(await page.locator('.grid-editor').inputValue(),value);await page.keyboard.press('Escape');await check();
+await page.screenshot({path:'/private/tmp/dbw-fixed-grid.png'});
+const header='긴컬럼'.repeat(40);await page.fill('#request-input','SELECT customer AS "'+header+'" FROM main.orders WHERE id=1');await page.click('#run-request');await idle();await check();
+await page.locator('.result-grid td').dblclick();assert.equal(await page.locator('.grid-editor').inputValue(),'고객 1');assert.equal(await page.locator('.grid-editor').getAttribute('readonly'),'');await check();await page.keyboard.press('Escape');
+console.log('Fixed grid height passed: 32px, multiline, editing, resize, exact copy');
+}finally{if(browser)await browser.close();child.kill();}})().catch(e=>{console.error(e);process.exitCode=1;});

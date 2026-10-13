@@ -30,6 +30,11 @@ import AppKit
                     try? FileManager.default.removeItem(at:root); exit(0)
                 }
             }
+            if CommandLine.arguments.count == 2,
+               let data = try? Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[1])),
+               let m = try? JSONDecoder().decode(UpdateManifest.self,from:data), processAlive(m.oldPID) {
+                exit(1) // The still-running host presents the failure and preserves its UI.
+            }
             let alert = NSAlert(); alert.messageText = "업데이트를 완료하지 못했습니다"
             alert.informativeText = "기존 앱이 종료되지 않았거나 새 앱을 시작하지 못했습니다. 기존 앱 또는 설치 폴더의 .dbw-backup 앱을 확인하세요. 실행 중인 앱은 강제 종료하지 않았습니다."
             alert.addButton(withTitle:"확인"); alert.runModal()

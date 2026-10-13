@@ -5,6 +5,7 @@ Only explicit web assets and imported application code enter the bundle.
 """
 import argparse
 import hashlib
+import json
 from importlib import metadata
 import os
 from pathlib import Path
@@ -18,7 +19,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ('index.html', 'app.js', 'style.css', 'sql-completion.js', 'editor-completion.js',
-          'conversation.js', 'updates.js', 'memory.js', 'documents.js', 'diagnostics.js', 'dialects.json')
+          'conversation.js', 'result-grid.js', 'updates.js', 'memory.js', 'documents.js', 'diagnostics.js', 'dialects.json')
 
 
 def stage_assets(root, output):
@@ -94,7 +95,12 @@ def build(output, app_only=False):
         shutil.copytree(stage / 'frozen/db-workbench-server', resources / 'backend', symlinks=True)
         run(['xcrun', 'swiftc', '-module-cache-path', work / 'swift-cache', '-target', arch + '-apple-macos14.0',
              '-O', '-framework', 'AppKit', '-framework', 'WebKit',
+             ROOT / 'tools/macos/UpdateCore.swift', ROOT / 'tools/macos/NativeUpdates.swift',
              ROOT / 'tools/macos/App.swift', ROOT / 'tools/macos/main.swift', '-o', binary / 'DBWorkbench'])
+        run(['xcrun', 'swiftc', '-module-cache-path', work / 'swift-cache', '-target', arch + '-apple-macos14.0',
+             '-O', '-framework', 'AppKit', ROOT / 'tools/macos/UpdateCore.swift',
+             ROOT / 'tools/macos/UpdateHelper.swift', '-o', resources / 'UpdateHelper'])
+        run(['codesign', '--force', '--sign', '-', resources / 'UpdateHelper'])
         iconset = stage / 'AppIcon.iconset'
         run(['xcrun', 'swift', '-module-cache-path', work / 'swift-cache', ROOT / 'tools/macos/icon.swift', iconset])
         run(['iconutil', '-c', 'icns', iconset, '-o', resources / 'AppIcon.icns'])
@@ -131,6 +137,14 @@ def build(output, app_only=False):
         if destination.exists():
             raise ValueError('Output app already exists; use a new output directory: ' + str(destination))
         shutil.copytree(app, destination, symlinks=True)
+        archive = output / ('DB-Workbench-' + version + '-macos-' + arch + '.zip')
+        if archive.exists():
+            raise ValueError('Output update archive already exists')
+        # No AppleDouble/resource-fork sidecars: the signed bundle uses ordinary files.
+        run(['ditto', '-c', '-k', '--norsrc', '--keepParent', destination, archive])
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        (output / (archive.name + '.json')).write_text(json.dumps({'minimumMacOS':minimum,'architecture':arch,'version':version}))
+        (output / (archive.name + '.sha256')).write_text(digest + '  ' + archive.name + '\n')
         if app_only:
             return destination
         image_root = stage / 'image'; image_root.mkdir()

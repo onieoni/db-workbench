@@ -227,3 +227,7 @@ node tests/browser_workspace.cjs
 ## Plan self-review
 
 All spec areas map to Tasks 1–6: preparation/identity checks (1), replacement and restoration (2), native lifecycle and settings (3), user flow and draft guard (4), row height (5), distributions and complete verification (6). Review-focus cases have explicit tests in their owning tasks. Execution method is already selected: direct Codex in this session. Written-plan review remains the final prerequisite before implementation under the active writing-plans skill.
+
+## Execution result — 2026-10-13
+
+Implemented directly by Codex. Preparation uses a native-host-owned backend CLI instead of an HTTP route; the web cannot supply installation paths. Native asset minimum-OS labels gate compatibility. Explicit candidate process groups allow safe rollback even before a readiness receipt, and helper cancellation remains single-flight until exit. See `docs/development-notes.md` for final test evidence, review fixes and release limitations. All six tasks are implemented and locally verified; actual release publication remains outside this task.

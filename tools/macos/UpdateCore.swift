@@ -41,50 +41,73 @@ struct UpdateOperations {
     var ready: (Int32, UpdateManifest) -> Bool
     var stop: (Int32, UpdateManifest) -> Bool
 
-    static func live() -> UpdateOperations {
-        // Retain Process instances and reap exited children; kill(pid,0) alone sees zombies.
-        var children: [Int32: Process] = [:]
+    static func live(oldWait: Double = 120, readyWait: Double = 60, stopWait: Double = 120) -> UpdateOperations {
+        var exited = Set<Int32>()
+        func running(_ pid: Int32) -> Bool {
+            if exited.contains(pid) { return false }
+            var status: Int32 = 0
+            let result = waitpid(pid, &status, WNOHANG)
+            if result == pid || (result == -1 && errno == ECHILD) { exited.insert(pid); return false }
+            return true
+        }
         return UpdateOperations(validate: validateNativeApp, oldExited: { m in
             let root = URL(fileURLWithPath:m.transactionDirectory)
-            _ = updateWait(120) {
+            _ = updateWait(oldWait) {
                 (!processAlive(m.oldPID) && !processAlive(m.oldBackendPID)) || FileManager.default.fileExists(atPath:root.appendingPathComponent("cancel.json").path)
             }
             return !FileManager.default.fileExists(atPath:root.appendingPathComponent("cancel.json").path) && !processAlive(m.oldPID) && !processAlive(m.oldBackendPID)
         }, launch: { app, data, transaction in
-            let process = Process(); process.executableURL = app.appendingPathComponent("Contents/MacOS/DBWorkbench")
             var env = ProcessInfo.processInfo.environment
             env["DB_WORKBENCH_HOME"] = data
-            env.removeValue(forKey: "DBW_UPDATE_TRANSACTION")
+            env.removeValue(forKey:"DBW_UPDATE_TRANSACTION"); env.removeValue(forKey:"DBW_UPDATE_GROUP")
             if let transaction { env["DBW_UPDATE_TRANSACTION"] = transaction.path }
-            process.environment = env
-            process.standardInput = FileHandle.nullDevice; process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-            try process.run(); children[process.processIdentifier] = process
-            return process.processIdentifier
+            return try spawnUpdateHost(app.appendingPathComponent("Contents/MacOS/DBWorkbench"), environment:env)
         }, ready: { pid, m in
-            let root = URL(fileURLWithPath: m.transactionDirectory)
-            return updateWait(60) {
-                guard children[pid]?.isRunning == true,
-                      let value = readUpdateJSON(root.appendingPathComponent("ready.json")),
+            let root = URL(fileURLWithPath:m.transactionDirectory)
+            var ready = false
+            _ = updateWait(readyWait) {
+                guard running(pid) else { return true }
+                guard let value = readUpdateJSON(root.appendingPathComponent("ready.json")),
                       value["transactionID"] as? String == m.transactionID,
                       value["pid"] as? Int32 == pid,
                       let backend = value["backendPID"] as? Int32,
-                      processAlive(backend) else { return false }
-                return true
+                      processAlive(backend), getpgid(backend) == pid else { return false }
+                ready = true; return true
             }
+            return ready
         }, stop: { pid, m in
-            let root = URL(fileURLWithPath: m.transactionDirectory)
-            try? updateJSON(["transactionID":m.transactionID], root.appendingPathComponent("stop.json"))
-            return updateWait(120) {
-                guard children[pid]?.isRunning != true else { return false }
-                // Host writes started before launching its backend. Absence is safe only
-                // if it exited before backend launch; host owns the child's lifetime pipe.
-                if let value = readUpdateJSON(root.appendingPathComponent("started.json")),
-                   let backend = value["backendPID"] as? Int32 { return !processAlive(backend) }
-                return false
+            let root = URL(fileURLWithPath:m.transactionDirectory)
+            try? updateJSON(["transactionID":m.transactionID],root.appendingPathComponent("stop.json"))
+            return updateWait(stopWait) {
+                guard !running(pid) else { return false }
+                // A dead host with no receipt is safe only after its entire group exits.
+                // Bundled backend joins this group before importing or opening app data.
+                return kill(-pid,0) == -1 && errno == ESRCH
             }
         })
     }
+
+}
+
+func spawnUpdateHost(_ executable: URL, environment: [String:String]) throws -> Int32 {
+    var pid: pid_t = 0
+    var attributes: posix_spawnattr_t?
+    var actions: posix_spawn_file_actions_t?
+    guard posix_spawnattr_init(&attributes) == 0, posix_spawn_file_actions_init(&actions) == 0 else {
+        throw UpdateError.failed("새 앱 실행 준비에 실패했습니다.")
+    }
+    defer { posix_spawnattr_destroy(&attributes); posix_spawn_file_actions_destroy(&actions) }
+    guard posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP)) == 0,
+          posix_spawnattr_setpgroup(&attributes,0) == 0 else { throw UpdateError.failed("새 앱 프로세스 그룹을 만들지 못했습니다.") }
+    for fd: Int32 in [0,1,2] {
+        guard posix_spawn_file_actions_addopen(&actions,fd,"/dev/null",O_RDWR,0) == 0 else { throw UpdateError.failed("새 앱 입출력을 준비하지 못했습니다.") }
+    }
+    var args = [strdup(executable.path), nil]
+    var env = environment.map { strdup($0.key + "=" + $0.value) } + [nil]
+    defer { for item in args + env { free(item) } }
+    let result = posix_spawn(&pid, executable.path, &actions, &attributes, &args, &env)
+    guard result == 0 else { throw UpdateError.failed("새 앱을 실행하지 못했습니다.") }
+    return pid
 }
 
 func validateNativeApp(_ app: URL, _ version: String) throws {
@@ -134,13 +157,16 @@ struct UpdateTransaction {
                   !fm.fileExists(atPath: backup.path), !fm.fileExists(atPath: replacement.path) else {
                 throw UpdateError.failed("업데이트 상태를 확인할 수 없습니다.")
             }
+            guard !fm.fileExists(atPath:root.appendingPathComponent("cancel.json").path) else { throw UpdateError.failed("업데이트가 취소되었습니다.") }
             try operations.validate(installed, m.installedVersion)
             let identity = try fm.attributesOfItem(atPath: installed.path)[.systemFileNumber] as? NSNumber
             try operations.validate(staged, m.expectedVersion)
             try fm.copyItem(at: staged, to: replacement)
             try operations.validate(replacement, m.expectedVersion)
+            guard !fm.fileExists(atPath:root.appendingPathComponent("cancel.json").path) else { throw UpdateError.failed("업데이트가 취소되었습니다.") }
             try updateJSON(["transactionID":m.transactionID], root.appendingPathComponent("armed.json"))
             guard operations.oldExited(m) else { throw UpdateError.failed("기존 앱이 종료되지 않아 교체하지 않았습니다.") }
+            guard !fm.fileExists(atPath:root.appendingPathComponent("cancel.json").path) else { throw UpdateError.failed("업데이트가 취소되었습니다.") }
             guard (try fm.attributesOfItem(atPath: installed.path)[.systemFileNumber] as? NSNumber) == identity else { throw UpdateError.failed("업데이트 대상이 변경되었습니다.") }
             try operations.validate(installed, m.installedVersion)
             try fm.moveItem(at: installed, to: backup); backedUp = true

@@ -92,19 +92,33 @@ final class NativeUpdates: NSObject, WKScriptMessageHandler {
                 DispatchQueue.main.async {
                     guard armed, worker.isRunning,
                           readUpdateJSON(root.appendingPathComponent("armed.json"))?["transactionID"] as? String == manifest.transactionID else {
-                        self.preparing = false; self.event("failed","교체 준비에 실패했습니다. 기존 앱은 유지됩니다."); return
+                        self.cancelWorker(root, worker:worker, phase:"failed", message:"교체 준비에 실패했습니다. 기존 앱은 유지됩니다."); return
                     }
                     // Recheck after the potentially slow same-volume copy too.
                     self.webView?.evaluateJavaScript("window.DBWorkbenchBeforeUpdate?.() === true") { answer, error in
                         guard error == nil, answer as? Bool == true else {
                             // The helper is waiting for this host; cancellation must stop it before any shutdown.
-                            try? updateJSON(["transactionID":manifest.transactionID], root.appendingPathComponent("cancel.json")); self.preparing = false; self.event("cancelled"); return
+                            self.cancelWorker(root, worker:worker, phase:"cancelled", message:""); return
                         }
                         self.restarting = true; self.event("restarting"); NSApp.terminate(nil)
                     }
                 }
             }
         } catch { preparing = false; event("failed","교체 준비에 실패했습니다. 기존 앱은 유지됩니다.") }
+    }
+
+    private func cancelWorker(_ root: URL, worker: Process, phase: String, message: String) {
+        // Never authorize a retry while an abandoned helper may still act.
+        do { try updateJSON(["cancelled":true],root.appendingPathComponent("cancel.json")) }
+        catch { event("cancelling","취소 요청을 기록하지 못했습니다. 도우미가 종료될 때까지 기다립니다."); return }
+        event("cancelling")
+        DispatchQueue.global().async {
+            worker.waitUntilExit()
+            DispatchQueue.main.async {
+                self.preparing = false; self.event(phase,message)
+                try? FileManager.default.removeItem(at:root)
+            }
+        }
     }
 
     // Called immediately after backend launch and again after its validated ready message.

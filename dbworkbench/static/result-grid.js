@@ -56,11 +56,15 @@ const ResultGrid=(()=>{
     action('grid-preview','변경 미리보기',()=>options.preview(tab));buttons['grid-preview'].className='primary';
     const count=el('small');count.id='grid-change-count';count.setAttribute('aria-live','polite');toolbar.append(count);root.append(toolbar);
     const table=el('table');table.className='result-grid';table.setAttribute('role','grid');table.setAttribute('aria-label','조회 결과. 방향키 이동, F2 편집, Shift로 범위 선택');
-    const head=el('thead'),hr=el('tr');hr.append(el('th','#','grid-row-header'));
-    for(const name of columns){const th=el('th',(edit?.primaryKey?.includes(name)?'⚿ ':'')+name);th.scope='col';hr.append(th);}head.append(hr);table.append(head);
+    const wrap=value=>el('span',value,'grid-cell-value');
+    const header=(text,cls)=>{const th=el('th',undefined,cls);th.append(wrap(text));th.title=text;return th;};
+    table.style.width=(40+columns.length*180)+'px';
+    const colgroup=el('colgroup');for(let i=0;i<=columns.length;i++){const col=el('col');col.style.width=(i?180:40)+'px';colgroup.append(col);}table.append(colgroup);
+    const head=el('thead'),hr=el('tr');hr.append(header('#','grid-row-header'));
+    for(const name of columns){const th=header((edit?.primaryKey?.includes(name)?'⚿ ':'')+name);th.scope='col';hr.append(th);}head.append(hr);table.append(head);
     const body=el('tbody'),cells=[];
     for(let r=0;r<model.base.length;r++){
-      const tr=el('tr'),row=[];tr.append(el('th',String(r+1),'grid-row-header'));
+      const tr=el('tr'),row=[];tr.append(header(String(r+1),'grid-row-header'));
       for(let c=0;c<columns.length;c++){
         const td=el('td');td.dataset.row=String(r);td.dataset.column=columns[c];td.setAttribute('role','gridcell');
         td.onmousedown=e=>{if(e.button!==0||blocked()||e.target.closest('textarea'))return;finish();select(r,c,e.shiftKey);dragging=true;e.preventDefault();};
@@ -69,7 +73,7 @@ const ResultGrid=(()=>{
       }
       cells.push(row);body.append(tr);
     }
-    table.append(body);root.append(table);
+    table.append(body);const panel=el('div',undefined,'grid-editor-panel');panel.hidden=true;root.append(panel,table);
     let editor=null,dragging=false;
     table.onmouseup=()=>{dragging=false;};table.onmouseleave=e=>{if(!e.buttons)dragging=false;};
     const range=()=>({r1:Math.min(model.anchor.r,model.focus.r),r2:Math.max(model.anchor.r,model.focus.r),c1:Math.min(model.anchor.c,model.focus.c),c2:Math.max(model.anchor.c,model.focus.c)});
@@ -80,7 +84,7 @@ const ResultGrid=(()=>{
         const v=model.value(r,c),selected=r>=area.r1&&r<=area.r2&&c>=area.c1&&c<=area.c2;
         td.classList.toggle('grid-selected',selected);td.classList.toggle('grid-dirty',model.edits.has(r+':'+c));td.classList.toggle('grid-null',v===null);
         td.classList.toggle('editable-cell',editable()&&model.meta.has(columns[c]));td.tabIndex=r===model.focus.r&&c===model.focus.c?0:-1;td.setAttribute('aria-selected',String(selected));
-        if(!editor||editor.r!==r||editor.c!==c)td.textContent=v===null?'NULL':v;
+        const value=v===null?'NULL':v;if(td.firstElementChild)td.firstElementChild.textContent=value;else td.append(wrap(value));
         td.title=(v===null?'NULL':v)+(model.edits.has(r+':'+c)?' · 미저장 변경':'');
       }));
       count.textContent=model.edits.size?model.edits.size+'셀 변경 · DB 미반영':'미저장 변경 없음';
@@ -88,17 +92,18 @@ const ResultGrid=(()=>{
     }
     function finish(cancel=false){
       if(!editor)return;const current=editor;editor=null;
-      if(!cancel){try{model.set([{r:current.r,c:current.c,value:current.changed?current.input.value:current.original}]);}catch(e){options.notice(e.message,true);}}
+      panel.hidden=true;panel.replaceChildren();
+      if(!cancel&&!current.input.readOnly){try{model.set([{r:current.r,c:current.c,value:current.changed?current.input.value:current.original}]);}catch(e){options.notice(e.message,true);}}
       paint();
     }
     function start(r,c,initial){
-      if(!editable()||!model.meta.has(columns[c]))return;finish();select(r,c);const input=el('textarea');input.className='grid-editor';input.maxLength=10000;input.rows=1;input.setAttribute('aria-label',columns[c]+' '+(r+1)+'행 편집');input.value=initial??model.value(r,c)??'';
-      editor={r,c,input,original:model.value(r,c),changed:initial!==undefined};input.oninput=()=>{if(editor?.input===input)editor.changed=true;};cells[r][c].replaceChildren(input);
+      if(blocked())return;const writable=editable()&&model.meta.has(columns[c]);if(initial!==undefined&&!writable)return;finish();select(r,c);const input=el('textarea');input.className='grid-editor';input.maxLength=10000;input.rows=3;input.readOnly=!writable;input.setAttribute('aria-label',columns[c]+' '+(r+1)+'행 편집');input.value=initial??model.value(r,c)??'';
+      editor={r,c,input,original:model.value(r,c),changed:initial!==undefined};input.oninput=()=>{if(editor?.input===input)editor.changed=true;};panel.replaceChildren(el('label',columns[c]+' · '+(r+1)+'행'+(writable?'':' · 읽기 전용')),input);panel.hidden=false;
       input.onblur=()=>finish();input.onkeydown=e=>{
         if(e.isComposing||e.keyCode===229)return;
         if(e.key==='Escape'){e.preventDefault();finish(true);select(r,c);}
         else if(e.key==='Tab'||(e.key==='Enter'&&!e.altKey&&!e.shiftKey)){e.preventDefault();finish();if(e.key==='Tab')moveTab(r,c,e.shiftKey?-1:1);else select(r+1,c);}
-        else if(e.key==='Enter'&&e.altKey){e.preventDefault();input.setRangeText('\n',input.selectionStart,input.selectionEnd,'end');if(editor)editor.changed=true;}
+        else if(e.key==='Enter'&&e.altKey&&!input.readOnly){e.preventDefault();input.setRangeText('\n',input.selectionStart,input.selectionEnd,'end');if(editor)editor.changed=true;}
         e.stopPropagation();
       };input.focus();if(initial===undefined)input.select();
     }
@@ -127,7 +132,7 @@ const ResultGrid=(()=>{
         rows.forEach((row,r)=>row.forEach((value,c)=>changes.push({r:a.r1+r,c:a.c1+c,value})));model.set(changes);paint();
       }catch(err){options.notice(err.message,true);}
     });
-    root.gridUpdate=paint;paint();
+    root.gridFinish=()=>finish();root.gridUpdate=paint;paint();
   }
   return {Draft,parseTSV,formatTSV,render};
 })();
