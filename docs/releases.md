@@ -30,3 +30,46 @@ Data, Keychain entries and custom DB_WORKBENCH_HOME are preserved. Memory-only p
 See [macOS packaging](macos-app.md). A build emits the app, update ZIP, exact-name `.sha256` and build metadata `.json`; the default local build also emits a DMG. CI builds arm64 on `macos-15`, validates extraction with the production updater and uploads the native ZIP with its checksum only after tests pass. Metadata JSON is an intermediate CI artifact used to set the minimum-OS asset label. The native signature is ad-hoc, not Developer ID/notarized: publisher trust comes from the authenticated fixed private repository, not ad-hoc identity.
 
 Runner architecture reference: [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Official artifact actions are pinned to verified release commits. Development pushes do not advance `release`, create tags, publish binaries, or update an installed app.
+
+## 수동 릴리스 예시
+
+프로젝트 폴더에서 Git 및 GitHub CLI(`gh`) 인증을 마친 뒤 진행한다. 아래 `0.2.2`는 예시이며 다음 릴리스에서는 **아직 게시하지 않은 새 버전**으로 바꾼다.
+
+1. `dbworkbench/version.py`의 버전을 바꾸고 `docs/release-notes/<버전>.md`에 변경 내용을 작성한다. 관련 기능 테스트와 필수 검사를 실행한다.
+
+   ```sh
+   .venv/bin/python -m unittest discover -s tests
+   .venv/bin/python -m compileall -q dbworkbench tests
+   node --check dbworkbench/static/app.js
+   node tests/browser_grid_height.cjs
+   ```
+
+2. 변경 파일만 커밋하고 개발 브랜치를 푸시한다. `git diff`로 다른 작업이 섞이지 않았는지 확인한다.
+
+   ```sh
+   git diff
+   git add dbworkbench/version.py docs/release-notes/0.2.2.md
+   git commit -m "release: prepare version 0.2.2"
+   git push origin HEAD
+   gh run list --workflow ci.yml --branch codex/initial-app --limit 5
+   ```
+
+3. 목록에서 **현재 커밋**의 CI 실행 ID를 찾아 `gh run watch <실행ID> --exit-status`로 성공을 확인한다. 실패하면 여기서 멈추고 원인을 수정한다. 성공 후에만 아래를 실행한다.
+
+   ```sh
+   git push origin HEAD:release
+   git tag -a v0.2.2 -m "DB Workbench v0.2.2"
+   git push origin v0.2.2
+   gh run list --workflow release.yml --limit 5
+   ```
+
+4. 해당 태그의 Release 실행도 `gh run watch <실행ID> --exit-status`로 확인한다. 성공 후 변경 내역을 등록하고 첨부 파일을 확인한다.
+
+   ```sh
+   gh release edit v0.2.2 --notes-file docs/release-notes/0.2.2.md
+   gh release view v0.2.2
+   ```
+
+   네이티브 앱 ZIP과 해당 `.sha256`, 소스 ZIP과 `SHA256SUMS`가 있어야 한다. 앱에서 **업데이트 확인**으로 새 버전을 확인한다. 릴리스만 게시하면 실행 중인 앱이 즉시 교체되지는 않는다. 실제 설치는 앱의 **업데이트** 버튼으로 진행한다.
+
+`release` 푸시가 거부되면 강제 푸시하지 않는다. 이미 게시된 태그를 삭제하거나 덮어쓰지 않으며 수정은 다음 패치 버전으로 릴리스한다.
