@@ -115,7 +115,7 @@ class CellEdits:
         if len(names)!=len(set(names)) or names!=result.get('columns'):return
         if any(key not in names for key in table['primaryKey']):return
         editable=[{'name':col['name'],'type':col['type'],'nullable':col.get('nullable') is True}
-                  for col in columns if col['name'] not in table['primaryKey'] and type_family(col)]
+                  for col in columns if type_family(col) and not col.get('generated') and col.get('isGenerated') not in ('ALWAYS',True)]
         if not editable:return
         rows=[[bytes(value) if isinstance(value,memoryview) else copy.deepcopy(value) for value in row]
               for row in result['rows'][:500]]
@@ -134,7 +134,7 @@ class CellEdits:
             token=secrets.token_urlsafe(32)
             self.items[token]=(c['id'],c['revision'],time.time()+self.ttl,payload)
         result['edit']={'token':token,'schema':target.db,'table':target.name,'columns':copy.deepcopy(editable),
-                        'values':[[exact_text(value) for value in row] for row in rows]}
+                        'primaryKey':list(table['primaryKey']),'values':[[exact_text(value) for value in row] for row in rows]}
 
     def update(self,c,data):
         if not c.get('allowWrites'):raise ValueError('연결 설정에서 데이터 변경을 허용해야 합니다.')
@@ -149,7 +149,7 @@ class CellEdits:
             raise ValueError('편집할 결과 행을 다시 선택하세요.')
         if not isinstance(column,str):raise ValueError('편집할 컬럼을 다시 선택하세요.')
         meta=next((col for col in snapshot['editable'] if col['name']==column),None)
-        if meta is None:raise ValueError('기본키 또는 지원하지 않는 컬럼은 편집할 수 없습니다.')
+        if meta is None:raise ValueError('지원하지 않는 컬럼은 편집할 수 없습니다.')
         new_value=parsed_value(meta,data.get('value'),data.get('isNull'))
         value=raw_literal(new_value)
         if snapshot['schema'] not in c.get('allowedSchemas',[]):raise ValueError(STALE)
@@ -172,4 +172,50 @@ class CellEdits:
                     'updateParams':[new_value]+keys,
                     'previewSql':'SELECT * FROM '+quoted_target+' WHERE '+where+' LIMIT 101',
                     'previewParams':keys}
-        return update.sql(dialect=dialect),{'columns':names,'row':row,'parameters':parameters}
+        return update.sql(dialect=dialect),{'columns':names,'row':row,'primaryKey':snapshot['primaryKey'],'parameters':parameters}
+
+    def batch(self,c,data):
+        changes=data.get('changes')
+        if not isinstance(changes,list) or not 1<=len(changes)<=1000:
+            raise ValueError('한 번에 1~1,000개 셀을 변경할 수 있습니다.')
+        if len(json.dumps(changes,ensure_ascii=False))>262144:
+            raise ValueError('변경 내용은 256KB 이하여야 합니다.')
+        grouped={};seen=set();display=[]
+        dialect='mysql' if c['engine']=='mariadb' else 'postgres'
+        for change in changes:
+            if not isinstance(change,dict):raise ValueError('셀 변경 형식을 확인하세요.')
+            # update validates the snapshot, indices, column and typed value; never use client keys.
+            sql,expected=self.update(c,{**change,'editToken':data.get('editToken')})
+            index=change['rowIndex'];column=change['column'];key=(index,column)
+            if key in seen:raise ValueError('같은 셀의 중복 변경입니다.')
+            seen.add(key)
+            tree=sqlglot.parse_one(sql,read=dialect)
+            if index not in grouped:
+                grouped[index]={**expected,'tree':tree,'assignments':[],'values':[], 'names':[]}
+            item=grouped[index];item['assignments'].extend(tree.expressions)
+            value=expected['parameters']['updateParams'][0]
+            item['values'].append(value);item['names'].append(column)
+            display.append({'row':index+1,'column':column,'before':exact_text(expected['row'][expected['columns'].index(column)]),'after':exact_text(value)})
+        if len(grouped)>100:raise ValueError('한 번에 최대 100행을 변경할 수 있습니다.')
+        plans=[];final_keys=set();original_keys=set()
+        for item in grouped.values():
+            tree=item.pop('tree');tree.set('expressions',item.pop('assignments'))
+            params=item['parameters'];old_keys=params['previewParams']
+            # The original PK column list is server-owned in update's return value.
+            pk=item['primaryKey'];new_keys=list(old_keys)
+            for name,value in zip(item['names'],item['values']):
+                if name in pk:
+                    if value is None:raise ValueError('기본키는 NULL로 변경할 수 없습니다.')
+                    new_keys[pk.index(name)]=value
+            old_fingerprint=row_fingerprint(old_keys);new_fingerprint=row_fingerprint(new_keys)
+            if old_fingerprint in original_keys:raise ValueError('동일한 원본 행이 중복되었습니다. 다시 조회하세요.')
+            original_keys.add(old_fingerprint)
+            if new_fingerprint in final_keys:raise ValueError('변경할 기본키가 중복됩니다.')
+            final_keys.add(new_fingerprint)
+            def identifier(name):return exp.to_identifier(name,quoted=True).sql(dialect=dialect).replace('%','%%')
+            target=tree.this.sql(dialect=dialect).replace('%','%%')
+            params['updateSql']='UPDATE '+target+' SET '+', '.join(identifier(name)+' = %s' for name in item.pop('names'))+' WHERE '+ ' AND '.join(identifier(name)+' = %s' for name in pk)
+            params['updateParams']=item.pop('values')+old_keys
+            if new_keys!=old_keys:params['newKeys']=new_keys
+            item['sql']=tree.sql(dialect=dialect);plans.append(item)
+        return plans,display

@@ -92,14 +92,14 @@ class CellEditTests(unittest.TestCase):
         self.assertEqual(self.safe_mock.call_count,2)
         with self.assertRaises(ValueError):self.db.confirm(self.cid,preview['token'])
 
-    def test_exact_values_are_aligned_all_columns_and_only_supported_non_pk_editable(self):
+    def test_exact_values_are_aligned_all_columns_and_supported_pk_and_other_columns_editable(self):
         result=self.query();edit=result['edit']
         self.assertEqual(edit['schema'],'main');self.assertEqual(edit['table'],'items')
         self.assertEqual(edit['values'][0][1],'9007199254740993')
         self.assertEqual(edit['values'][0][4],'12345678901234567890.123456789012345678')
         self.assertIsNone(edit['values'][0][6])
         self.assertEqual(len(edit['values'][0]),len(result['columns']))
-        self.assertEqual([col['name'] for col in edit['columns']],['status','qty','amount','enabled','optional','created'])
+        self.assertEqual([col['name'] for col in edit['columns']],['tenant','id','status','qty','amount','enabled','optional','created'])
         self.assertTrue(all(value is None or isinstance(value,str) for row in edit['values'] for value in row))
         preview=self.preview(result,column='amount',value='12345678901234567890.987654321098765432')
         self.assertIn('12345678901234567890.987654321098765432',preview['sql'])
@@ -123,7 +123,7 @@ class CellEditTests(unittest.TestCase):
 
     def test_type_validation_and_pk_unsupported_edits_never_issue_approval(self):
         result=self.query()
-        for changes in [dict(column='qty',value='1.5'),dict(column='qty',value='1e3'),dict(column='amount',value='NaN'),dict(column='amount',value='Infinity'),dict(column='amount',value='1;DELETE'),dict(column='enabled',value='1'),dict(column='id',value='2'),dict(column='tenant',value='x'),dict(column='payload',value='hex'),dict(column='missing'),dict(value=123),dict(isNull='false'),dict(value='x'*10001)]:
+        for changes in [dict(column='qty',value='1.5'),dict(column='qty',value='1e3'),dict(column='amount',value='NaN'),dict(column='amount',value='Infinity'),dict(column='amount',value='1;DELETE'),dict(column='enabled',value='1'),dict(column='payload',value='hex'),dict(column='missing'),dict(value=123),dict(isNull='false'),dict(value='x'*10001)]:
             with self.subTest(changes=changes):
                 with self.assertRaises(ValueError):self.preview(result,**changes)
         self.assertFalse(self.db.pending.items)
@@ -274,6 +274,77 @@ class CellEditTests(unittest.TestCase):
         with patch.object(self.db,'_safe_write',side_effect=ValueError('FK not allowed')):
             with self.assertRaisesRegex(ValueError,'FK not allowed'):self.preview()
         self.assertFalse(self.db.pending.items)
+
+
+    def test_generated_column_excluded_from_editable_fields(self):
+        self.metadata['tables'][0]['columns'][2]['generated']=True
+        self.store.write(self.cid,'schema',self.metadata)
+        r=self.query()
+        self.assertNotIn('status',[c['name'] for c in r['edit']['columns']])
+        with self.assertRaises(ValueError):self.batch([self.change(0,'status','x')],r)
+
+    def batch(self,changes,result=None):
+        result=result or self.query()
+        return self.app.action(self.cid,'grid-preview',{'editToken':result['edit']['token'],'changes':changes})
+
+    def change(self,row,column,value,is_null=False):
+        return dict(rowIndex=row,column=column,value=value,isNull=is_null)
+
+    def test_batch_pk_and_other_cells_preview_then_atomic_confirm(self):
+        for engine in ('mariadb','postgres'):
+            with self.subTest(engine=engine):
+                self.store.save_connection({'id':self.cid,'engine':engine,'allowedSchemas':['main']})
+                self.store.write(self.cid,'schema',self.metadata)
+                before=self.rows()
+                p=self.batch([self.change(0,'id','9007199254740995'),self.change(0,'status','edited'),self.change(1,'optional','')])
+                self.assertEqual(self.rows(),before)
+                self.assertEqual(p['rowCount'],2)
+                self.assertEqual(len(p['changes']),3)
+                self.assertEqual(self.app.action(self.cid,'confirm',{'token':p['token']})['affectedRows'],2)
+                after=self.rows();self.assertEqual(after[0][1:3],(9007199254740995,'edited'));self.assertEqual(after[1][4],'')
+                with self.assertRaises(ValueError):self.db.confirm(self.cid,p['token'])
+                with sqlite3.connect(self.file) as conn:conn.execute('UPDATE items SET id=?,status=? WHERE tenant=?',(9007199254740993,'old',self.tenant))
+
+    def test_batch_late_constraint_failure_rolls_back_earlier_row(self):
+        with sqlite3.connect(self.file) as conn:conn.execute('CREATE UNIQUE INDEX unique_status ON items(status)')
+        before=self.rows();p=self.batch([self.change(0,'status','same'),self.change(1,'status','same')])
+        with self.assertRaises(Exception):self.db.confirm(self.cid,p['token'])
+        self.assertEqual(self.rows(),before)
+
+    def test_batch_conflict_in_second_row_prevents_all_writes(self):
+        p=self.batch([self.change(0,'status','first'),self.change(1,'status','second')])
+        with sqlite3.connect(self.file) as conn:conn.execute("UPDATE items SET qty=9 WHERE tenant='other'")
+        with self.assertRaisesRegex(ValueError,'미리보기 이후'):self.db.confirm(self.cid,p['token'])
+        self.assertEqual(self.rows()[0][2],'old')
+
+    def test_batch_duplicate_or_swapped_keys_rejected_before_approval(self):
+        for changes in ([self.change(0,'tenant','other')],
+                        [self.change(0,'tenant','new'),self.change(1,'tenant','new')],
+                        [self.change(0,'tenant','other'),self.change(1,'tenant',self.tenant)]):
+            with self.subTest(changes=changes):
+                with self.assertRaises(ValueError):self.batch(changes)
+        self.assertFalse(self.db.pending.items)
+
+    def test_batch_rejects_stale_and_invalid_requests_and_no_tokens_in_audit(self):
+        r=self.query()
+        for changes in ([],[self.change(True,'qty','1')],[self.change(0,'qty','1'),self.change(0,'qty','2')],[self.change(0,'payload','a')],[self.change(0,'qty','1')]*1001):
+            with self.assertRaises(ValueError):self.batch(changes,r)
+        with sqlite3.connect(self.file) as conn:conn.execute("UPDATE items SET qty=8 WHERE tenant='other'")
+        with self.assertRaisesRegex(ValueError,'조회 이후'):self.batch([self.change(1,'status','x')],r)
+        p=self.batch([self.change(0,'optional','',True),self.change(1,'status',"x'; DELETE FROM main.items; --")])
+        self.db.confirm(self.cid,p['token'])
+        history=json.dumps(self.store.read(self.cid,'history',[]))
+        self.assertNotIn(r['edit']['token'],history);self.assertNotIn(p['token'],history)
+        self.assertEqual(len(self.rows()),2)
+
+    def test_batch_connection_revision_and_safety_rechecked(self):
+        p=self.batch([self.change(0,'qty','10')]);before=self.rows()
+        with patch.object(self.db,'_safe_write',side_effect=ValueError('FK not allowed')):
+            with self.assertRaisesRegex(ValueError,'FK not allowed'):self.db.confirm(self.cid,p['token'])
+        self.assertEqual(self.rows(),before)
+        p=self.batch([self.change(0,'qty','10')]);self.store.save_connection({'id':self.cid,'name':'changed'})
+        with self.assertRaises(ValueError):self.db.confirm(self.cid,p['token'])
+        self.assertEqual(self.rows(),before)
 
 
 if __name__=='__main__':unittest.main()

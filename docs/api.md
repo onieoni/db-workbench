@@ -55,13 +55,13 @@ Provider proposals may include `tables:[{schema,name}]` with `sql:null` to reque
 
 ## Grid cell editing
 
-Eligible `query` results include `edit: {token, schema, table, columns, values}`. This also appears at `result.edit` in `execute` and `browse` responses. `columns` lists supported editable non-PK fields as `{name,type,nullable}`; `values` contains exact strings or null aligned with all result rows/columns. Tokens bind a server-owned original row snapshot to a connection revision, live in memory for 15 minutes, and are bounded to 32 result snapshots. No editing metadata is persisted in request history.
+Eligible `query` results include `edit: {token, schema, table, primaryKey, columns, values}`. This also appears at `result.edit` in `execute` and `browse` responses. `columns` lists supported editable scalar fields (including PK) as `{name,type,nullable}`; `values` contains exact strings or null aligned with all result rows/columns. Tokens bind a server-owned original row snapshot to a connection revision, live in memory for 15 minutes, and are bounded to 32 result snapshots. No editing metadata is persisted in request history.
 
 `POST /api/connections/{id}/cell-preview` accepts `{editToken,rowIndex,column,value,isNull}`. `value` is a string (maximum 10,000 characters), `isNull` is boolean, and `rowIndex` is a zero-based index into the displayed result. The server resolves the table/PK/original values from the token, validates the scalar type, checks that the whole original row is unchanged, and returns the existing flat preview response. It never applies a change. Client SQL, target names, keys and original values are not trusted.
 
 `POST .../confirm` still requires explicit user confirmation and a fresh one-use approval token. It revalidates the row and column layout in the write transaction. Cell values and PK predicates use driver parameters; literal SQL is retained for policy checks, preview and auditing. Existing per-engine transaction and `_safe_write` restrictions remain in force. The frontend refreshes the original read in the same tab after a successful commit and reports refresh failures separately from write success.
 
-Grid editing currently requires an allowed writable connection, known primary key, exact full-column metadata/result alignment and a direct single-table raw-star SELECT; joins, CTEs, derived queries, aggregation, DISTINCT and projected expressions remain read-only. This endpoint edits one non-PK scalar cell per confirmation.
+Grid editing currently requires an allowed writable connection, known primary key, exact full-column metadata/result alignment and a direct single-table raw-star SELECT; joins, CTEs, derived queries, aggregation, DISTINCT and projected expressions remain read-only. The legacy cell-preview endpoint edits one scalar cell per confirmation; the spreadsheet UI uses grid-preview for atomic batches.
 
 
 ## Conversation context and execution outcomes
@@ -164,3 +164,11 @@ Connection-scoped POST actions `documents-inspect` (`body`), `documents-preview`
 ### Intermediate lookup proposals
 
 AI proposals may set `lookup: true` for a bounded identifier read; omitted/false retains final-response behavior. The app validates one collected table, up to six direct identifier columns, literal predicates and simple lower/upper normalization, and enforces LIMIT 11 to detect overflow beyond ten rather than trusting a model's LIMIT 1. Queries pass through normal policy/read-only execution. At most two lookups and four model calls occur per request. Zero/multiple/overflow matches stop with clarification; only a single candidate continues. Evidence is untrusted, redacted, connection/revision/schema/conversation scoped, bounded to two 8KB items and 100 memory-only contexts, with ten-minute expiry. Replay starts its own evidence context. Schema interviews cannot use lookups. The progress stage `lookup` reports actual intermediate execution. Generation-only INSERT intent rejects proposed writes before preview; a separate explicit execute request can use the existing approval path.
+
+### Spreadsheet batch edits
+
+`POST /api/connections/{id}/grid-preview` accepts `{editToken, changes:[{rowIndex,column,value,isNull}]}`. Limits: 100 rows, 1,000 unique cells, 256KB changes, 10,000 characters per value; each generated row UPDATE is still subject to the 20,000-character SQL policy limit. Editable scalar PK columns are included; generated columns are excluded. Row identities and original values come only from the server snapshot.
+
+The response includes `changes:[{row,column,before,after}]` and the normal flat preview/token shape. SQL is shown as separate statements, but is never sent to the generic multi-statement executor. `confirm` revalidates the connection/revision, runtime, write policy and every original row under locks, then applies typed bound row UPDATEs in one transaction. Constraint/conflict failures roll back all changes; the approval token is one-use. Existing-key replacements and key swaps are rejected. A commit error requires checking actual DB state rather than retrying automatically.
+
+Drafts and typed clipboard values are client memory only. TSV export to other applications represents NULL as an empty field; internal clipboard metadata preserves NULL versus empty strings. No row insertion/deletion is included.

@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict');
+const {Draft,parseTSV,formatTSV}=require('../dbworkbench/static/result-grid.js');
+const values=[['9007199254740993','a',null],['2','b','']];
+const columns=['id','name','optional'];
+const editable=columns.map(name=>({name,nullable:name==='optional'}));
+const d=new Draft(values,columns,editable);
+d.set([{r:0,c:0,value:'9007199254740995'},{r:1,c:1,value:'new'}]);
+assert.equal(d.value(0,0),'9007199254740995');assert.equal(values[0][0],'9007199254740993');
+assert.equal(d.changes().length,2);d.undo();assert.equal(d.changes().length,0);d.redo();assert.equal(d.changes().length,2);
+d.set([{r:0,c:0,value:values[0][0]}]);assert.equal(d.changes().length,1);
+const before=d.changes();assert.throws(()=>d.set([{r:0,c:1,value:'x'},{r:0,c:0,value:null}]));assert.deepEqual(d.changes(),before);
+assert.throws(()=>d.set([{r:9,c:0,value:'bad'}]));
+assert.deepEqual(parseTSV('a\tb\r\nc\td\r\n'),[['a','b'],['c','d']]);
+const quoted=[['a\tb','two\nlines','say "yes"',''],['','plain','\r\n','tail']];
+assert.deepEqual(parseTSV(formatTSV(quoted)),quoted);
+assert.deepEqual(parseTSV(''),[['']]);assert.throws(()=>parseTSV('"unclosed'));
+d.discard();assert.equal(d.changes().length,0);assert.equal(d.value(0,2),null);assert.equal(d.value(1,2),'');
+console.log('Grid model: atomic paste validation, exact values, undo/redo, NULL/empty and TSV roundtrip passed');

@@ -184,7 +184,7 @@ class Database:
             return output
         marks=','.join(['%s']*len(schemas)); result={}
         with session(c,self.store.password(cid)) as conn:
-            cols=records(conn,f'''SELECT col.table_schema,col.table_name,col.column_name,col.data_type,col.is_nullable,col.column_default,col.character_set_name,col.collation_name
+            cols=records(conn,f'''SELECT col.table_schema,col.table_name,col.column_name,col.data_type,col.is_nullable,col.column_default,col.is_generated,col.character_set_name,col.collation_name
               FROM information_schema.columns col JOIN information_schema.tables tbl
               ON tbl.table_schema=col.table_schema AND tbl.table_name=col.table_name
               WHERE col.table_schema IN ({marks}) AND tbl.table_type='BASE TABLE'
@@ -192,7 +192,7 @@ class Database:
             for col in cols:
                 key=(col['table_schema'],col['table_name'])
                 t=result.setdefault(key,{'schema':key[0],'name':key[1],'columns':[],'primaryKey':[],'foreignKeys':[],'indexes':[]})
-                t['columns'].append({'name':col['column_name'],'type':col['data_type'],'nullable':col['is_nullable']=='YES','default':col['column_default'],'characterSet':col.get('character_set_name'),'collation':col.get('collation_name')})
+                t['columns'].append({'name':col['column_name'],'type':col['data_type'],'nullable':col['is_nullable']=='YES','default':col['column_default'],'generated':col.get('is_generated')=='ALWAYS','characterSet':col.get('character_set_name'),'collation':col.get('collation_name')})
             keys=records(conn,f'''SELECT k.table_schema,k.table_name,k.column_name FROM information_schema.table_constraints t
               JOIN information_schema.key_column_usage k ON t.constraint_name=k.constraint_name AND t.table_schema=k.table_schema AND t.table_name=k.table_name
               WHERE t.constraint_type='PRIMARY KEY' AND t.table_schema IN ({marks}) ORDER BY k.ordinal_position''',schemas)
@@ -243,6 +243,51 @@ class Database:
          ON t.constraint_name=k.constraint_name AND t.table_schema=k.table_schema AND t.table_name=k.table_name
          WHERE t.constraint_type='PRIMARY KEY' AND t.table_schema=%s AND t.table_name=%s''',(schema,table))
         if not pk: raise ValueError('기본키가 있는 테이블만 변경할 수 있습니다.')
+    def _check_grid_rows(self,conn,plans,confirm=False):
+        suffix=' FOR UPDATE' if confirm else ''
+        for item in plans:
+            params=item['parameters']
+            r=fetch(conn,params['previewSql']+suffix,params['previewParams'],limit=101)
+            if (r['columns']!=item['columns'] or len(r['rows'])!=1 or
+                    row_fingerprint(r['rows'][0])!=row_fingerprint(item['row'])):
+                raise ValueError(('미리보기 이후' if confirm else '조회 이후')+' 대상 데이터가 바뀌었습니다. 다시 조회한 뒤 편집하세요.')
+            if 'newKeys' in params:
+                collision=fetch(conn,params['previewSql']+suffix,params['newKeys'],limit=101)
+                if collision['rows']:raise ValueError('변경할 기본키가 이미 존재합니다. 기본키 교환은 지원하지 않습니다.')
+
+    def grid_preview(self,cid,data):
+        c=self.config(cid);plans,changes=self.cell_edits.batch(c,data)
+        with session(c,self.store.password(cid)) as conn:
+            self._runtime(cid,c,conn)
+            for item in plans:self._safe_write(c,conn,self.policy(cid,item['sql']))
+            self._check_grid_rows(conn,plans)
+        sql=';\n'.join(item['sql'] for item in plans)
+        token=self.pending.add(cid,c['revision'],{'sql':sql,'gridPlans':plans})
+        return {'token':token,'sql':sql,'kind':'update','rowCount':len(plans),'changes':changes,
+                'columns':['행','컬럼','변경 전','변경 후'],
+                'rows':[[v['row'],v['column'],v['before'],v['after']] for v in changes],
+                'expiresAt':(datetime.now(timezone.utc)+timedelta(seconds=300)).isoformat(),
+                'notice':'아직 DB에 반영하지 않았습니다. 확인하면 모든 변경을 한 트랜잭션으로 적용합니다. 하나라도 실패하면 전체를 롤백합니다.'}
+
+    def _confirm_grid(self,cid,c,payload):
+        plans=payload['gridPlans']
+        policies=[self.policy(cid,item['sql']) for item in plans]
+        with session(c,self.store.password(cid),readonly=False) as conn:
+            self._runtime(cid,c,conn)
+            if c['engine']=='postgres':
+                with conn.cursor() as cur:cur.execute('LOCK TABLE '+policies[0]['target']+' IN SHARE ROW EXCLUSIVE MODE')
+            for policy in policies:self._safe_write(c,conn,policy)
+            # Lock and validate every original row BEFORE the first UPDATE.
+            self._check_grid_rows(conn,plans,confirm=True)
+            for item in plans:
+                params=item['parameters']
+                with conn.cursor() as cur:
+                    cur.execute(params['updateSql'],params['updateParams'])
+                    if cur.rowcount not in (0,1):raise ValueError('변경 대상이 한 행이 아니어서 전체를 롤백했습니다.')
+            try:conn.commit()
+            except Exception as e:raise ValueError('커밋 결과를 확인하지 못했습니다. 자동 재실행하지 말고 실제 DB 상태를 먼저 확인하세요.') from e
+        return {'affectedRows':len(plans)}
+
     def cell_preview(self,cid,data):
         sql,expected=self.cell_edits.update(self.config(cid),data)
         return self.preview(cid,sql,expected_row=expected)
@@ -272,6 +317,7 @@ class Database:
     def confirm(self,cid,token):
         c=self.config(cid); payload=self.pending.take(token,cid,c['revision'])
         if not c.get('allowWrites'):raise ValueError('이 연결은 변경이 비활성화되어 있습니다.')
+        if 'gridPlans' in payload:return self._confirm_grid(cid,c,payload)
         p=self.policy(cid,payload['sql'])
         with session(c,self.store.password(cid),readonly=False) as conn:
             self._runtime(cid,c,conn)
