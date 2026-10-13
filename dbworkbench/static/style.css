@@ -299,6 +299,10 @@ button.feedback-icon:hover,button.feedback-icon:focus-visible{color:#d9dee5;back
 .result-grid td.grid-dirty{background:#493e25;color:#f4dfad}.result-grid td.grid-dirty::after{content:'';position:absolute;right:0;top:0;border-top:7px solid #d18b00;border-left:7px solid transparent}
 .result-grid td.grid-null{color:#8793a4;font-style:italic}
 .result-grid .grid-row-header{min-width:36px;width:36px;text-align:right;color:#7c8999;background:#2b3138;font-weight:400;position:sticky;left:0;z-index:1}
+.result-grid tbody .grid-row-header{top:auto}
+.result-grid thead th{position:sticky;top:0;z-index:2;background:#25292e}
+.result-grid thead .grid-row-header{z-index:3}
+.result-card #results{height:42vh;max-height:none;min-height:160px;resize:vertical;isolation:isolate}
 /* Content wrappers, not table height alone, constrain multiline values. */
 .result-grid{table-layout:fixed;border-collapse:collapse;min-width:100%}
 .result-grid tr{height:32px}

@@ -13,5 +13,10 @@ await cell.dblclick();assert.equal(await page.locator('.grid-editor').inputValue
 await page.screenshot({path:'/private/tmp/dbw-fixed-grid.png'});
 const header='긴컬럼'.repeat(40);await page.fill('#request-input','SELECT customer AS "'+header+'" FROM main.orders WHERE id=1');await page.click('#run-request');await idle();await check();
 await page.locator('.result-grid td').dblclick();assert.equal(await page.locator('.grid-editor').inputValue(),'고객 1');assert.equal(await page.locator('.grid-editor').getAttribute('readonly'),'');await check();await page.keyboard.press('Escape');
-console.log('Fixed grid height passed: 32px, multiline, editing, resize, exact copy');
+await page.fill('#request-input','SELECT * FROM main.orders ORDER BY id');await page.click('#run-request');await idle();
+const results=page.locator('#results');await results.hover();await page.mouse.wheel(0,350);await page.waitForTimeout(250);
+const layers=await results.evaluate(root=>{const head=root.querySelector('thead th:nth-child(2)'),row=root.querySelector('tbody th'),r=head.getBoundingClientRect();return {top:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('th')===head,rowTop:getComputedStyle(row).top,resize:getComputedStyle(root).resize};});
+assert.equal(layers.top,true,'column header must cover scrolling cells');assert.equal(layers.rowTop,'auto','row numbers must scroll vertically');assert.equal(layers.resize,'vertical');
+await results.evaluate(el=>el.scrollTop=0);const box=await results.boundingBox();await page.mouse.move(box.x+box.width-3,box.y+box.height-3);await page.mouse.down();await page.mouse.move(box.x+box.width-3,box.y+box.height+117,{steps:12});await page.mouse.up();assert((await results.boundingBox()).height>box.height+80,'result viewport should resize by dragging');await check();
+console.log('Fixed grid height passed: 32px, multiline, editing, exact copy, sticky layers and viewport resizing');
 }finally{if(browser)await browser.close();child.kill();}})().catch(e=>{console.error(e);process.exitCode=1;});
