@@ -28,6 +28,20 @@ class DesktopTests(unittest.TestCase):
         link = Path(self.temp.name) / 'link'; link.symlink_to(self.root)
         with self.assertRaises(ValueError): prepare_update('0.2.0', str(link))
 
+    def test_prepare_accepts_native_temporary_parent_alias(self):
+        # Foundation uses /var/... while Python resolves it to /private/var/....
+        # A private real leaf under a parent alias must work; a symlink leaf stays rejected.
+        from unittest.mock import patch
+        from dbworkbench.desktop import prepare_update
+        from dbworkbench.native_update import NativeTarget
+        real = Path(self.temp.name) / 'real'; real.mkdir()
+        self.root = real / 'transaction'; self.root.mkdir(mode=0o700)
+        alias = Path(self.temp.name) / 'alias'; alias.symlink_to(real, target_is_directory=True)
+        with patch('dbworkbench.desktop.native_target', return_value=NativeTarget('arm64',(14,0))), \
+             patch('dbworkbench.updates.Updates.check'), patch('dbworkbench.native_update.prepare_native') as prepare:
+            prepare_update('0.2.1', str(alias / 'transaction'))
+            self.assertEqual(prepare.call_args.args[2], self.root.resolve())
+
     def test_analysis_close_waits_for_owned_process_cleanup(self):
         from unittest.mock import patch
         from dbworkbench.server import App

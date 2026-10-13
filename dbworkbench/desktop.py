@@ -54,10 +54,13 @@ def prepare_update(version, directory):
     from .native_update import prepare_native
     root = Path(directory)
     attrs = root.lstat()
-    if (root.is_symlink() or root.resolve() != root or not stat.S_ISDIR(attrs.st_mode)
+    if (not root.is_absolute() or root.is_symlink() or not stat.S_ISDIR(attrs.st_mode)
             or stat.S_IMODE(attrs.st_mode) != 0o700 or attrs.st_uid != os.getuid()
             or list(root.iterdir())):
         raise ValueError('비어 있는 개인 업데이트 폴더가 필요합니다.')
+    # Foundation and pathlib use different spellings of macOS /var and /tmp.
+    # Validate the actual private leaf first, then normalize parent aliases.
+    root = root.resolve()
     updater = Updates(native_target=native_target())
     updater.check()
     prepare_native(updater, version, root)
