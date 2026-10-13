@@ -4,6 +4,7 @@ import WebKit
 final class WorkbenchApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     var window: NSWindow!
     var webView: WKWebView!
+    private let nativeUpdates = NativeUpdates()
     private var backend: Process?
     private let lifetime = Pipe()
     private var origin: URL?
@@ -15,7 +16,9 @@ final class WorkbenchApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKN
         makeMenu()
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        configuration.userContentController.add(nativeUpdates, name: "dbWorkbenchUpdate")
         webView = WKWebView(frame: .zero, configuration: configuration)
+        nativeUpdates.webView = webView
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = false
@@ -67,6 +70,8 @@ final class WorkbenchApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKN
         let paths = ["/opt/homebrew/bin", "/usr/local/bin", home + "/.local/bin", home + "/.npm-global/bin",
                      env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"]
         env["PATH"] = paths.joined(separator: ":")
+        let dataPath = env["DB_WORKBENCH_HOME"] ?? home + "/.db-workbench"
+        env["DB_WORKBENCH_HOME"] = URL(fileURLWithPath:dataPath, relativeTo:FileManager.default.homeDirectoryForCurrentUser).standardizedFileURL.path
         process.environment = env
         process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
         process.standardInput = lifetime
@@ -80,7 +85,7 @@ final class WorkbenchApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKN
             }
         }
         backend = process
-        do { try process.run() }
+        do { try process.run(); nativeUpdates.backend = process; nativeUpdates.receipt(ready:false) }
         catch { fail("로컬 서버를 시작하지 못했습니다. 앱을 다시 설치해 주세요."); return }
         // The host must not retain the child side: host death closes stdin in the backend.
         lifetime.fileHandleForReading.closeFile()
@@ -114,12 +119,15 @@ final class WorkbenchApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKN
             return
         }
         origin = url
+        nativeUpdates.origin = url
+        nativeUpdates.receipt(ready:true)
         window.title = "DB Workbench"
         webView.load(URLRequest(url: url))
     }
 
     private func fail(_ message: String) {
         guard !failed else { return }; failed = true
+        if ProcessInfo.processInfo.environment["DBW_UPDATE_TRANSACTION"] != nil { NSApp.terminate(nil); return }
         let alert = NSAlert(); alert.messageText = "DB Workbench를 열 수 없습니다"
         alert.informativeText = message; alert.addButton(withTitle: "종료")
         alert.runModal()
@@ -138,7 +146,7 @@ final class WorkbenchApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKN
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if terminating { return .terminateLater }
-        if !failed {
+        if !failed && !nativeUpdates.restarting {
             let alert = NSAlert(); alert.messageText = "DB Workbench를 종료할까요?"
             alert.informativeText = "진행 중인 요청이 끝나면 종료합니다. 메모리에만 보관한 비밀번호와 저장하지 않은 입력은 사라집니다."
             alert.addButton(withTitle: "종료"); alert.addButton(withTitle: "취소")

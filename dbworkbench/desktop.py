@@ -2,6 +2,8 @@
 import argparse
 import json
 import os
+import platform
+import stat
 from pathlib import Path
 import signal
 import sys
@@ -42,13 +44,42 @@ def diagnose():
     return 0 if roots > 0 else 1
 
 
+def native_target():
+    from .native_update import NativeTarget
+    return NativeTarget(platform.machine(), tuple(map(int, platform.mac_ver()[0].split('.'))))
+
+
+def prepare_update(version, directory):
+    from .updates import Updates
+    from .native_update import prepare_native
+    root = Path(directory)
+    attrs = root.lstat()
+    if (root.is_symlink() or root.resolve() != root or not stat.S_ISDIR(attrs.st_mode)
+            or stat.S_IMODE(attrs.st_mode) != 0o700 or attrs.st_uid != os.getuid()
+            or list(root.iterdir())):
+        raise ValueError('비어 있는 개인 업데이트 폴더가 필요합니다.')
+    updater = Updates(native_target=native_target())
+    updater.check()
+    prepare_native(updater, version, root)
+
+
 def main():
     parser = argparse.ArgumentParser(description='DB Workbench desktop backend')
     parser.add_argument('--port', type=int, default=0)
     parser.add_argument('--data-dir', default=os.environ.get('DB_WORKBENCH_HOME', str(Path.home() / '.db-workbench')))
     parser.add_argument('--diagnose', action='store_true', help='Check bundled drivers and TLS trust roots without a DB connection')
+    parser.add_argument('--prepare-update')
+    parser.add_argument('--update-dir')
     args = parser.parse_args()
     configure_tls()
+    if args.prepare_update:
+        try:
+            prepare_update(args.prepare_update, args.update_dir)
+            print(json.dumps({'status':'prepared'}), flush=True)
+            return 0
+        except Exception:
+            print(json.dumps({'status':'error', 'message':'업데이트 검증에 실패했습니다. gh 로그인, 디스크 공간과 Mac 호환성을 확인하세요.'}), flush=True)
+            return 1
     if args.diagnose:
         return diagnose()
     stopped = threading.Event()
@@ -57,6 +88,9 @@ def main():
     try:
         with instance_lock(args.data_dir) as root:
             server = make_server(root, args.port)
+            if sys.platform == 'darwin' and getattr(sys, 'frozen', False):
+                from .updates import Updates
+                server.app.updates = Updates(native_target=native_target())
             server.RequestHandlerClass = DesktopHandler
             # Let in-flight requests finish before releasing the data lock.
             server.daemon_threads = False

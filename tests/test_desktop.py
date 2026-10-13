@@ -20,6 +20,14 @@ class DesktopTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name) / 'private-state'
 
+    def test_prepare_update_rejects_shared_or_linked_directory(self):
+        from dbworkbench.desktop import prepare_update
+        self.root.mkdir(mode=0o755)
+        with self.assertRaises(ValueError): prepare_update('0.2.0', str(self.root))
+        self.root.chmod(0o700)
+        link = Path(self.temp.name) / 'link'; link.symlink_to(self.root)
+        with self.assertRaises(ValueError): prepare_update('0.2.0', str(link))
+
     def test_analysis_close_waits_for_owned_process_cleanup(self):
         from unittest.mock import patch
         from dbworkbench.server import App

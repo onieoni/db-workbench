@@ -20,11 +20,12 @@ def version_tuple(value):
     return tuple(map(int,value.split('.')))
 
 class Updates:
-    def __init__(self,current=__version__):
+    def __init__(self,current=__version__,native_target=None):
         version_tuple(current)
+        self.native_target=native_target
         self.current=current;self.lock=threading.Lock();self.last_check=None
         self.value={'currentVersion':current,'status':'unchecked'}
-    def status(self):return dict(self.value)
+    def status(self):return dict(self.value, installable=bool(self.native_target and self.value.get('status')=='available'))
     def _run(self,args,timeout=15):
         executable=shutil.which('gh')
         if not executable:raise ValueError('GitHub CLI가 필요합니다. gh 설치 후 gh auth login으로 로그인하세요.')
@@ -47,14 +48,19 @@ class Updates:
                 if not isinstance(release,dict) or release.get('draft') is not False or release.get('prerelease') is not False:raise ValueError('정식 릴리스가 아직 없습니다.')
                 tag=release.get('tag_name','');latest=tag[1:] if isinstance(tag,str) and tag.startswith('v') else ''
                 version_tuple(latest)
-                name='db-workbench-'+latest+'.zip'
+                name=self.native_name(latest) if self.native_target else 'db-workbench-'+latest+'.zip'
                 assets=release.get('assets',[])
                 if not isinstance(assets,list):raise ValueError('배포 파일 정보를 확인할 수 없습니다.')
-                required={name:MAX_ARCHIVE,'SHA256SUMS':4096}
+                required={name:512*1024**2 if self.native_target else MAX_ARCHIVE, name+'.sha256' if self.native_target else 'SHA256SUMS':4096}
                 for filename,limit in required.items():
                     found=[a for a in assets if isinstance(a,dict) and a.get('name')==filename]
                     if len(found)!=1 or found[0].get('state')!='uploaded' or type(found[0].get('size')) is not int or not 0<found[0]['size']<=limit:
                         raise ValueError('배포 파일이 아직 준비되지 않았습니다.')
+                if self.native_target:
+                    label=next(a for a in assets if a.get('name')==name).get('label','')
+                    match=re.fullmatch(r'macOS >= (\d+(?:\.\d+){0,2})',label or '')
+                    if not match or (tuple(map(int,match[1].split('.')))+(0,)*3)[:3] > (self.native_target.macos+(0,)*3)[:3]:
+                        raise ValueError('호환되는 Mac 업데이트가 없습니다.')
                 self.value={'currentVersion':self.current,'latestVersion':latest,
                             'status':'available' if version_tuple(latest)>version_tuple(self.current) else 'current',
                             'notes':str(release.get('body') or '')[:20000],
@@ -81,3 +87,26 @@ class Updates:
             expected=hashlib.sha256(body).hexdigest()+'  '+name
             if manifest.read_text().strip()!=expected:raise ValueError('다운로드 파일의 무결성 검증에 실패했습니다. 다시 다운로드하세요.')
             return name,body
+
+    def native_name(self,version):
+        return 'DB-Workbench-'+version+'-macos-'+self.native_target.arch+'.zip'
+
+    def download_native(self,version,directory):
+        version_tuple(version)
+        snapshot=self.status()
+        if (not self.native_target or snapshot.get('latestVersion')!=version
+                or snapshot['status']!='available' or version_tuple(version)<=version_tuple(self.current)):
+            raise ValueError('설치 가능한 새 버전을 먼저 확인하세요.')
+        name=self.native_name(version);directory=Path(directory)
+        self._run(['release','download','v'+version,'--repo','github.com/'+REPOSITORY,
+                   '--pattern',name,'--pattern',name+'.sha256','--dir',str(directory)],timeout=300)
+        archive=directory/name;manifest=directory/(name+'.sha256')
+        if (not archive.is_file() or archive.is_symlink() or not 0<archive.stat().st_size<=512*1024**2
+                or not manifest.is_file() or manifest.is_symlink() or manifest.stat().st_size>4096):
+            raise ValueError('배포 파일을 확인할 수 없습니다.')
+        digest=hashlib.sha256()
+        with archive.open('rb') as stream:
+            for chunk in iter(lambda:stream.read(1024*1024),b''):digest.update(chunk)
+        if manifest.read_text().strip()!=digest.hexdigest()+'  '+name:
+            raise ValueError('다운로드 파일의 무결성 검증에 실패했습니다.')
+        return archive
