@@ -304,10 +304,19 @@ button.feedback-icon:hover,button.feedback-icon:focus-visible{color:#d9dee5;back
 .result-grid thead .grid-row-header{z-index:3}
 .result-card #results{height:42vh;max-height:none;min-height:160px;resize:vertical;isolation:isolate}
 /* Content wrappers, not table height alone, constrain multiline values. */
-.result-grid{table-layout:fixed;border-collapse:collapse;min-width:100%}
+.result-grid{table-layout:fixed;border-collapse:collapse;min-width:0}
 .result-grid tr{height:32px}
 .result-grid td,.result-grid th{height:32px;padding:0 8px;box-sizing:border-box;overflow:hidden}
 .grid-cell-value{display:block;box-sizing:border-box;height:31px;line-height:31px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .grid-editor-panel{position:sticky;left:0;padding:8px;background:#252a30;max-width:760px}
 .grid-editor-panel label{margin-bottom:5px;color:var(--muted)}
 .grid-editor-panel .grid-editor{box-sizing:border-box;display:block;width:100%;min-height:80px;max-height:240px;margin:0;padding:8px;border:1px solid #3b82f6;border-radius:4px;font:inherit;resize:vertical;user-select:text;white-space:pre-wrap}
+
+/* Grid selection and column widths apply equally to read-only results. */
+.result-grid .grid-row-header{cursor:pointer;user-select:none}
+.result-grid .grid-row-header.grid-selected{background:#29405a;color:#e8eaed}
+.result-grid .grid-row-header:focus{outline:2px solid #3b82f6;outline-offset:-2px}
+.grid-column-resize{position:absolute;right:0;top:0;width:9px;height:32px;cursor:col-resize;touch-action:none;border-right:2px solid #536579}
+.grid-column-resize:hover,.grid-column-resize:focus{border-right-color:#69a7ff;outline:none;background:#3b82f633}
+.grid-editor-panel button{margin-top:6px}
+.export-text-output{max-height:320px;overflow:auto;user-select:text;white-space:pre-wrap}

@@ -50,21 +50,33 @@ const ResultGrid=(()=>{
     root.replaceChildren();const toolbar=el('div',undefined,'grid-toolbar');toolbar.setAttribute('aria-label','결과 편집 도구');
     const buttons={};
     const action=(id,label,fn)=>{const b=el('button',label,'quiet');b.id=id;b.type='button';b.onclick=()=>{if(blocked())return;try{finish();fn();paint();}catch(e){options.notice(e.message,true);}};toolbar.append(b);buttons[id]=b;return b;};
-    action('grid-undo','↶ 실행 취소',()=>model.undo());action('grid-redo','↷ 다시 실행',()=>model.redo());
-    action('grid-null','NULL로 설정',()=>applySelection(null));
+    for(const [id,icon,label,fn] of [['grid-undo','↶','실행 취소',()=>model.undo()],['grid-redo','↷','다시 실행',()=>model.redo()],['grid-null','∅','NULL로 설정',()=>applySelection(null)]]){const b=action(id,icon,fn);b.title=label;b.setAttribute('aria-label',label);}
     action('grid-discard','변경 취소',()=>{if(window.confirm('이 탭의 미저장 변경을 모두 취소할까요?'))model.discard();});
     action('grid-preview','변경 미리보기',()=>options.preview(tab));buttons['grid-preview'].className='primary';
     const count=el('small');count.id='grid-change-count';count.setAttribute('aria-live','polite');toolbar.append(count);root.append(toolbar);
     const table=el('table');table.className='result-grid';table.setAttribute('role','grid');table.setAttribute('aria-label','조회 결과. 방향키 이동, F2 편집, Shift로 범위 선택');
     const wrap=value=>el('span',value,'grid-cell-value');
     const header=(text,cls)=>{const th=el('th',undefined,cls);th.append(wrap(text));th.title=text;return th;};
-    table.style.width=(40+columns.length*180)+'px';
-    const colgroup=el('colgroup');for(let i=0;i<=columns.length;i++){const col=el('col');col.style.width=(i?180:40)+'px';colgroup.append(col);}table.append(colgroup);
-    const head=el('thead'),hr=el('tr');hr.append(header('#','grid-row-header'));
-    for(const name of columns){const th=header((edit?.primaryKey?.includes(name)?'⚿ ':'')+name);th.scope='col';hr.append(th);}head.append(hr);table.append(head);
+    if(!tab.gridWidths||tab.gridWidths.length!==columns.length)tab.gridWidths=columns.map(()=>180);
+    const widths=tab.gridWidths;
+    table.style.width=(40+widths.reduce((a,b)=>a+b,0))+'px';
+    const colgroup=el('colgroup');for(let i=0;i<=columns.length;i++){const col=el('col');col.style.width=(i?widths[i-1]:40)+'px';colgroup.append(col);}table.append(colgroup);
+    const head=el('thead'),hr=el('tr'),all=header('#','grid-row-header');all.tabIndex=0;all.title='모든 행 선택';all.setAttribute('aria-label','모든 행 선택');
+    all.onclick=()=>selectRows(0,model.base.length-1);all.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectRows(0,model.base.length-1);}};hr.append(all);
+    columns.forEach((name,c)=>{const th=header((edit?.primaryKey?.includes(name)?'⚿ ':'')+name);th.scope='col';
+      const handle=el('span',undefined,'grid-column-resize');handle.tabIndex=0;handle.setAttribute('role','separator');handle.setAttribute('aria-orientation','vertical');handle.setAttribute('aria-label',name+' 컬럼 너비 조절');handle.title='드래그 또는 ← → 키로 너비 조절';
+      const resize=w=>{widths[c]=Math.max(64,Math.min(1600,w));colgroup.children[c+1].style.width=widths[c]+'px';table.style.width=(40+widths.reduce((a,b)=>a+b,0))+'px';handle.setAttribute('aria-valuenow',String(widths[c]));};
+      handle.setAttribute('aria-valuemin','64');handle.setAttribute('aria-valuemax','1600');resize(widths[c]);let drag=null;
+      handle.onpointerdown=e=>{if(e.button!==0||blocked())return;finish();drag={x:e.clientX,width:widths[c]};handle.setPointerCapture(e.pointerId);e.preventDefault();e.stopPropagation();};
+      handle.onpointermove=e=>{if(drag)resize(drag.width+e.clientX-drag.x);};handle.onpointerup=handle.onpointercancel=handle.onlostpointercapture=()=>{drag=null;};
+      handle.onkeydown=e=>{if(!blocked()&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();resize(widths[c]+(e.key==='ArrowRight'?1:-1)*(e.shiftKey?50:10));}};
+      th.append(handle);hr.append(th);
+    });head.append(hr);table.append(head);
     const body=el('tbody'),cells=[];
     for(let r=0;r<model.base.length;r++){
-      const tr=el('tr'),row=[];tr.append(header(String(r+1),'grid-row-header'));
+      const tr=el('tr'),row=[],rowHeader=header(String(r+1),'grid-row-header');rowHeader.scope='row';rowHeader.tabIndex=0;rowHeader.title=(r+1)+'행 전체 선택';rowHeader.setAttribute('aria-label',rowHeader.title);
+      rowHeader.onmousedown=e=>{if(e.button!==0||blocked())return;e.preventDefault();selectRows(e.shiftKey?model.anchor.r:r,r);};
+      rowHeader.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectRows(e.shiftKey?model.anchor.r:r,r);}};tr.append(rowHeader);
       for(let c=0;c<columns.length;c++){
         const td=el('td');td.dataset.row=String(r);td.dataset.column=columns[c];td.setAttribute('role','gridcell');
         td.onmousedown=e=>{if(e.button!==0||blocked()||e.target.closest('textarea'))return;finish();select(r,c,e.shiftKey);dragging=true;e.preventDefault();};
@@ -77,9 +89,11 @@ const ResultGrid=(()=>{
     let editor=null,dragging=false;
     table.onmouseup=()=>{dragging=false;};table.onmouseleave=e=>{if(!e.buttons)dragging=false;};
     const range=()=>({r1:Math.min(model.anchor.r,model.focus.r),r2:Math.max(model.anchor.r,model.focus.r),c1:Math.min(model.anchor.c,model.focus.c),c2:Math.max(model.anchor.c,model.focus.c)});
+    function selectRows(first,last){if(blocked()||!cells.length||!columns.length)return;finish();model.anchor={r:first,c:0};model.focus={r:last,c:columns.length-1};paint();cells[last][0].focus({preventScroll:true});}
     function select(r,c,extend=false){if(!cells.length)return;model.focus={r:Math.max(0,Math.min(r,cells.length-1)),c:Math.max(0,Math.min(c,columns.length-1))};if(!extend)model.anchor={...model.focus};paint();cells[model.focus.r][model.focus.c].focus({preventScroll:true});cells[model.focus.r][model.focus.c].scrollIntoView({block:'nearest',inline:'nearest'});}
     function paint(){
       const area=range();
+      for(let r=0;r<cells.length;r++){const h=body.children[r].firstElementChild;const selected=r>=area.r1&&r<=area.r2&&area.c1===0&&area.c2===columns.length-1;h.classList.toggle('grid-selected',selected);h.setAttribute('aria-selected',String(selected));}
       cells.forEach((row,r)=>row.forEach((td,c)=>{
         const v=model.value(r,c),selected=r>=area.r1&&r<=area.r2&&c>=area.c1&&c<=area.c2;
         td.classList.toggle('grid-selected',selected);td.classList.toggle('grid-dirty',model.edits.has(r+':'+c));td.classList.toggle('grid-null',v===null);
@@ -99,7 +113,9 @@ const ResultGrid=(()=>{
     function start(r,c,initial){
       if(blocked())return;const writable=editable()&&model.meta.has(columns[c]);if(initial!==undefined&&!writable)return;finish();select(r,c);const input=el('textarea');input.className='grid-editor';input.maxLength=10000;input.rows=3;input.readOnly=!writable;input.setAttribute('aria-label',columns[c]+' '+(r+1)+'행 편집');input.value=initial??model.value(r,c)??'';
       editor={r,c,input,original:model.value(r,c),changed:initial!==undefined};input.oninput=()=>{if(editor?.input===input)editor.changed=true;};panel.replaceChildren(el('label',columns[c]+' · '+(r+1)+'행'+(writable?'':' · 읽기 전용')),input);panel.hidden=false;
-      input.onblur=()=>finish();input.onkeydown=e=>{
+      const copy=el('button','전체 값 복사','quiet');copy.type='button';copy.onmousedown=e=>e.preventDefault();copy.onclick=async()=>{input.focus();input.select();try{await navigator.clipboard.writeText(input.value);}catch{options.notice('전체 값이 선택되었습니다. ⌘ / Ctrl + C로 복사하세요.');}};panel.insertBefore(copy,input);
+      root.scrollTop=0;
+      input.onblur=e=>{if(!panel.contains(e.relatedTarget))finish();};panel.onfocusout=e=>{if(!panel.contains(e.relatedTarget))finish();};input.onkeydown=e=>{
         if(e.isComposing||e.keyCode===229)return;
         if(e.key==='Escape'){e.preventDefault();finish(true);select(r,c);}
         else if(e.key==='Tab'||(e.key==='Enter'&&!e.altKey&&!e.shiftKey)){e.preventDefault();finish();if(e.key==='Tab')moveTab(r,c,e.shiftKey?-1:1);else select(r+1,c);}

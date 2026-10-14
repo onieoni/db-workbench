@@ -41,6 +41,7 @@ jobs:
           node tests/browser_workspace.cjs
           node tests/browser_cell_edit.cjs
           node tests/browser_grid_height.cjs
+          node tests/browser_grid_usability.cjs
           node tests/browser_cross_connection_tabs.cjs
           node tests/browser_conversation.cjs
           node tests/browser_conversation_focus.cjs

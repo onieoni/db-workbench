@@ -10,7 +10,7 @@ const assert=require('node:assert/strict'),path=require('node:path');
   assert.equal(await page.locator('.result-tab').count(),1);assert.match(await page.locator('#results').innerText(),/INSERT INTO `main`\.`genai`.*52.*synthetic data/);
   assert.equal(await page.locator('#request-progress li').count(),0);assert.equal(await page.locator('#preview-dialog').isVisible(),false);assert.equal(await page.evaluate(()=>document.activeElement.id),'request-input');
   assert.match(await page.locator('#conversation-messages').innerText(),/1개 테이블에서 1행/);assert.doesNotMatch(await page.locator('#conversation-messages').innerText(),/aT_2026/);
-  assert.equal(await page.locator('#main-context-label').innerText(),'새 질문 · 이전 대화와 결과 조건 없음');
+  assert.match(await page.locator('#main-context-label').innerText(),/^현재 결과 기준 · INSERT 추출/);
   const downloading=page.waitForEvent('download');await page.click('#export-download');const download=await downloading;
   const titleBox=await page.locator('#result-title').boundingBox(),downloadBox=await page.locator('#export-download').boundingBox();
   assert(downloadBox.x>=titleBox.x+titleBox.width&&downloadBox.x-titleBox.x-titleBox.width<12);

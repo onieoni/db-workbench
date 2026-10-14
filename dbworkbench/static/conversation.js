@@ -3,6 +3,7 @@ window.ConversationPanel={attach({onNew,onResult,onLayout}){
   const $=id=>document.getElementById(id),make=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;};
   let detail=null,tabs=[],current=null,key=null,docked=false,mode='history',pending=null,failure=null,blocked=false,requestBaseline=new Set(),context={contextRequestId:null,viewContext:null},focusTarget=null,focusAllowed=true;
   const lookupChoices=new Map();
+  let localPresentations=[];
   function clearChoices(){for(const entry of lookupChoices.values())clearTimeout(entry.timer);lookupChoices.clear();}
   const composer=$('query-composer'),grid=$('query-work-grid'),panel=$('request-side-panel'),log=$('conversation-messages');
   function fitPanel(){
@@ -73,6 +74,14 @@ window.ConversationPanel={attach({onNew,onResult,onLayout}){
     const messages=detail?.messages||[];log.replaceChildren();
     if(!messages.length&&!pending&&!failure){const empty=make('div',undefined,'conversation-empty');empty.append(make('span','◇'),make('strong','데이터를 보며 대화하세요'),make('p','질문으로 조건을 정하고, 준비되면 조회하거나 변경을 미리볼 수 있습니다.'));log.append(empty);}
     for(const message of messages)log.append(bubble(message));
+    for(const entry of localPresentations){
+      const tab=tabs.find(t=>t.id===entry.tabId),valid=tab&&tab.connectionId===detail?.connection.id&&tab.connectionRevision===detail?.connection.revision&&tab.response?.export;
+      log.append(bubble({role:'user',text:entry.input}));
+      const item=make('article',undefined,'conversation-message assistant');item.append(make('small','결과 텍스트','conversation-role'));
+      if(valid){const pre=make('pre',tab.response.export.script,'export-text-output');pre.tabIndex=0;pre.setAttribute('aria-label','INSERT 원문 전체');const copy=make('button','전체 INSERT 복사','quiet');copy.disabled=blocked;copy.onclick=async()=>{try{await navigator.clipboard.writeText(pre.textContent);}catch{const range=document.createRange();range.selectNodeContents(pre);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);pre.focus();}};item.append(pre,copy);}
+      else item.append(make('p',entry.error||'참조한 INSERT 결과가 닫혔거나 변경되었습니다. 사용할 결과에서 “이 결과로 이어서 질문”을 선택하세요.'));
+      log.append(item);
+    }
     if(pending){log.append(bubble({role:'user',text:pending}));log.append(make('div','답변을 준비하고 있습니다…','conversation-pending'));}
     if(failure&&!messages.some(m=>m.executionStatus==='error'&&m.requestId&&!failure.baseline.has(m.requestId)&&messages.some(u=>u.role==='user'&&u.requestId===m.requestId&&u.text===failure.input))){
       log.append(bubble({role:'user',text:failure.input}));log.append(bubble({role:'assistant',text:failure.error,executionStatus:'error'}));
@@ -92,6 +101,7 @@ window.ConversationPanel={attach({onNew,onResult,onLayout}){
   $('new-conversation').onclick=()=>{if(!blocked)onNew();};
   return {
     show,home,
+    presentExport(input,tabId,error=null){if(tabId){const tab=tabs.find(t=>t.id===tabId);context={contextRequestId:tab?.requestId||null,viewContext:null,resultTabId:tabId};}localPresentations.push({input,tabId,error});if(localPresentations.length>20)localPresentations.shift();$('conversation-input').value='';show('conversation');render();queueFocus('conversation-input');},
     get context(){return {...context};},
     follow(value){focusAllowed=true;context={...value};$('conversation-input').value='';show('conversation');render();revealAnchor();queueFocus('conversation-input');},
     received(response){
@@ -109,7 +119,7 @@ window.ConversationPanel={attach({onNew,onResult,onLayout}){
     get docked(){return docked;},
     update(value,resultTabs,active){
       const next=value?.connection.id+':'+value?.connection.revision;
-      if(next!==key){clearChoices();key=next;pending=null;failure=null;context={contextRequestId:null,viewContext:null};focusTarget=null;$('conversation-input').value='';move(false,false);panel.classList.remove('chat-docked');grid.classList.remove('chat-docked');show('history',{animate:false});}
+      if(next!==key){localPresentations=[];clearChoices();key=next;pending=null;failure=null;context={contextRequestId:null,viewContext:null};focusTarget=null;$('conversation-input').value='';move(false,false);panel.classList.remove('chat-docked');grid.classList.remove('chat-docked');show('history',{animate:false});}
       detail=value;tabs=resultTabs;current=active;
       if(failure){const failed=(detail?.messages||[]).find(m=>m.role==='user'&&m.text===failure.input&&m.requestId&&!failure.baseline.has(m.requestId));if(failed)context.contextRequestId=failed.requestId;}
       render();

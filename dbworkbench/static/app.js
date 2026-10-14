@@ -19,15 +19,15 @@ const conversation=ConversationPanel.attach({
 });
 const documentsPanel=DocumentsPanel.attach({api,onNotice:notice,isBlocked:()=>state.busy||state.loadingConnection});
 function syncConversation(){documentsPanel.update(state.detail);memoryPanel.update(state.detail?.connection,state.detail?.memory,state.detail?.schema?.tables);conversation.update(state.detail,state.resultTabs,activeResult());document.querySelectorAll("[data-memory-request]").forEach(el=>memoryPanel.renderRequest(el.dataset.memoryRequest,el));}
-function currentView(){const tab=activeResult(),c=state.detail?.connection;if(!tab?.response?.result||!tab.sql||!c)return null;if(tab.connectionId!==c.id||tab.connectionRevision!==c.revision)return null;return {connectionId:tab.connectionId,revision:tab.connectionRevision,sql:tab.sql};}
+function currentView(){const tab=activeResult(),c=state.detail?.connection;if(!tab?.response?.result||!tab.sql||tab.response.export||!c)return null;if(tab.connectionId!==c.id||tab.connectionRevision!==c.revision)return null;return {connectionId:tab.connectionId,revision:tab.connectionRevision,sql:tab.sql};}
 let mainFresh=false,mainResultKey=null;
 function renderMainContext(){
-  const tab=activeResult(),view=currentView(),key=view?tab.id+':'+view.revision:null;
+  const tab=activeResult(),view=currentView(),localExport=validExportTab(tab),key=view||localExport?tab.id+':'+tab.connectionRevision:null;
   if(key!==mainResultKey){mainResultKey=key;mainFresh=false;}
-  const useView=Boolean(view&&!mainFresh);
+  const useView=Boolean((view||localExport)&&!mainFresh);
   $('main-context-label').textContent=useView?'현재 결과 기준 · '+tab.title:'새 질문 · 이전 대화와 결과 조건 없음';
-  $('main-context-label').title=useView?'현재 결과의 조회 SQL만 참조합니다. 결과 행과 이전 대화는 자동으로 보내지 않습니다.':'선택한 DB의 스키마와 승인 지식은 계속 활용합니다.';
-  $('main-new-question').hidden=!useView;$('main-use-result').hidden=!view||useView;
+  $('main-context-label').title=localExport&&useView?'현재 INSERT 결과의 텍스트 표시만 로컬에서 처리할 수 있습니다.':useView?'현재 결과의 조회 SQL만 참조합니다. 결과 행과 이전 대화는 자동으로 보내지 않습니다.':'선택한 DB의 스키마와 승인 지식은 계속 활용합니다.';
+  $('main-new-question').hidden=!useView;$('main-use-result').hidden=!(view||localExport)||useView;
   $('request-input').placeholder=useView?'현재 결과에 대해 질문하거나 SQL을 입력하세요':'새 질문이나 SQL을 입력하세요';
 }
 function startFreshQuestion(){
@@ -461,15 +461,32 @@ async function performRequest(button,action,payload){
 }
 function resultContext(){
   const tab=activeResult();
-  return {contextRequestId:tab?.response?.inputType==='natural'?tab.requestId||null:null,viewContext:currentView()};
+  return {contextRequestId:tab?.response?.inputType==='natural'?tab.requestId||null:null,viewContext:currentView(),resultTabId:validExportTab(tab)?tab.id:null};
+}
+function validExportTab(tab){const c=state.detail?.connection;return Boolean(tab?.response?.export&&c&&tab.connectionId===c.id&&tab.connectionRevision===c.revision);}
+function presentExistingExport(input,side){
+  // Deliberately narrow: conditions, targets, edits and new extraction requests follow the normal workflow.
+  const text=input.trim().replace(/[.!?。！？]+$/,'').replace(/\s+/g,' ');
+  if(!/^(?:(?:이|그|저|현재|기존|생성된) (?:결과|INSERT(?: 쿼리)?|쿼리)(?:를|을)? )?(?:INSERT(?: 쿼리)?(?:를|을)? )?(?:텍스트|코드 ?블록)(?:로|으로) (?:뽑아줘|보여줘|줘|출력해줘|복사하게 보여줘)$/.test(text))return false;
+  const context=side?conversation.context:null;
+  let tab;
+  if(side){
+    if(context.resultTabId)tab=state.resultTabs.find(t=>t.id===context.resultTabId);
+    else if(context.contextRequestId){const matches=state.resultTabs.filter(t=>t.requestId===context.contextRequestId&&t.connectionId===state.active&&t.response?.export);if(matches.length===1)tab=matches[0];}
+  }else if(!mainFresh)tab=activeResult();
+  if(tab&&!tab.response?.export){if(!text.includes('INSERT'))return false;tab=null;}
+  const error=validExportTab(tab)?null:'참조할 INSERT 결과가 없거나 대상이 변경되었습니다. 사용할 INSERT 결과에서 “이 결과로 이어서 질문”을 선택하세요.';
+  conversation.presentExport(input,error?null:tab.id,error);if(!side){$('request-input').value='';resizeRequestInput();}
+  notice(error||'기존 INSERT 원문을 표시했습니다. 새 조회나 AI 호출은 하지 않았습니다.',Boolean(error));return true;
 }
 function submitRequest(inputType='auto',side=false){
   if(state.busy||state.loadingConnection)return;
   if(!hasScopes()){notice('탐색기에서 조회할 DB 또는 스키마를 먼저 선택하세요.',true);return;}
   const input=$(side?'conversation-input':'request-input').value;
+  if(inputType!=='sql'&&presentExistingExport(input,side))return;
   const context=side?conversation.context:{contextRequestId:null,viewContext:inputType!=='sql'&&!mainFresh?currentView():null};
   state.selectedTable=null;renderSchema();
-  return performRequest($(side?'run-conversation':'run-request'),'execute',{input,provider:$('provider').value,inputType:side?'natural':inputType,connectionRevision:state.detail.connection.revision,...context});
+  return performRequest($(side?'run-conversation':'run-request'),'execute',{input,provider:$('provider').value,inputType:side?'natural':inputType,connectionRevision:state.detail.connection.revision,contextRequestId:context.contextRequestId,viewContext:context.viewContext});
 }
 
 function browseTable(table,button){
@@ -582,7 +599,7 @@ $('start-analysis').onclick=()=>busy($('start-analysis'),'스키마 자동 분�
   state.detail.analysis=await api(route('/analysis-start'),{scopes,provider:$('provider').value});renderAnalysis();notice('분석을 시작했습니다. 진행 상태는 참조 & 개인 노트에서 확인할 수 있습니다.');
 });
 $('cancel-analysis').onclick=()=>busy($('cancel-analysis'),'분석 중단을 요청합니다.',async()=>{state.detail.analysis=await api(route('/analysis-cancel'),{});renderAnalysis();notice('현재 AI 응답 이후 분석을 중단합니다.');});
-$('continue-result').onclick=()=>{if(!state.busy&&!state.loadingConnection&&currentView())conversation.follow(resultContext());};
+$('continue-result').onclick=()=>{if(!state.busy&&!state.loadingConnection&&(currentView()||validExportTab(activeResult())))conversation.follow(resultContext());};
 $('conversation-form').onsubmit=event=>{event.preventDefault();submitRequest('natural',true);};
 $('conversation-input').addEventListener('keydown',event=>{if(!event.isComposing&&event.keyCode!==229&&event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();submitRequest('natural',true);}});
 $('request-form').onsubmit=event=>{event.preventDefault();submitRequest();};
