@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from dbworkbench import providers
 from dbworkbench.server import make_server
 from test_transactions import Connection, Cursor
 
@@ -56,6 +57,7 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         finally:conn.raw.rollback();conn.raw.close()
     count=[0];knowledge_call=[None]
     def propose(provider,question,context,history,engine,**kwargs):
+        if '--no-model' in sys.argv:raise ValueError(providers.NO_MODEL)
         count[0]+=1
         if question=='도메인 후보들 확인해줘':return {'text':'후보 확인','sql':'SELECT domain_id, domain_name, domain_alias FROM main.domain_master','lookup':True}
         if question=='at 도메인 genai 데이터를 INSERT 쿼리로 뽑아줘':
@@ -98,7 +100,7 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         result={'schemas':['main','archive'],'collectedAt':schema['collectedAt']}
         app.store.write(cid,'catalog',result)
         return result
-    with patch.object(app.updates,'check',return_value={'currentVersion':'0.1.0','status':'current','latestVersion':'0.1.0'}), patch('dbworkbench.providers.describe_tables',describe), patch('dbworkbench.database.session',session), patch('dbworkbench.providers.available',return_value={'codex':True,'claude':True}), patch('dbworkbench.providers.propose',propose), patch.object(app.db,'_safe_write',return_value=None), patch.object(app.db,'schema',side_effect=collect_schema), patch.object(app.db,'discover_scopes',side_effect=discover_scopes):
+    with patch.object(app.updates,'check',return_value={'currentVersion':'0.1.0','status':'current','latestVersion':'0.1.0'}), patch('dbworkbench.providers.describe_tables',describe), patch('dbworkbench.database.session',session), patch('dbworkbench.providers.available',return_value={'codex':'--no-model' not in sys.argv,'claude':'--no-model' not in sys.argv}), patch('dbworkbench.providers.propose',propose), patch.object(app.db,'_safe_write',return_value=None), patch.object(app.db,'schema',side_effect=collect_schema), patch.object(app.db,'discover_scopes',side_effect=discover_scopes):
         print(server.server_port,flush=True)
         try:server.serve_forever()
         finally:server.server_close()

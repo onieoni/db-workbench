@@ -114,11 +114,14 @@ class Knowledge:
         tables=[structure(t) for t in self.store.read(ident,'schema',{}).get('tables',[])]
         def table_score(table):
             name=str(table.get('name','')).lower()
-            names=set(re.findall(r'\w+',name))
+            # Split snake_case so 'intentmaster' or 'kb' can find 'tb_kb_intentmaster'; a whole-name token is not required.
+            parts=set(p for p in re.split(r'[^0-9a-z가-힣]+',name) if p)
             columns=' '.join(str(c.get('name','')) for c in table.get('columns',[])).lower()
             exact=bool(name) and re.search(r'(?<!\w)'+re.escape(name)+r'(?!\w)',question.lower()) is not None
             doc=bool(name) and re.search(r'(?<!\w)'+re.escape(name)+r'(?!\w)',matched_docs) is not None
-            return 100*exact+40*doc+sum(5 for w in words if len(w)>1 and w in names)+sum(1 for w in words if len(w)>1 and w in columns)
+            part=sum(10 for w in words if len(w)>1 and w in parts)
+            partial=sum(30 for w in words if len(w)>=4 and w not in parts and w!=name and w in name)
+            return 100*exact+40*doc+part+partial+sum(1 for w in words if len(w)>1 and w in columns)
         ranked_tables=sorted(tables,key=table_score,reverse=True)
         def table_name(table): return str(table.get('schema',''))+'.'+str(table.get('name',''))
         # Include a compact discovery index, then spend detail budget on relevant tables.
@@ -184,12 +187,18 @@ class Knowledge:
         if not isinstance(requested,list) or not requested or len(requested)>8:raise ValueError('추가 스키마 요청 범위를 확인하세요.')
         config=self.store.connection(ident)
         tables={(t['schema'],t['name']):t for t in self.store.read(ident,'schema',{}).get('tables',[])}
-        selected=[]
+        selected=[];allowed=[key for key in tables if key[0] in config['allowedSchemas']]
         for request in requested:
             if not isinstance(request,dict):raise ValueError('추가 스키마 요청 형식이 올바르지 않습니다.')
             key=(request.get('schema'),request.get('name'))
-            if key[0] not in config['allowedSchemas'] or key not in tables:raise ValueError('AI가 요청한 테이블이 수집된 허용 스키마에 없습니다. 테이블 목록을 갱신하세요.')
-            selected.append(structure(tables[key]))
+            if key in tables and key[0] in config['allowedSchemas']:matches=[key]
+            else:
+                # Metadata-only name search for a guessed or partial name (e.g. intentmaster -> tb_kb_intentmaster).
+                wanted=str(key[1] or '').lower()
+                matches=[k for k in allowed if len(wanted)>=4 and wanted in k[1].lower()] if wanted else []
+                if len(matches)>1:matches=[k for k in matches if k[0]==key[0]] or matches
+            if not matches or len(matches)>8:raise ValueError('AI가 요청한 테이블이 수집된 허용 스키마에 없습니다. 테이블 목록을 갱신하세요.')
+            selected.extend(structure(tables[k]) for k in matches if structure(tables[k]) not in selected)
         extra='\nREQUESTED SCHEMA (complete collected columns)\n'+redact(json.dumps(selected,ensure_ascii=False))
         if len(context['text'])+len(extra)>120000:raise ValueError('추가 스키마가 너무 큽니다. 조회 범위를 줄여 주세요.')
         return {**context,'text':context['text']+extra,'sources':list(context['sources'])}

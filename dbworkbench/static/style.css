@@ -363,3 +363,4 @@ main:has(#workspace:not([hidden]) #tab-query:not([hidden])){padding-bottom:0}mai
 #side-composer .compose-footer{display:flex;align-items:center;gap:8px}#side-composer .side-model{margin-right:auto;border:1px solid var(--line);border-radius:14px;padding:0 6px}
 #side-composer .side-model select{font-size:11px;padding:4px 2px;background:transparent;border:0;color:#d6dde6;max-width:150px}
 .request-card .sql-editor.ghost-sql::placeholder{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;color:#7f8994}
+.compose-model-note{display:block;margin:6px 10px 0;color:#e0b46b;font-size:10px}

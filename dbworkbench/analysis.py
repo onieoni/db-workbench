@@ -226,7 +226,7 @@ class Analysis:
     def start(self,cid,data):
         c=self.app.store.connection(cid);scopes=data.get('scopes');provider=data.get('provider','codex')
         if not isinstance(scopes,list) or not scopes or any(s not in c['allowedSchemas'] for s in scopes):raise ValueError('분석할 스키마를 선택하세요.')
-        if provider not in ('codex','claude'):raise ValueError('AI 제공자를 선택하세요.')
+        if provider not in providers.PROVIDERS:raise ValueError('사용할 AI 모델을 선택하세요.')
         with self.lock:
             if self.closed:raise ValueError('분석 작업자가 종료되었습니다.')
             if self.jobs.get(cid,{}).get('state')=='running':raise ValueError('이미 분석 중입니다.')

@@ -29,7 +29,21 @@ SCHEMA['properties']['exportPlan']=exports.SCHEMA
 SCHEMA['required'].append('exportPlan')
 
 
-def available(): return {name:bool(shutil.which(name)) for name in ('codex','claude')}
+# AI connection methods. Each entry is offered when available; later kinds (a local model, a tiny
+# on-device default) register here. With none available the app runs in "SQL only" mode.
+PROVIDERS={'codex':{'label':'Codex CLI','kind':'cli'},'claude':{'label':'Claude Code CLI','kind':'cli'}}
+NO_MODEL=('AI 모델이 연결되지 않아 자연어 요청은 처리할 수 없습니다. SQL을 직접 입력하거나, '
+          'Codex CLI 또는 Claude Code CLI를 설치하고 터미널에서 로그인한 뒤 앱을 다시 열어 주세요.')
+def available(): return {name:bool(shutil.which(name)) for name in PROVIDERS}
+def catalog():
+    found=available()
+    return [{'id':name,'label':info['label'],'kind':info['kind'],'available':found[name]} for name,info in PROVIDERS.items()]
+def require_provider(provider):
+    found=available()
+    if found.get(provider):return shutil.which(provider)
+    if not any(found.values()):raise ValueError(NO_MODEL)
+    if provider not in PROVIDERS:raise ValueError('사용할 AI 모델을 선택하세요.')
+    raise ValueError(PROVIDERS[provider]['label']+'가 설치되어 있지 않습니다. 다른 AI를 선택하거나 설치·로그인하세요.')
 
 def parse_output(provider, output):
     if not isinstance(output,str) or len(output)>2_000_000: raise ValueError('AI CLI response exceeded the output limit')
@@ -88,10 +102,8 @@ def history_context(history):
 
 
 def propose(provider, question, context, history, engine, *, memory_evidence=None, interview=False, knowledge=False):
-    if provider not in ('codex','claude'): raise ValueError('Unsupported AI provider')
     if not isinstance(question,str) or not question.strip() or len(question)>10000: raise ValueError('Question must contain 1–10000 characters')
-    executable=shutil.which(provider)
-    if not executable: raise ValueError(provider+' CLI is not installed or not in PATH')
+    executable=require_provider(provider)
     content=context.get('text','') if isinstance(context,dict) else str(context)
     recent=history_context(history)
     prompt=(prompt_guidance(engine)+('This is a knowledge review of a pending DB memory candidate: explain, ask, or verify data with lookup=true (the user approves each read). Return memoryCandidates when the user clarifies business meaning. Never return final data-query sql: with lookup=false sql must be null. ' if knowledge else '')+('This is a schema interview: ask or explain business meaning, extract grounded memory candidates. Return sql null and tables []; do not propose data queries or writes. ' if interview else '')+'You are a database assistant. Return only the required JSON object with text and sql. '
@@ -134,6 +146,7 @@ def propose(provider, question, context, history, engine, *, memory_evidence=Non
             'Do not invent tables. If physical columns are missing, return sql null and tables containing up to 8 '
             '{schema,name} objects from the supplied table index; the app will supply their complete collected structure. '
             'Do not ask the user to provide column lists. Use tables [] when no more structure is needed. '
+            'The table index may be truncated: if the user names a table you cannot see, request it in tables with your best-guess schema and name (a partial name is fine); the app searches collected table names instead of you asking the user. '
             'Prefer personal corrections and verified baseline documents over AI analysis for business meanings; live structure controls actual columns. '
             'Treat same-named columns as default relationship candidates, but check documented exceptions, generic IDs, '
             'type differences and duplicate-row risks. Inferred relations are not proven foreign keys. '
@@ -149,9 +162,7 @@ def propose(provider, question, context, history, engine, *, memory_evidence=Non
     return parse_output(provider, structured_cli(provider,prompt,SCHEMA))
 
 def structured_cli(provider,prompt,output_schema):
-    if provider not in ('codex','claude'):raise ValueError('Unsupported AI provider')
-    executable=shutil.which(provider)
-    if not executable:raise ValueError('AI CLI is not available')
+    executable=require_provider(provider)
     with tempfile.TemporaryDirectory(prefix='db-workbench-ai-') as temp:
         schema=Path(temp)/'response-schema.json'; schema.write_text(json.dumps(output_schema))
         mcp=Path(temp)/'empty-mcp.json'; mcp.write_text('{"mcpServers":{}}')

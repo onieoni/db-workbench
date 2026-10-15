@@ -30,7 +30,7 @@ function renderMainContext(){
   $('main-new-question').hidden=!useView;$('main-use-result').hidden=!(view||localExport)||useView;
   // A browsed table's SELECT is offered as ghost text: typing covers it, Tab or → makes it real text.
   const ghost=tab?.table&&tab.connectionId===state.active?tab.response?.sql||'':'';$('request-input').dataset.ghost=ghost;$('request-input').classList.toggle('ghost-sql',Boolean(ghost));
-  $('request-input').placeholder=ghost?ghost+'   (Tab 또는 → 로 입력)':useView?'현재 결과에 대해 질문하거나 SQL을 입력하세요':'새 질문이나 SQL을 입력하세요';
+  $('request-input').placeholder=ghost?ghost+'   (Tab 또는 → 로 입력)':state.noModel?'SQL을 입력하세요 · AI 모델이 연결되지 않아 자연어 요청은 처리할 수 없습니다':useView?'현재 결과에 대해 질문하거나 SQL을 입력하세요':'새 질문이나 SQL을 입력하세요';
 }
 function startFreshQuestion(){
   if(state.busy||state.loadingConnection)return;
@@ -69,7 +69,7 @@ function notice(text,error=false){$('notice').textContent=text;$('notice').class
 async function api(path,body,method){const opts={headers:{'X-DB-Workbench':'1'}};if(body!==undefined){opts.method=method||'POST';opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(body);}else if(method)opts.method=method;const response=await fetch('/api'+path,opts);let value;try{value=await response.json();}catch{throw new Error('서버 응답을 읽지 못했습니다. 앱 실행 상태를 확인하세요.');}if(!response.ok)throw new Error(value.error||'요청을 처리하지 못했습니다.');return value;}
 const route = suffix => '/connections/'+encodeURIComponent(state.active)+(suffix||'');
 async function busy(button,message,action){if(state.busy||state.loadingConnection)return;state.busy=true;applyPermissions();const old=button.textContent,iconButton=button.id==='run-request'||button.id==='refresh-table';button.disabled=true;if(!iconButton)button.textContent='처리 중…';notice(message);try{await action();}catch(err){notice(err.message,true);}finally{state.busy=false;button.disabled=false;if(!iconButton)button.textContent=old;applyPermissions();}}
-function applyPermissions(){$('results').gridUpdate?.();const c=state.detail?.connection,blocked=state.busy||state.loadingConnection;conversation.setBlocked(blocked);$('main-new-question').disabled=blocked;$('main-use-result').disabled=blocked;for(const button of document.querySelectorAll('#analysis-interviews button,#analysis-guidance button'))button.disabled=blocked;if(blocked)completion.close();$('workspace').inert=state.loadingConnection;$('connection-form').inert=blocked;for(const button of document.querySelectorAll('[data-close="preview-dialog"]'))button.disabled=blocked;$('result-tabs').inert=blocked;$('workspace').setAttribute('aria-busy',String(blocked));$('run-request').disabled=!c||blocked||!hasScopes();$('run-request').setAttribute('aria-busy',String(state.busy));$('run-request').setAttribute('aria-label',state.busy?'요청 처리 중':'쿼리 실행');$('request-input').disabled=blocked;$('choose-sql').disabled=blocked;$('choose-natural').disabled=blocked;$('table-sidebar').inert=blocked;$('request-history').inert=blocked;$('provider').disabled=blocked;$('connection-select').disabled=blocked||!state.connections.length;$('start-analysis').disabled=!hasScopes()||blocked||state.detail?.analysis?.job?.state==='running';$('confirm-write').disabled=!state.preview||blocked;$('edit-connection').disabled=!c||blocked;$('add-connection').disabled=blocked;$('welcome-add').disabled=blocked;$('scope-form').inert=blocked;$('refresh-schema').disabled=blocked||!hasScopes();}
+function applyPermissions(){$('results').gridUpdate?.();const c=state.detail?.connection,blocked=state.busy||state.loadingConnection;conversation.setBlocked(blocked);$('main-new-question').disabled=blocked;$('main-use-result').disabled=blocked;for(const button of document.querySelectorAll('#analysis-interviews button,#analysis-guidance button'))button.disabled=blocked;if(blocked)completion.close();$('workspace').inert=state.loadingConnection;$('connection-form').inert=blocked;for(const button of document.querySelectorAll('[data-close="preview-dialog"]'))button.disabled=blocked;$('result-tabs').inert=blocked;$('workspace').setAttribute('aria-busy',String(blocked));$('run-request').disabled=!c||blocked||!hasScopes();$('run-request').setAttribute('aria-busy',String(state.busy));$('run-request').setAttribute('aria-label',state.busy?'요청 처리 중':'쿼리 실행');$('request-input').disabled=blocked;$('choose-sql').disabled=blocked;$('choose-natural').disabled=blocked;$('table-sidebar').inert=blocked;$('request-history').inert=blocked;$('provider').disabled=blocked;$('connection-select').disabled=blocked||!state.connections.length;$('start-analysis').disabled=!hasScopes()||blocked||state.detail?.analysis?.job?.state==='running';$('confirm-write').disabled=!state.preview||blocked;$('edit-connection').disabled=!c||blocked;$('add-connection').disabled=blocked;$('welcome-add').disabled=blocked;$('scope-form').inert=blocked;$('refresh-schema').disabled=blocked||!hasScopes();applyNoModel();}
 function renderConnections(){
   const select=$('connection-select');select.replaceChildren();
   const placeholder=node('option',state.connections.length?'연결을 선택하세요':'등록된 연결이 없습니다');placeholder.value='';placeholder.disabled=true;select.append(placeholder);
@@ -92,7 +92,21 @@ $('connection-select').onchange=async()=>{
   const id=$('connection-select').value;
   if(id&&id!==state.active)await selectConnection(id);
 };
-async function loadState(){const data=await api('/state');Object.assign(state,data);renderConnections();for(const option of $('provider').options){option.disabled=!state.providers[option.value];option.textContent=(option.value==='codex'?'Codex CLI':'Claude Code CLI')+(option.disabled?' · 미설치':'');}if(!state.providers[$('provider').value])$('provider').value=state.providers.codex?'codex':state.providers.claude?'claude':'';syncProviderPickers();}
+async function loadState(){const data=await api('/state');Object.assign(state,data);renderConnections();renderProviders();}
+// Model choices come from the server catalog; with none available the app runs in "SQL only" mode.
+const NO_MODEL_HINT='AI 모델이 연결되지 않았습니다. SQL은 그대로 실행되고, 자연어 요청·자동 분석·대화는 Codex CLI 또는 Claude Code CLI를 설치하고 로그인한 뒤 사용할 수 있습니다.';
+function renderProviders(){
+  const select=$('provider'),catalog=state.providerCatalog||[],previous=select.value;state.noModel=!catalog.some(p=>p.available);
+  const none=node('option','모델 없음 · SQL만');none.value='';
+  select.replaceChildren(...(state.noModel?[none]:[]),...catalog.map(p=>{const o=node('option',p.label+(p.available?'':' · 미설치'));o.value=p.id;o.disabled=!p.available;return o;}));
+  select.value=catalog.find(p=>p.id===previous&&p.available)?.id||catalog.find(p=>p.available)?.id||'';select.title=state.noModel?NO_MODEL_HINT:'';
+  syncProviderPickers();applyNoModel();renderMainContext();
+}
+function applyNoModel(){
+  const off=Boolean(state.noModel);$('compose-model-note').hidden=!off;$('compose-model-note').title=NO_MODEL_HINT;
+  $('conversation-input').placeholder=off?'AI 모델이 연결되지 않아 대화를 사용할 수 없습니다':'현재 요청에 이어서 답변하세요';
+  for(const id of ['start-analysis','run-conversation','review-analysis']){if(off)$(id).disabled=true;$(id).title=off?NO_MODEL_HINT:'';}
+}
 // One provider setting shared by the bottom and side composers.
 function syncProviderPickers(){const main=$('provider'),side=$('side-provider');side.replaceChildren(...[...main.options].map(o=>{const c=o.cloneNode(true);c.selected=o.value===main.value;return c;}));side.value=main.value;}
 $('provider').addEventListener('change',syncProviderPickers);$('side-provider').onchange=()=>{$('provider').value=$('side-provider').value;syncProviderPickers();};
@@ -606,7 +620,7 @@ function renderAnalysis(reset=false){
     for(const name of state.detail.connection.allowedSchemas){const label=node('label',undefined,'check');const box=node('input');box.type='checkbox';box.value=name;box.checked=true;label.append(box,document.createTextNode(name));choices.append(label);}
   }
   const running=analysis.job.state==='running';choices.inert=running;
-  $('start-analysis').disabled=!hasScopes()||running||state.busy||state.loadingConnection;
+  $('start-analysis').disabled=!hasScopes()||running||state.busy||state.loadingConnection||Boolean(state.noModel);
   $('cancel-analysis').hidden=!running;$('cancel-analysis').disabled=Boolean(analysis.job.cancel);
   const job=analysis.job;
   $('analysis-progress').textContent=running?(job.cancel?'현재 AI 응답 이후 중단합니다.':job.phase+' · '+job.done+' / '+(job.total||'?')+' 테이블'):
@@ -738,7 +752,7 @@ function paintThread(requestId){
   const messages=state.detail?.messages||[],start=messages.findIndex(m=>m.requestId===requestId),conversationId=start<0?null:messages[start].conversationId;
   const thread=start<0?[]:messages.slice(start).filter(m=>m.conversationId===conversationId);
   const permission=state.detail?.knowledgeLookup||{};
-  t.status.replaceChildren(document.createTextNode(permission.always?'이 DB의 읽기 조회 자동 허용 중 (대화당 3회) ':permission.canAlways?'AI가 조회를 제안하면 허용 여부를 묻습니다.':'운영 DB · 조회할 때마다 확인합니다.'));
+  if(state.noModel){t.status.replaceChildren(document.createTextNode(NO_MODEL_HINT));}else t.status.replaceChildren(document.createTextNode(permission.always?'이 DB의 읽기 조회 자동 허용 중 (대화당 3회) ':permission.canAlways?'AI가 조회를 제안하면 허용 여부를 묻습니다.':'운영 DB · 조회할 때마다 확인합니다.'));
   if(permission.always){const off=node('button','허용 해제','quiet');off.type='button';off.onclick=()=>revokeKnowledgeLookup();t.status.append(off);}
   t.log.replaceChildren();
   thread.forEach((m,i)=>{
@@ -754,7 +768,7 @@ function paintThread(requestId){
   if(t.result){const r=t.result,box=node('details',undefined,'knowledge-result');box.open=true;box.append(node('summary','조회 결과 · '+r.table+' · '+(r.tooMany?'10행 초과':r.rows.length+'행')));
     const table=node('table');const head=node('tr');r.columns.forEach(c=>head.append(node('th',c)));table.append(head);for(const row of r.rows){const tr=node('tr');row.forEach(v=>tr.append(node('td',v===null?'NULL':String(v))));table.append(tr);}box.append(table);t.log.append(box);}
   if(t.busy)t.log.append(node('small','AI 응답을 기다리는 중…','muted'));
-  t.input.disabled=t.busy;t.send.disabled=t.busy;
+  t.input.disabled=t.busy||Boolean(state.noModel);t.send.disabled=t.busy||Boolean(state.noModel);
 }
 async function revokeKnowledgeLookup(){try{await api(route('/knowledge-lookup-permission'),{always:false});await refreshDetail();notice('읽기 조회 자동 허용을 해제했습니다.');}catch(err){notice(err.message,true);}}
 // Explorer width is stored in the app data folder: the desktop app uses a new port (origin) each launch, so localStorage would not survive.
