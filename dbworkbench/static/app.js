@@ -38,6 +38,9 @@ $('main-new-question').onclick=startFreshQuestion;
 $('main-use-result').onclick=()=>{if(state.busy||state.loadingConnection)return;mainFresh=false;renderMainContext();$('request-input').focus();};
 let composerWidth=0;
 new ResizeObserver(entries=>{const width=entries[0].contentRect.width;if(width&&width!==composerWidth){composerWidth=width;resizeRequestInput();}}).observe($('request-form'));
+// Default result height ends just above the pinned composer so its resize grip stays reachable; a user drag sets an inline height and wins.
+function fitResults(){const results=$('results'),composer=$('composer-home');if(results.style.height||!results.offsetParent||!composer.offsetParent)return;const top=results.getBoundingClientRect().top+window.scrollY,fit=Math.max(160,Math.floor(window.innerHeight-composer.offsetHeight-top-12))+'px';if(results.style.getPropertyValue('--results-fit')!==fit)results.style.setProperty('--results-fit',fit);}
+new ResizeObserver(()=>fitResults()).observe(document.querySelector('main'));window.addEventListener('resize',fitResults);
 
 function syncCompletion(){
   const c=state.detail?.connection,schema=state.detail?.schema,dialect=state.detail?.dialect;
@@ -73,6 +76,7 @@ function renderConnections(){
     select.append(group);
   }
   select.value=state.active||'';
+  $('welcome-first').hidden=Boolean(state.connections.length);$('welcome-pick').hidden=!state.connections.length;
   select.disabled=state.busy||state.loadingConnection||!state.connections.length;
   $('table-sidebar').hidden=!state.connections.length;$('explorer-empty').hidden=Boolean(state.connections.length);
   for(const [id,cached] of explorerCache){if(!state.connections.some(c=>c.id===id&&c.revision===cached.connection.revision)){explorerCache.delete(id);explorerLoads.delete(id);explorerErrors.delete(id);}}
@@ -668,4 +672,5 @@ $('test-connection').onclick=()=>{
 $('new-note').onclick=()=>{$('note-form').reset();$('note-title').focus();};
 $('note-form').onsubmit=event=>{event.preventDefault();busy(event.submitter,'개인 노트를 저장하는 중…',async()=>{const body={title:$('note-title').value,body:$('note-body').value};if($('note-id').value)body.id=$('note-id').value;const saved=await api(route('/notes'),body);await refreshDetail();renderNotes();$('note-id').value=saved.id;$('note-title').value=saved.title;$('note-body').value=saved.body;notice('개인 노트를 저장했습니다.');});};
 $('refresh-history').onclick=()=>busy($('refresh-history'),'실행 기록을 가져오는 중…',async()=>{await refreshDetail();notice('실행 기록을 갱신했습니다.');});
-(async()=>{try{await loadState();if(state.connections.length)await selectConnection(state.connections[0].id);}catch(err){notice('앱을 불러오지 못했습니다: '+err.message,true);}})();
+// Start with no DB selected; the user picks one from the explorer or the connection dropdown.
+(async()=>{try{await loadState();}catch(err){notice('앱을 불러오지 못했습니다: '+err.message,true);}finally{document.documentElement.dataset.loaded='true';}})();

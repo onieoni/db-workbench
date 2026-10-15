@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'),path=require('node:path');
  const child=spawn(process.env.DBW_TEST_PYTHON||path.resolve(__dirname,'../.venv/bin/python'),[path.join(__dirname,'workspace_fixture.py')]);let browser;child.stderr.on('data',b=>process.stderr.write(b));
  try{
   const [data]=await once(child.stdout,'data');browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto('http://127.0.0.1:'+Number(String(data).trim()));
+  await page.goto('http://127.0.0.1:'+Number(String(data).trim()));await require('./browser_start.cjs')(page);
   const idle=()=>page.waitForFunction(()=>document.querySelector('#workspace').getAttribute('aria-busy')==='false');await idle();
   await page.fill('#request-input','고객 정보는 orders에서 조회해');await page.click('#run-request');await idle();
   const card=page.locator('#conversation-messages .memory-card');
@@ -32,7 +32,7 @@ const assert=require('node:assert/strict'),path=require('node:path');
   await page.getByLabel('피드백 처리 상태',{exact:true}).selectOption('resolved');
   await page.getByLabel('처리 내용',{exact:true}).fill('일시 조건 사례로 확인했습니다.');
   await page.getByRole('button',{name:'처리 기록 저장',exact:true}).click();
-  await page.reload();await idle();await page.click('[data-tab="knowledge"]');
+  await page.reload();await require('./browser_start.cjs')(page);await idle();await page.click('[data-tab="knowledge"]');
   assert.match(await page.locator('#memory-feedback-list').innerText(),/해결/);
   await page.locator('#memory-list button').click();
   assert.match(await page.locator('dialog[open]').innerText(),/customer 컬럼/);await page.getByRole('button',{name:'닫기',exact:true}).click();

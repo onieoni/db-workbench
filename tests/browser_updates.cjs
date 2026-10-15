@@ -10,7 +10,7 @@ const assert=require('node:assert/strict'),path=require('node:path');
   let state={currentVersion:'0.1.0',latestVersion:'0.2.0',status:'available',installable:true,notes:'새 기능 <script>window.injected=true</script>'};
   await page.route('**/api/updates/check',route=>route.fulfill({contentType:'application/json',body:JSON.stringify(state)}));
   await page.addInitScript(()=>{window.updateRequests=[];window.webkit={messageHandlers:{dbWorkbenchUpdate:{postMessage:message=>window.updateRequests.push(message)}}};});
-  await page.goto('http://127.0.0.1:'+Number(String(data).trim()));
+  await page.goto('http://127.0.0.1:'+Number(String(data).trim()));await require('./browser_start.cjs')(page);
   await page.waitForFunction(()=>document.querySelector('#workspace').getAttribute('aria-busy')==='false');
   await page.waitForFunction(()=>!document.querySelector('#update-notice').hidden);
   assert.equal(await page.locator('#update-dialog').isVisible(),false);

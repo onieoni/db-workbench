@@ -8,7 +8,7 @@ const assert=require('node:assert/strict'),path=require('node:path');
   const [data]=await once(child.stdout,'data');browser=await chromium.launch({headless:true});
   const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[],requests=[];
   page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.url().endsWith('/execute'))requests.push(r.postDataJSON());});
-  await page.goto('http://127.0.0.1:'+Number(String(data).trim()));
+  await page.goto('http://127.0.0.1:'+Number(String(data).trim()));await require('./browser_start.cjs')(page);
   const idle=()=>page.waitForFunction(()=>document.querySelector('#workspace').getAttribute('aria-busy')==='false');await idle();
   const main=async text=>{await page.fill('#request-input',text);await page.click('#run-request');await idle();};
   const side=async text=>{await page.fill('#conversation-input',text);await page.click('#run-conversation');await idle();};

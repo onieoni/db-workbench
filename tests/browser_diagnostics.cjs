@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'),path=require('node:path');
  const child=spawn(process.env.DBW_TEST_PYTHON||path.resolve(__dirname,'../.venv/bin/python'),[path.join(__dirname,'workspace_fixture.py')]);let browser;child.stderr.on('data',b=>process.stderr.write(b));
  try{
   const [data]=await once(child.stdout,'data');browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto('http://127.0.0.1:'+Number(String(data).trim()));
+  await page.goto('http://127.0.0.1:'+Number(String(data).trim()));await require('./browser_start.cjs')(page);
   const idle=()=>page.waitForFunction(()=>document.querySelector('#workspace').getAttribute('aria-busy')==='false');await idle();
   await page.click('[data-tab="knowledge"]');await page.fill('#note-title','주문 <img src=x onerror=alert(1)>');await page.fill('#note-body','orders customer: BODY_NOT_IN_DIAGNOSTICS');await page.click('#note-form button[type="submit"]');await idle();
   await page.click('[data-tab="query"]');await page.fill('#request-input','그 대상 조회해줘');await page.click('#run-request');await idle();
@@ -18,7 +18,7 @@ const assert=require('node:assert/strict'),path=require('node:path');
   await page.click('[data-tab="knowledge"]');await page.locator('#memory-feedback-list').getByRole('button',{name:'처리 상태 기록'}).click();
   const feedbackTrace=page.locator('dialog[open] .request-diagnostics');await feedbackTrace.locator('summary').click();assert.match(await feedbackTrace.innerText(),/개인 노트 · 주문/);
   await page.getByLabel('개선 원인',{exact:true}).selectOption('knowledge');await page.getByLabel('처리 내용',{exact:true}).fill('당시 문서에 이력 제외 기준이 없었음');await page.getByRole('button',{name:'처리 기록 저장',exact:true}).click();
-  await page.reload();await idle();await page.click('[data-tab="knowledge"]');await page.locator('#memory-feedback-list').getByRole('button',{name:'처리 상태 기록'}).click();
+  await page.reload();await require('./browser_start.cjs')(page);await idle();await page.click('[data-tab="knowledge"]');await page.locator('#memory-feedback-list').getByRole('button',{name:'처리 상태 기록'}).click();
   assert.equal(await page.getByLabel('개선 원인',{exact:true}).inputValue(),'knowledge');assert.match(await page.locator('dialog[open]').innerText(),/이력 제외 기준이 없었음/);
   await page.getByRole('button',{name:'닫기',exact:true}).click();await page.selectOption('#connection-select',{index:2});await idle();
   assert.equal(await page.locator('#request-history .request-diagnostics').count(),0);assert.equal(await page.locator('#memory-feedback-list .memory-card').count(),0);assert.deepEqual(errors,[]);

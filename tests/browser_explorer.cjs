@@ -11,7 +11,7 @@ const path=require('node:path');
   const [data]=await Promise.race([once(child.stdout,'data'),once(child,'exit').then(([code])=>{throw new Error('Fixture startup failed: '+code);})]);
   browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1440,height:1000}});
   const errors=[],executions=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/\/(browse|execute|replay)$/.test(r.url()))executions.push(r.url());});
-  await page.goto('http://127.0.0.1:'+Number(String(data).trim()));
+  await page.goto('http://127.0.0.1:'+Number(String(data).trim()));await require('./browser_start.cjs')(page);
   const idle=()=>page.waitForFunction(()=>!document.querySelector('#workspace').hidden&&document.querySelector('#workspace').getAttribute('aria-busy')==='false');await idle();
   const maria=await page.inputValue('#connection-select');
   const pg=await page.locator('#connection-select option').filter({hasText:'테스트 PostgreSQL'}).getAttribute('value');

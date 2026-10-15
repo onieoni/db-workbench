@@ -4,10 +4,10 @@ const assert=require('node:assert/strict'),path=require('node:path');
  const child=spawn(process.env.DBW_TEST_PYTHON||path.resolve(__dirname,'../.venv/bin/python'),[path.join(__dirname,'workspace_fixture.py')]);let browser;child.stderr.on('data',b=>process.stderr.write(b));
  try{
   const [data]=await once(child.stdout,'data');browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto('http://127.0.0.1:'+Number(String(data).trim()));
+  await page.goto('http://127.0.0.1:'+Number(String(data).trim()));await require('./browser_start.cjs')(page);
   const idle=()=>page.waitForFunction(()=>document.querySelector('#workspace').getAttribute('aria-busy')==='false');await idle();
   assert.equal(await page.locator('#analysis-guidance').isVisible(),true);
-  await page.click('#defer-analysis');await idle();await page.reload();await idle();assert.equal(await page.locator('#analysis-guidance').isVisible(),false);
+  await page.click('#defer-analysis');await idle();await page.reload();await require('./browser_start.cjs')(page);await idle();assert.equal(await page.locator('#analysis-guidance').isVisible(),false);
   await page.click('#open-analysis');await page.click('#start-analysis');await idle();
   await page.waitForFunction(()=>document.querySelector('#analysis-interviews button'));
   assert.equal(await page.locator('#analysis-guidance').isVisible(),false);

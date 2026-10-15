@@ -18,7 +18,7 @@ const path=require('node:path');
     const page=await browser.newPage({viewport:{width:1440,height:1000}});
     const executions=[];page.on('request',r=>{if(/\/(browse|execute|cell-preview)$/.test(r.url()))executions.push(r.url());});
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
-    await page.goto('http://127.0.0.1:'+port);
+    await page.goto('http://127.0.0.1:'+port);await require('./browser_start.cjs')(page);
     const idle=()=>page.waitForFunction(()=>document.querySelector('#workspace').getAttribute('aria-busy')==='false');
     await idle();
 

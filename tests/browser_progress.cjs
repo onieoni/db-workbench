@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'),path=require('node:path');
  const child=spawn(process.env.DBW_TEST_PYTHON||path.resolve(__dirname,'../.venv/bin/python'),[path.join(__dirname,'workspace_fixture.py')]);let browser;
  try{
  const [data]=await once(child.stdout,'data');browser=await chromium.launch({headless:true});const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto('http://127.0.0.1:'+Number(String(data).trim()));const idle=()=>page.waitForFunction(()=>document.querySelector('#workspace').getAttribute('aria-busy')==='false');await idle();
+ await page.goto('http://127.0.0.1:'+Number(String(data).trim()));await require('./browser_start.cjs')(page);const idle=()=>page.waitForFunction(()=>document.querySelector('#workspace').getAttribute('aria-busy')==='false');await idle();
  let release;await page.route('**/execute',async route=>{await new Promise(resolve=>release=resolve);await route.continue();});
  await page.fill('#request-input','SELECT * FROM orders');await page.click('#run-request');await page.locator('#request-progress[data-state=pending]').waitFor();
  await page.waitForFunction(()=>document.querySelector('#request-progress-time').textContent!=='0초 경과');assert.match(await page.locator('#request-progress-label').innerText(),/기다리는 중/);release();await idle();assert.match(await page.locator('#request-progress-label').innerText(),/조회 결과/);

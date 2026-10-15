@@ -18,7 +18,7 @@ const path=require('node:path');
    else detail.dialect={...detail.dialect,runtime:{sqlMode:'ANSI_QUOTES'},runtimeStatus:'collected',blockingReason:'SQL 모드 호환 확인 필요'};
    await route.fulfill({response,json:detail});
   });
-  await page.goto('http://127.0.0.1:'+Number(String(data).trim()));
+  await page.goto('http://127.0.0.1:'+Number(String(data).trim()));await require('./browser_start.cjs')(page);
   await page.waitForFunction(()=>!document.querySelector('#workspace').hidden&&document.querySelector('#workspace').getAttribute('aria-busy')==='false');
   assert.match(await page.locator('#completion-status').innerText(),/자동완성 중지/);
   await page.fill('#request-input','SELECT * FROM main.or');await page.keyboard.press('Control+Space');

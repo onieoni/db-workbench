@@ -302,7 +302,7 @@ button.feedback-icon:hover,button.feedback-icon:focus-visible{color:#d9dee5;back
 .result-grid tbody .grid-row-header{top:auto}
 .result-grid thead th{position:sticky;top:0;z-index:2;background:#25292e}
 .result-grid thead .grid-row-header{z-index:3}
-.result-card #results{height:42vh;max-height:none;min-height:160px;resize:vertical;isolation:isolate}
+.result-card #results{height:var(--results-fit,42vh);max-height:none;min-height:160px;resize:vertical;isolation:isolate}
 /* Content wrappers, not table height alone, constrain multiline values. */
 .result-grid{table-layout:fixed;border-collapse:collapse;min-width:0}
 .result-grid tr{height:32px}
