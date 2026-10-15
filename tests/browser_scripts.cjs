@@ -22,8 +22,9 @@ await page.click('#confirm-write');await idle();
 assert.equal((await call('query',{sql:'SELECT amount FROM main.orders WHERE id=3'})).rows[0][0],5);
 assert((await tabTitles()).some(t=>/적용 후 조회 1\/1/.test(t)));assert.match(await page.locator('#results').innerText(),/스크립트 고객/);
 // Local .sql file: read in the browser, recorded by name only.
-await page.setInputFiles('#sql-file-input',{name:'codes.sql',mimeType:'application/sql',buffer:Buffer.from("-- codes\nSELECT customer FROM main.orders WHERE id=900;\nSELECT COUNT(*) AS n FROM main.orders;")});await idle();
-assert((await tabTitles()).filter(t=>/SQL [12]\/2/.test(t)).length>=4);
+await page.setInputFiles('#sql-file-input',{name:'codes.sql',mimeType:'application/sql',buffer:Buffer.from("-- codes\nSELECT customer FROM main.orders WHERE id=900;\nSELECT COUNT(*) AS n FROM main.orders;")});
+// Reading the file is async, so wait for its result tabs rather than an idle state that may precede the request.
+await page.waitForFunction(()=>[...document.querySelectorAll('#result-tabs [role="tab"]')].filter(t=>/SQL [12]\/2/.test(t.innerText)).length>=4);await idle();
 assert.match(await page.locator('#request-history').innerText(),/\[SQL 파일\] codes\.sql/);
 assert.deepEqual(errors,[]);console.log('Script browser checks passed: multi-SELECT tabs, single preview for writes, DDL skipped, reads after apply, .sql file');
 }finally{if(browser)await browser.close();child.kill();}})().catch(e=>{console.error(e);process.exitCode=1;});
