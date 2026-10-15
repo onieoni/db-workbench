@@ -15,7 +15,7 @@ from . import providers, requests, location, exports
 from .analysis import Analysis
 from .updates import Updates
 from .dialects import connection_profile
-from .lookup_workflow import KnowledgeLookups, Lookups, script_request
+from .lookup_workflow import KnowledgeLookups, Lookups, migration_request, script_request
 from .progress import Progress
 from .documents import Documents
 from .memory import MemoryStore
@@ -234,6 +234,8 @@ class App:
             context['text']+='\nCONNECTION DIALECT FACTS (unknown settings must not be assumed):\n'+self.safe_text(cid,json.dumps(connection_profile(c,s.read(cid,'dialect-runtime',{})),ensure_ascii=False))
             exporting=script_request(question,history)
             if exporting:context['text']+='\nOUTPUT MODE: return a table-by-table exportPlan, not a SQL string-building query. Do not propose a write operation.'
+            migrating=exporting and migration_request(question,history)
+            if migrating:context['text']+=' This is a migration file request: plan the source rows per table; the app adds each table DDL and never applies anything.'
             if view_sql:context['text']+='\nCURRENT VIEW (SQL only; no result rows; context is not authorization to change all rows)\n'+redact(view_sql)
             request_id=data.get('requestId')
             user_message={'role':'user','text':question,'at':now(),'requestId':request_id,'conversationId':conversation_id,'conversationRootRequestId':root_request,'viewSql':view_sql}
@@ -293,8 +295,8 @@ class App:
                 self.progress.stage('validation')
                 if proposal.get('exportPlan'):
                     if not exporting:raise ValueError('INSERT 추출을 요청한 경우에만 추출 계획을 실행합니다.')
-                    output=exports.run(self,cid,proposal['exportPlan'])
-                    message={'role':'assistant','kind':'export','sql':None,'text':str(len(output['export']['tables']))+'개 테이블에서 '+str(output['result']['rowCount'])+'행의 INSERT 문장을 생성했습니다. DB에 적용하지 않았습니다.',
+                    output=exports.run(self,cid,proposal['exportPlan'],migration=migrating)
+                    message={'role':'assistant','kind':'export','sql':None,'text':(str(len(output['export']['tables']))+'개 테이블의 DDL과 '+str(output['result']['rowCount'])+'행의 INSERT로 마이그레이션용 SQL 파일을 만들었습니다. 어떤 DB에도 적용하지 않았습니다. 파일을 내려받아 대상 DB에서 검토 후 실행하세요.' if migrating else str(len(output['export']['tables']))+'개 테이블에서 '+str(output['result']['rowCount'])+'행의 INSERT 문장을 생성했습니다. DB에 적용하지 않았습니다.'),
                              'sources':context['sources'],'at':now(),'requestId':request_id,'conversationId':conversation_id,'exportTables':output['export']['tables']}
                     self.message(cid,message)
                     self.audit(cid,'export','','success',tables=output['export']['tables'],rowCount=output['result']['rowCount'])

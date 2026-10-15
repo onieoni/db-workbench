@@ -71,6 +71,27 @@ class ExportExecutionTests(unittest.TestCase):
             target.execute('CREATE TABLE details (id INTEGER, genai_id INTEGER, body TEXT)')
             for _,statement in result['result']['rows']:target.execute(sqlglot.transpile(statement,read='mysql',write='sqlite')[0])
             self.assertEqual(target.execute('SELECT label FROM genai').fetchone()[0],"O'Reilly\\한글")
+    def test_migration_file_has_ddl_before_inserts_and_is_never_applied(self):
+        from dbworkbench import ddl
+        self.app.store.write(self.cid,'ddl',ddl.snapshot({},{'main.genai':{'ddl':'CREATE TABLE `genai` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB','hash':'1'},
+                                                            'main.details':{'ddl':'CREATE TABLE `details` (`id` int(11))','hash':'2'}},'2026-10-15T00:00:00+00:00',2))
+        with patch('dbworkbench.providers.propose',return_value={'text':'생성','sql':None,'exportPlan':self.plan}) as model:
+            result=self.app.action(self.cid,'execute',{'input':'52 도메인 genai를 다른 DB로 마이그레이션하게 SQL 파일로 줘','inputType':'natural'})
+        self.assertIn('migration file request',model.call_args.args[2]['text'])
+        script=result['export']['script'];self.assertTrue(result['export']['migration']);self.assertEqual(result['export']['filename'],'db-workbench-migration.sql')
+        self.assertTrue(script.startswith('-- DB Workbench migration file (mariadb source). Nothing was applied'))
+        self.assertLess(script.index('CREATE TABLE IF NOT EXISTS `main`.`genai`'),script.index('INSERT INTO `main`.`genai`'))
+        self.assertIn('CREATE TABLE IF NOT EXISTS `main`.`details`',script);self.assertEqual(script.count('CREATE TABLE IF NOT EXISTS `'),2)
+        self.assertEqual(result['result']['rowCount'],2);self.assertEqual(result['result']['columns'],['table','sql'])
+        self.assertIn('마이그레이션용 SQL 파일',result['message']['text']);self.assertFalse(self.app.db.pending.items);self.assertEqual(self.sessions,[(True,True)])
+        self.app.store.write(self.cid,'ddl',{})
+        with patch('dbworkbench.providers.propose',return_value={'text':'생성','sql':None,'exportPlan':self.plan}):
+            with self.assertRaisesRegex(ValueError,'DDL이 없습니다'):self.app.action(self.cid,'execute',{'input':'genai 마이그레이션 파일 줘','inputType':'natural'})
+    def test_migration_ddl_is_idempotent(self):
+        pg='CREATE TABLE "s"."t" (\n    "id" int\n);\nCREATE UNIQUE INDEX u ON s.t USING btree (id);\nCREATE INDEX i ON s.t USING btree (id);'
+        out=exports.migration_ddl(pg,'s','postgres')
+        self.assertIn('CREATE TABLE IF NOT EXISTS "s"."t"',out);self.assertIn('CREATE UNIQUE INDEX IF NOT EXISTS u',out);self.assertIn('CREATE INDEX IF NOT EXISTS i',out);self.assertTrue(out.endswith(';'))
+        self.assertEqual(exports.migration_ddl('CREATE TABLE `t` (`id` int)','my`db','mariadb'),'CREATE TABLE IF NOT EXISTS `my``db`.`t` (`id` int);')
     def test_bad_plan_is_rejected_before_opening_connection(self):
         bad=['SELECT id FROM main.genai','SELECT 1 FROM main.genai','SELECT * FROM main.genai LIMIT 1','SELECT * FROM main.genai UNION SELECT * FROM main.genai','SELECT g.* FROM main.genai g JOIN main.details d ON g.id=d.genai_id','DELETE FROM main.genai','SELECT * FROM other.genai','SELECT * FROM main.genai WHERE id IN (SELECT id FROM other.hidden)','SELECT g.* FROM main.genai AS g(label,id,domain_id)']
         for sql in bad:

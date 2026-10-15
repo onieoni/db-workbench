@@ -414,7 +414,7 @@ function renderActiveResult(){
   if(tab.status==='error'){empty($('results'),tab.error);return;}
   const response=tab.response;
   $('request-feedback').hidden=false;
-  const label=response.export?'INSERT 추출':response.inputType==='sql'?'SQL 실행':'자연어 → '+(response.sql?'SQL':'답변');
+  const label=response.export?(response.export.migration?'마이그레이션 SQL':'INSERT 추출'):response.inputType==='sql'?'SQL 실행':'자연어 → '+(response.sql?'SQL':'답변');
   $('answer-text').textContent=label+(response.message?.text?' · '+response.message.text:'');
   state.generatedSql=response.export?response.export.tables.map(t=>t.sql+';').join('\n\n'):response.formattedSql||response.sql||'';$('generated-sql').textContent=state.generatedSql;
   $('edit-generated').hidden=Boolean(response.export);
@@ -422,8 +422,9 @@ function renderActiveResult(){
   if(response.result){
     showResult(response.result);
     if(response.export){
+      const migration=Boolean(response.export.migration),saveLabel=migration?'마이그레이션 .sql 저장':'INSERT .sql 저장';$('export-download').title=saveLabel;$('export-download').setAttribute('aria-label',saveLabel);
       $('export-download').hidden=false;$('result-edit-hint').hidden=false;
-      $('result-edit-hint').textContent=response.export.tables.map(t=>t.schema+'.'+t.table+' '+t.rowCount+'행').join(' · ')+' · 파일 생성만 완료, DB 미적용 · 대상 DB의 제약·실행 순서·시퀀스는 별도 확인';
+      $('result-edit-hint').textContent=(migration?'DDL + INSERT · ':'')+response.export.tables.map(t=>t.schema+'.'+t.table+' '+t.rowCount+'행').join(' · ')+' · 파일 생성만 완료, DB 미적용 · 대상 DB의 제약·실행 순서·시퀀스는 별도 확인';
     }
     const page=response.result,offset=page.offset||0;
     if(!response.export&&!tab.table&&tab.sql&&(offset||page.truncated)){
@@ -446,7 +447,7 @@ function displayResponse(response,tab){
   // Result edit snapshots stay in memory; write approval tokens never belong to tabs.
   tab.response={inputType:response.inputType,sql:response.sql,pageSql:response.pageSql,formattedSql:response.formattedSql,message:response.message,result:response.result,export:response.export,hasPreview:Boolean(response.preview)};
   tab.status='success';if(response.sql)tab.sql=response.sql;
-  if(!tab.table)tab.title=response.export?'INSERT 추출 '+tab.number:response.inputType==='natural'?'자연어 조회 '+tab.number:'SQL 조회 '+tab.number;
+  if(!tab.table)tab.title=response.export?(response.export.migration?'마이그레이션 SQL ':'INSERT 추출 ')+tab.number:response.inputType==='natural'?'자연어 조회 '+tab.number:'SQL 조회 '+tab.number;
   renderResultTabs();
   if(response.preview)showPreview(response.preview);
   notice(response.historyWarning||response.result?.auditWarning||(response.preview?'변경 미리보기입니다. 아직 적용하지 않았습니다.':'요청을 처리했습니다.'));
@@ -454,7 +455,7 @@ function displayResponse(response,tab){
 $('export-download').onclick=()=>{
   const output=activeResult()?.response?.export;if(!output)return;
   const url=URL.createObjectURL(new Blob([output.script],{type:'application/sql;charset=utf-8'}));
-  const link=document.createElement('a');link.href=url;link.download='db-workbench-export.sql';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const link=document.createElement('a');link.href=url;link.download=output.filename||'db-workbench-export.sql';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 // Paging re-runs the tab's validated SQL with an offset; rows never go to the AI.
 function pageResult(direction){

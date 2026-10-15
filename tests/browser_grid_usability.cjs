@@ -43,6 +43,12 @@ await page.locator('#'+exportId).locator('..').locator('.close-result-tab').clic
 await page.fill('#conversation-input','다른 도메인을 텍스트로 뽑아줘');await page.click('#run-conversation');await idle();assert.equal(executes,prior+2);
 // NULL and embedded TSV delimiters survive row copy without row-number metadata.
 await submit('SELECT id, NULL AS nil, customer AS quoted FROM main.orders WHERE id=1');await page.locator('tbody .grid-row-header').first().click();const copied=await copy();assert.deepEqual(copied.typed.rows,[['1',null,'\t\n"']]);assert.equal(copied.text,'1\t\t"\t\n"""');
+// Migration request: DDL + INSERT file, labelled and named as a migration, never applied.
+await submit('genai 52 도메인 마이그레이션 SQL 파일로 줘');
+assert.match(await page.locator('#result-tabs [aria-selected="true"]').innerText(),/마이그레이션 SQL/);
+assert.equal(await page.locator('#export-download').getAttribute('aria-label'),'마이그레이션 .sql 저장');assert.match(await page.locator('#result-edit-hint').innerText(),/^DDL \+ INSERT/);
+const [download]=await Promise.all([page.waitForEvent('download'),page.click('#export-download')]);assert.equal(download.suggestedFilename(),'db-workbench-migration.sql');
+// Script content is replaced by this file's /execute route; the unit test covers DDL ordering.
 // Paging: next/previous 500 rows re-run the same SQL with an offset.
 await submit('SELECT a.id AS a_id, b.id AS b_id FROM main.orders a, main.orders b ORDER BY a.id, b.id');
 assert.equal(await page.locator('#result-pager').isVisible(),true);assert.match(await page.locator('#page-range').innerText(),/1–500행 · 다음 행 있음/);assert.equal(await page.locator('#page-prev').isDisabled(),true);

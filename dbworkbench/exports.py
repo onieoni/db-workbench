@@ -1,4 +1,5 @@
 """Read-only table export plans and application-owned INSERT serialization."""
+import re
 import math
 import time
 from datetime import date, datetime, time as daytime, timedelta
@@ -99,7 +100,7 @@ def prepare(app,cid,plan):
         prepared.append({'schema':key[0],'table':key[1],'tree':tree,'meta':known[key],'sql':tree.sql(dialect=dialect)})
     return c,prepared
 
-def run(app,cid,plan):
+def run(app,cid,plan,migration=False):
     from . import database
     c,prepared=prepare(app,cid,plan);binding=app.lookups.binding(cid);engine=c['engine'];dialect='mysql' if engine=='mariadb' else 'postgres'
     from .diagnostics import tables
@@ -155,6 +156,39 @@ def run(app,cid,plan):
             check()
     except ValueError:raise
     except Exception:raise ValueError('테이블별 추출 조회에 실패했습니다. 조회 조건·자료형·DB 상태를 확인하세요. 부분 파일은 생성하지 않았습니다.') from None
+    if migration:
+        header,ddl_rows=migration_header(app,cid,c,prepared)
+        if len((header+'\n'.join(r[1] for r in ddl_rows+rows)).encode('utf-8'))>MAX_BYTES:raise ValueError('마이그레이션 파일 크기 한도를 초과했습니다. 범위를 줄여 주세요.')
+        rows=ddl_rows+rows
     script=header+('\n'.join(row[1] for row in rows)+'\n' if rows else '')
-    return {'result':{'columns':['table','insert_sql'],'rows':rows,'rowCount':len(rows),'truncated':False},
-            'export':{'script':script,'filename':'db-workbench-export.sql','tables':summary,'engine':engine}}
+    return {'result':{'columns':['table','sql' if migration else 'insert_sql'],'rows':rows,'rowCount':len(rows)-(len(ddl_rows) if migration else 0),'truncated':False},
+            'export':{'script':script,'filename':'db-workbench-migration.sql' if migration else 'db-workbench-export.sql','tables':summary,'engine':engine,'migration':migration}}
+
+
+def migration_ddl(text,schema,engine):
+    """Make stored DDL idempotent and qualified with the source schema, matching the INSERT statements."""
+    text=text.rstrip().rstrip(';')
+    if engine=='mariadb':
+        # SHOW CREATE TABLE omits the database; qualify it like the INSERTs below.
+        text=re.sub(r'^CREATE TABLE ','CREATE TABLE IF NOT EXISTS '+quoted(schema,engine)+'.',text,count=1)
+        return text+';'
+    text=re.sub(r'^CREATE TABLE ','CREATE TABLE IF NOT EXISTS ',text,count=1)
+    return re.sub(r'^CREATE (UNIQUE )?INDEX ',lambda m:'CREATE '+(m.group(1) or '')+'INDEX IF NOT EXISTS ',text,flags=re.M)+(';' if not text.endswith(';') else '')
+
+
+def migration_header(app,cid,c,prepared):
+    snapshot=app.store.read(cid,'ddl',{});tables=snapshot.get('tables',{});engine=c['engine'];ddl_rows=[];seen=set()
+    for item in prepared:
+        key=item['schema']+'.'+item['table']
+        if key in seen:continue
+        seen.add(key);entry=tables.get(key,{})
+        if 'ddl' not in entry:raise ValueError(key+' 테이블의 DDL이 없습니다. 탐색기에서 테이블 목록을 갱신(↻)한 뒤 다시 요청하세요.')
+        ddl_rows.append([key,migration_ddl(entry['ddl'],item['schema'],engine)])
+    schemas=sorted({item['schema'] for item in prepared})
+    header=('-- DB Workbench migration file ('+engine+' source). Nothing was applied to any database.\n'
+            '-- Contents: CREATE TABLE IF NOT EXISTS for each table (DDL collected '+str(snapshot.get('collectedAt'))+'), then INSERT rows.\n'
+            '-- Source schema(s): '+', '.join(schemas)+'. If the target uses another schema/database name, replace it before running.\n'
+            '-- Review before running on the target: engine and version differences (this DDL is '+engine+' syntax), existing tables and rows,\n'
+            '--   foreign key order, triggers, AUTO_INCREMENT/sequence values and character sets.\n')
+    if engine=='mariadb':header+='-- Requires normal string escaping: NO_BACKSLASH_ESCAPES must be disabled on the destination.\n'
+    return header,ddl_rows

@@ -64,6 +64,8 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         if '--no-model' in sys.argv:raise ValueError(providers.NO_MODEL)
         count[0]+=1
         if question=='도메인 후보들 확인해줘':return {'text':'후보 확인','sql':'SELECT domain_id, domain_name, domain_alias FROM main.domain_master','lookup':True}
+        if question=='genai 52 도메인 마이그레이션 SQL 파일로 줘':
+            return {'text':'마이그레이션 파일을 만듭니다.','sql':None,'lookup':False,'exportPlan':[{'schema':'main','table':'genai','sql':'SELECT * FROM main.genai WHERE domain_id=52'}]}
         if question=='at 도메인 genai 데이터를 INSERT 쿼리로 뽑아줘':
             if 'INTERMEDIATE LOOKUP EVIDENCE' in context['text']:
                 return {'text':'도메인 52의 INSERT 문장을 생성합니다.','sql':None,'lookup':False,'exportPlan':[{'schema':'main','table':'genai','sql':'SELECT * FROM main.genai WHERE domain_id=52'}]}

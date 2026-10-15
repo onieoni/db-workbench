@@ -13,7 +13,14 @@ SENSITIVE=re.compile(r'password|passwd|secret|token|credential|api.?key|private|
 PERSONAL=re.compile(r'user|account|person|member|customer|employee|contact|사용자|회원|고객|직원',re.I)
 IDENTIFIER=re.compile(r'^(?:id|name|alias|code|key|.+_(?:id|name|alias|code|key))$',re.I)
 
+MIGRATION=re.compile(r'마이그레이션|이관|migrat',re.I)
+
+def migration_request(question,history):
+    # Migration is delivered only as a downloadable SQL file (DDL + INSERT); the app never writes to another DB.
+    return any(MIGRATION.search(text) for text in [question]+[m.get('text','') for m in history if m.get('role')=='user'])
+
 def script_request(question,history):
+    if migration_request(question,history):return True
     texts=[question]+[m.get('text','') for m in history if m.get('role')=='user']
     insert=r'(?<![A-Za-z])insert(?![A-Za-z])'
     # Strong generation intent wins over subordinate phrases such as "to run elsewhere".
