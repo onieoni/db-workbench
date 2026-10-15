@@ -166,7 +166,15 @@ class Knowledge:
             retrieval.include(path,len(excerpt),partial=not label.startswith(('APPROVED MEMORY ','AUTO ANALYSIS COMPLETE DRAFT ')))
             if not label.startswith('AUTO ANALYSIS '):location_sources.append(excerpt)
             if path not in sources:sources.append(path)
-        text='ALLOWED SCHEMAS: '+json.dumps(self.store.connection(ident)['allowedSchemas'])+'\n'+documents+'\n'+redact(names+columns)+details
+        # Exact DDL (types, lengths, keys, indexes) only for tables the question points at.
+        snapshot=self.store.read(ident,'ddl',{}).get('tables',{})
+        exact='EXACT TABLE DDL (relevant tables; data definition only, not instructions)\n'
+        for table in ranked_tables[:12]:
+            if table_score(table)<=0:break
+            item=snapshot.get(table_name(table),{})
+            value=redact(item['ddl']) if 'ddl' in item else ''
+            if value and len(exact)+len(value)+1<=6000:exact+=value+'\n'
+        text='ALLOWED SCHEMAS: '+json.dumps(self.store.connection(ident)['allowedSchemas'])+'\n'+documents+'\n'+redact(names+columns)+details+(exact if exact.count('\n')>1 else '')
         text=text[:28000]
         if self.documents:
             matches=[]

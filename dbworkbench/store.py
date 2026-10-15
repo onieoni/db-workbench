@@ -133,6 +133,7 @@ class Store:
                 self.write(ident,'catalog',{})
             if old and any(old.get(key)!=c.get(key) for key in ('engine','host','port','database','user','allowedSchemas','ssh')):
                 self.write(ident,'schema',{})
+                self.write(ident,'ddl',{})
                 self.write(ident,'messages',[])
             if old and (old.get('sourceRoot')!=c['sourceRoot'] or old.get('sourcePaths')!=c['sourcePaths']):
                 self.write(ident,'source-snapshots',[])

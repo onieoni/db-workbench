@@ -61,6 +61,11 @@ const path=require('node:path');
   assert.match(await page.locator('#request-input').getAttribute('placeholder'),/Tab 또는 →/);
   await page.locator('#request-input').focus();await page.keyboard.press('ArrowRight');assert.equal(await page.inputValue('#request-input'),ghost);
   await page.fill('#request-input','');await page.keyboard.press('Tab');assert.equal(await page.inputValue('#request-input'),ghost);await page.fill('#request-input','');
+  // Tree context menu: read-only DDL from the stored snapshot.
+  await root(maria).locator('.table-row').first().click({button:'right'});await page.getByRole('menuitem',{name:'DDL 보기 · 복사'}).click();
+  await page.locator('#ddl-dialog').waitFor();assert.match(await page.locator('#ddl-body').innerText(),/^CREATE TABLE `/);assert.match(await page.locator('#ddl-title').innerText(),/^main\./);
+  await page.locator('#ddl-dialog [data-close]').click();assert.equal(await page.locator('#ddl-dialog').isVisible(),false);
+  await root(maria).locator('.table-select').first().focus();await page.keyboard.press('Shift+F10');assert.equal(await page.getByRole('menuitem',{name:'DDL 보기 · 복사'}).isVisible(),true);await page.keyboard.press('Escape');
   // Connection order: drag and Alt+arrow both persist through the API and survive a reload; editing keeps the position.
   const order=()=>page.locator('#schema > .connection-branch').evaluateAll(b=>b.map(x=>x.dataset.connection));
   assert.deepEqual(await order(),[maria,pg]);

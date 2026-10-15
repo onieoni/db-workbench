@@ -290,12 +290,20 @@ function renderSchemaTree(root,c,schema,filter){
       const button=node('button',undefined,'table-select'+(selected?' active':''));button.dataset.connection=c.id;button.dataset.schema=t.schema;button.dataset.table=t.name;
       button.append(node('span','▦','tree-icon'),node('span',t.name,'tree-label'));button.title=t.schema+'.'+t.name+' · 처음 100행 조회';button.setAttribute('aria-label',t.schema+'.'+t.name+' 조회');button.setAttribute('aria-pressed',String(selected));
       button.onclick=()=>browseExplorerTable(c.id,t,button);line.append(toggle,button);row.append(line,columns);
+      const tableMenu=e=>treeMenu(e,[['처음 100행 조회',()=>browseExplorerTable(c.id,t,button)],['DDL 보기 · 복사',()=>showDdl(c.id,t)]]);
+      line.oncontextmenu=e=>{e.preventDefault();tableMenu(e);};
+      button.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();const r=button.getBoundingClientRect();tableMenu({clientX:r.left+20,clientY:r.bottom});}});button.title+=' · 우클릭: DDL 보기';
       for(const col of t.columns||[]){const field=node('div',undefined,'column'),pk=(t.primaryKey||[]).includes(col.name);field.append(node('span',(pk?'⚿ ':'· ')+col.name),node('span',col.type));field.title=col.name+' · '+col.type+(pk?' · PRIMARY KEY':'')+(col.nullable?'':' · NOT NULL');columns.append(field);}
       folder.append(row);
     }
   }
   if(filter&&!tables.length)root.append(node('div','일치하는 테이블이 없습니다.','tree-empty'));
 }
+let treeMenuEl=null;
+function treeMenu(e,items){treeMenuEl?.remove();const menu=node('div',undefined,'grid-context-menu');menu.setAttribute('role','menu');menu.style.left=e.clientX+'px';menu.style.top=e.clientY+'px';
+  for(const [label,fn] of items){const item=node('button',label);item.type='button';item.setAttribute('role','menuitem');item.onclick=()=>{menu.remove();treeMenuEl=null;fn();};menu.append(item);}
+  menu.onkeydown=ev=>{if(ev.key==='Escape'){menu.remove();treeMenuEl=null;}};document.body.append(menu);treeMenuEl=menu;menu.firstElementChild.focus();
+  setTimeout(()=>document.addEventListener('pointerdown',ev=>{if(treeMenuEl&&!treeMenuEl.contains(ev.target)){treeMenuEl.remove();treeMenuEl=null;}},{once:true}));}
 function renderScopeChoices(selected){
   const c=state.detail.connection,root=$('scope-options');root.replaceChildren();
   const choices=[...new Set([...(state.detail.catalog?.schemas||[]),...c.allowedSchemas])].sort();
@@ -710,7 +718,11 @@ $('confirm-write').onclick=()=>{
     notice('변경을 적용했습니다. 영향받은 행: '+result.affectedRows+(warning?' · '+warning:''),Boolean(warning));
   });
 };
-$('refresh-schema').onclick=()=>busy($('refresh-schema'),'실제 DB 스키마를 수집하는 중…',async()=>{state.detail.schema=await api(route('/schema'),{});renderSchema();await refreshDetail();notice('스키마를 갱신했습니다.');});
+$('refresh-schema').onclick=()=>busy($('refresh-schema'),'실제 DB 스키마와 DDL을 수집하는 중…',async()=>{const schema=await api(route('/schema'),{});state.detail.schema=schema;renderSchema();await refreshDetail();notice('스키마를 갱신했습니다.'+ddlChangeText(schema.ddlChanges));});
+function ddlChangeText(changes){if(!changes)return '';const parts=[changes.added?.length&&'추가 '+changes.added.length,changes.changed?.length&&'구조 변경 '+changes.changed.length,changes.removed?.length&&'삭제 '+changes.removed.length].filter(Boolean);return parts.length?' DDL: '+parts.join(' · ')+'개 테이블':'';}
+// Read-only DDL viewer from the stored snapshot; no DB query.
+async function showDdl(connectionId,table){try{const r=await api('/connections/'+encodeURIComponent(connectionId)+'/ddl',{schema:table.schema,table:table.name});$('ddl-title').textContent=table.schema+'.'+table.name;$('ddl-meta').textContent='수집 '+formatDate(r.collectedAt)+(r.changed?' · 지난 수집 이후 구조 변경':r.added?' · 새로 추가된 테이블':'');$('ddl-body').textContent=r.ddl;$('ddl-dialog').showModal();}catch(err){notice(err.message,true);}}
+$('ddl-copy').onclick=async()=>{try{await navigator.clipboard.writeText($('ddl-body').textContent);notice('DDL을 복사했습니다.');}catch{const range=document.createRange();range.selectNodeContents($('ddl-body'));const sel=getSelection();sel.removeAllRanges();sel.addRange(range);notice('DDL이 선택되었습니다. ⌘ / Ctrl + C로 복사하세요.');}};
 $('schema-filter').oninput=renderSchema;
 $('refresh-sources').onclick=()=>busy($('refresh-sources'),'참조 문서를 읽고 변경 사항을 확인하는 중…',async()=>{state.detail.sources=await api(route('/sources'),{});renderSources();notice('참조 문서를 갱신했습니다. 개인 노트는 보존됩니다.');});
 $('test-connection').onclick=()=>{

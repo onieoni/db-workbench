@@ -44,9 +44,13 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         dict(schema='main',name='empty_table',primaryKey=['id'],columns=[dict(name='id',type='integer',nullable=False)])]}
     if '--lookups' in sys.argv:
         schema['tables'] += [dict(schema='main',name='domain_master',primaryKey=['domain_id'],columns=[dict(name=n,type='integer' if n=='domain_id' else 'text',nullable=False) for n in ('domain_id','domain_name','domain_alias')]),dict(schema='main',name='genai',primaryKey=[],columns=[dict(name='domain_id',type='integer',nullable=False),dict(name='label',type='text',nullable=True)])]
+    def write_ddl(cid,data):
+        from dbworkbench import ddl
+        tables={t['schema']+'.'+t['name']:{'ddl':'CREATE TABLE `'+t['name']+'` (\n  '+',\n  '.join('`'+c['name']+'` '+c['type'] for c in t['columns'])+'\n)','hash':t['name']} for t in data['tables']}
+        app.store.write(cid,'ddl',ddl.snapshot({},tables,data.get('collectedAt'),len(tables)))
     for engine,name in [('mariadb','테스트 MariaDB'),('postgres','테스트 PostgreSQL')]:
         c=app.store.save_connection(dict(name=name,engine=engine,host='localhost',database='main',allowedSchemas=['main'],allowWrites=True))
-        app.store.write(c['id'],'schema',schema)
+        app.store.write(c['id'],'schema',schema);write_ddl(c['id'],schema)
     @contextlib.contextmanager
     def session(config,password,readonly=True,consistent=False):
         conn=BrowserConnection(dbpath)
@@ -95,6 +99,7 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         selected=app.store.connection(cid)['allowedSchemas']
         result={**schema,'tables':[t for t in schema['tables'] if t['schema'] in selected]}
         app.store.write(cid,'schema',result)
+        write_ddl(cid,result)
         return result
     def discover_scopes(cid):
         result={'schemas':['main','archive'],'collectedAt':schema['collectedAt']}

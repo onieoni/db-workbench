@@ -9,6 +9,7 @@ import time
 from datetime import datetime, timezone, timedelta
 import pymysql
 import sqlglot
+from . import ddl
 from sqlglot import exp
 from sqlglot.optimizer.scope import traverse_scope
 from .sql_policy import analyze
@@ -239,9 +240,13 @@ class Database:
                 for row in items:
                     t=result.get((row['table_schema'],row['table_name']))
                     if t is not None: t[field].append(row)
+            ddl_tables=ddl.collect(conn,c['engine'],records,list(result.values()))
             self._runtime(cid,c,conn,check=False)
         output={'tables':list(result.values()),'collectedAt':now()}
-        self.store.write(cid,'schema',output); return output
+        self.store.write(cid,'schema',output)
+        snap=ddl.snapshot(self.store.read(cid,'ddl',{}),ddl_tables,output['collectedAt'],len(result))
+        self.store.write(cid,'ddl',snap)
+        return {**output,'ddlChanges':snap['changes']}
     def _safe_write(self,c,conn,p):
         schema=p['schema'] or (c['database'] if c['engine']=='mariadb' else (c.get('allowedSchemas') or ['public'])[0])
         table=p['table']

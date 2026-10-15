@@ -55,7 +55,11 @@ class App:
         s=self.store
         self.memory_jobs.recover(cid)
         return {'connection':s.connection(cid),'notes':s.notes(cid),'sources':s.read(cid,'sources',{}),
-                'schema':s.read(cid,'schema',{}),'catalog':s.read(cid,'catalog',{}),'messages':s.read(cid,'messages',[]),'history':s.read(cid,'history',[]),'requests':s.read(cid,'requests',[]),'analysis':self.analysis.status(cid),'memory':self.memory.status(cid),'knowledgeLookup':self.knowledge_lookups.status(cid),'documents':self.documents.status(cid),'dialect':connection_profile(s.connection(cid),s.read(cid,'dialect-runtime',{}))}
+                'schema':s.read(cid,'schema',{}),'catalog':s.read(cid,'catalog',{}),'messages':s.read(cid,'messages',[]),'history':s.read(cid,'history',[]),'requests':s.read(cid,'requests',[]),'analysis':self.analysis.status(cid),'memory':self.memory.status(cid),'knowledgeLookup':self.knowledge_lookups.status(cid),'ddl':self.ddl_summary(cid),'documents':self.documents.status(cid),'dialect':connection_profile(s.connection(cid),s.read(cid,'dialect-runtime',{}))}
+    def ddl_summary(self,cid):
+        snap=self.store.read(cid,'ddl',{});tables=snap.get('tables',{})
+        return {'collectedAt':snap.get('collectedAt'),'count':sum('ddl' in v for v in tables.values()),'errors':sum('error' in v for v in tables.values()),
+                'changes':snap.get('changes',{'added':[],'changed':[],'removed':[]}),'truncated':snap.get('truncated',False)}
     def audit(self,cid,kind,sql,status,**extra):
         with self.store.lock:
             entries=self.store.read(cid,'history',[])
@@ -148,6 +152,14 @@ class App:
             return {'title':document['title'],'body':document['body']}
         if action=='test':return self.db.test(cid)
         if action=='schema':return self.db.schema(cid)
+        if action=='ddl':
+            schema,table=data.get('schema'),data.get('table')
+            if not isinstance(schema,str) or not isinstance(table,str) or schema not in s.connection(cid)['allowedSchemas']:raise ValueError('허용된 스키마의 테이블만 볼 수 있습니다.')
+            snap=s.read(cid,'ddl',{});key=schema+'.'+table;item=snap.get('tables',{}).get(key)
+            if not item:raise ValueError('DDL이 아직 수집되지 않았습니다. 탐색기에서 테이블 목록을 갱신하세요.')
+            if 'error' in item:raise ValueError(item['error'])
+            changes=snap.get('changes',{})
+            return {'ddl':item['ddl'],'collectedAt':snap.get('collectedAt'),'changed':key in changes.get('changed',[]),'added':key in changes.get('added',[])}
         if action=='sources':return self.knowledge.index_sources(cid)
         if action=='notes':return s.save_note(cid,data.get('title',''),data.get('body',''),data.get('id'))
         if action=='clear-chat':s.write(cid,'messages',[]);return {'ok':True}
