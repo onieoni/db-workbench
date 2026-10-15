@@ -124,7 +124,10 @@ class Store:
             elif old.get('savePassword'):
                 self._keychain_call('delete_password',ident)
             self._passwords[ident] = password
-            configs = [v for v in self._configs() if v['id'] != ident]; configs.append(c)
+            # Edits keep the user's explorer order; new connections go last.
+            configs = self._configs(); index = next((i for i,v in enumerate(configs) if v['id'] == ident), None)
+            if index is None: configs.append(c)
+            else: configs[index] = c
             self._save(self.root/'connections.json', configs)
             if old and any(old.get(key)!=c.get(key) for key in ('engine','host','port','database','user','ssh','tls','caFile')):
                 self.write(ident,'catalog',{})
@@ -135,6 +138,23 @@ class Store:
                 self.write(ident,'source-snapshots',[])
                 self.write(ident,'sources',{'files':[],'changed':[],'removed':[],'indexedAt':None})
             return self._public(c)
+    def preferences(self):
+        with self.lock: return self._load(self.root/'preferences.json', {})
+    def save_preferences(self, data):
+        # Layout-only values; never connection details or credentials.
+        width = data.get('sidebarWidth') if isinstance(data, dict) else None
+        if isinstance(width, bool) or not isinstance(width, int) or not 220 <= width <= 640: raise ValueError('탐색기 너비는 220–640px입니다.')
+        with self.lock:
+            prefs = self._load(self.root/'preferences.json', {}); prefs['sidebarWidth'] = width
+            self._save(self.root/'preferences.json', prefs); return prefs
+    def reorder_connections(self, ids):
+        with self.lock:
+            configs = self._configs()
+            if not isinstance(ids, list) or len(ids) != len(configs) or set(ids) != {c['id'] for c in configs}:
+                raise ValueError('연결 목록이 변경되었습니다. 새로고침 후 다시 시도하세요.')
+            by_id = {c['id']: c for c in configs}
+            self._save(self.root/'connections.json', [by_id[i] for i in ids])
+            return [self._public(by_id[i]) for i in ids]
     def password(self, ident):
         self._id(ident)
         with self.lock:

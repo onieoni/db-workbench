@@ -11,7 +11,7 @@ function resizeRequestInput(){
   const height=Math.min(280,Math.max(88,editor.scrollHeight));
   editor.style.height=height+'px';editor.style.overflowY=editor.scrollHeight>height?'auto':'hidden';
 }
-const memoryPanel=MemoryPanel.attach({api,onNotice:notice,onClarify:async requestId=>{const cid=state.active,version=selectionVersion,revision=state.detail?.connection.revision;await refreshDetail();if(cid!==state.active||version!==selectionVersion||revision!==state.detail?.connection.revision)return;conversation.follow({contextRequestId:requestId,viewContext:null});document.querySelectorAll('[data-memory-request]').forEach(el=>memoryPanel.renderRequest(el.dataset.memoryRequest,el));},isBlocked:()=>state.busy||state.loadingConnection,onSnapshot:(cid,snapshot)=>{if(state.detail?.connection.id===cid)state.detail.memory=snapshot;}});
+const memoryPanel=MemoryPanel.attach({api,onNotice:notice,onClarify:async requestId=>{const cid=state.active,version=selectionVersion,revision=state.detail?.connection.revision;await refreshDetail();if(cid!==state.active||version!==selectionVersion||revision!==state.detail?.connection.revision)return;switchToQuery();conversation.follow({contextRequestId:requestId,viewContext:null});notice('오른쪽 대화에서 확인 질문에 답해주세요. 답변으로 정리된 기억은 다시 승인한 뒤 사용합니다.');document.querySelectorAll('[data-memory-request]').forEach(el=>memoryPanel.renderRequest(el.dataset.memoryRequest,el));},isBlocked:()=>state.busy||state.loadingConnection,onSnapshot:(cid,snapshot)=>{if(state.detail?.connection.id===cid)state.detail.memory=snapshot;}});
 const conversation=ConversationPanel.attach({
   onLayout:resizeRequestInput,
   onResult:id=>{if(state.busy||state.loadingConnection)return;const _rt=state.resultTabs.find(t=>t.id===id);if(_rt&&_rt.connectionId!==state.active)return;state.activeResultId=id;renderResultTabs();},
@@ -206,6 +206,10 @@ async function browseExplorerTable(connectionId,table,button){
   if(!current||!state.detail.connection.allowedSchemas.includes(current.schema)){notice('테이블 목록이 변경되었습니다. 목록을 갱신한 뒤 다시 선택하세요.',true);return;}
   return browseTable(current,button);
 }
+async function reorderConnections(ids,focusId){
+  try{const result=await api('/connections/order',{ids});state.connections=result.connections;renderConnections();$('schema').querySelector('.connection-branch[data-connection="'+CSS.escape(focusId)+'"]>summary')?.focus();}
+  catch(err){notice(err.message,true);await loadState();}
+}
 function renderSchema(){
   syncCompletion();
   const active=state.detail?.connection;
@@ -218,13 +222,19 @@ function renderSchema(){
   $('select-scopes').textContent=active?.engine==='postgres'?'스키마 선택':'DB 선택';
   $('select-scopes').disabled=!active;$('open-analysis').disabled=!active;
   const schema=state.detail?.schema||{};$('schema-date').textContent=schema.collectedAt?'갱신 '+formatDate(schema.collectedAt):'';
-  const root=$('schema'),scroll=$('table-sidebar').closest('.sidebar').scrollTop,filter=$('schema-filter').value.trim().toLowerCase();root.replaceChildren();
+  const root=$('schema'),scroll=$('table-sidebar').scrollTop,filter=$('schema-filter').value.trim().toLowerCase();root.replaceChildren();
   for(const c of state.connections){
     const cached=explorerCache.get(c.id),branch=treeBranch(c.name,'connection-root','connection-branch',undefined,!!filter&&!!cached,c.id);
     branch.dataset.connection=c.id;branch.classList.toggle('query-target',c.id===state.active);
     const summary=branch.querySelector('summary');summary.title=c.name+' · '+(c.engine==='postgres'?'PostgreSQL':'MariaDB')+' · '+(c.company||'개인')+' / '+(c.project||'기본 프로젝트');
     summary.append(node('small',c.id===state.active?'조회 대상':c.engine==='postgres'?'PG':'MY','connection-target-badge'));
     summary.addEventListener('click',()=>{if(branch.open&&!explorerCache.has(c.id))loadExplorer(c.id);});
+    summary.draggable=true;summary.setAttribute('aria-keyshortcuts','Alt+ArrowUp Alt+ArrowDown');summary.title+=' · 드래그 또는 Alt+↑/↓로 순서 변경';
+    summary.ondragstart=e=>{e.dataTransfer.setData('application/x-dbw-connection',c.id);e.dataTransfer.effectAllowed='move';};
+    branch.ondragover=e=>{if(!e.dataTransfer.types.includes('application/x-dbw-connection'))return;e.preventDefault();const r=summary.getBoundingClientRect();branch.dataset.drop=e.clientY<r.top+r.height/2?'before':'after';};
+    branch.ondragleave=()=>delete branch.dataset.drop;
+    branch.ondrop=e=>{const id=e.dataTransfer.getData('application/x-dbw-connection'),place=branch.dataset.drop;delete branch.dataset.drop;if(!id||id===c.id)return;e.preventDefault();const ids=state.connections.map(x=>x.id).filter(x=>x!==id);ids.splice(ids.indexOf(c.id)+(place==='after'?1:0),0,id);reorderConnections(ids,id);};
+    summary.addEventListener('keydown',e=>{if(!e.altKey||!['ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();const ids=state.connections.map(x=>x.id),i=ids.indexOf(c.id),j=i+(e.key==='ArrowUp'?-1:1);if(j<0||j>=ids.length)return;ids.splice(i,1);ids.splice(j,0,c.id);reorderConnections(ids,c.id);});
     root.append(branch);
     if(explorerLoads.has(c.id)){branch.append(node('div','테이블 정보를 불러오는 중…','tree-empty'));continue;}
     if(!cached){
@@ -240,7 +250,7 @@ function renderSchema(){
     }
     renderSchemaTree(branch,c,cached.schema,filter);
   }
-  $('table-sidebar').closest('.sidebar').scrollTop=scroll;
+  $('table-sidebar').scrollTop=scroll;
 }
 function renderSchemaTree(root,c,schema,filter){
   const postgres=c.engine==='postgres',all=(schema.tables||[]).filter(t=>c.allowedSchemas.includes(t.schema)),tables=all.filter(t=>(t.schema+'.'+t.name).toLowerCase().includes(filter));
@@ -675,5 +685,12 @@ $('test-connection').onclick=()=>{
 $('new-note').onclick=()=>{$('note-form').reset();$('note-title').focus();};
 $('note-form').onsubmit=event=>{event.preventDefault();busy(event.submitter,'개인 노트를 저장하는 중…',async()=>{const body={title:$('note-title').value,body:$('note-body').value};if($('note-id').value)body.id=$('note-id').value;const saved=await api(route('/notes'),body);await refreshDetail();renderNotes();$('note-id').value=saved.id;$('note-title').value=saved.title;$('note-body').value=saved.body;notice('개인 노트를 저장했습니다.');});};
 $('refresh-history').onclick=()=>busy($('refresh-history'),'실행 기록을 가져오는 중…',async()=>{await refreshDetail();notice('실행 기록을 갱신했습니다.');});
+// Explorer width is stored in the app data folder: the desktop app uses a new port (origin) each launch, so localStorage would not survive.
+const sidebarWidth=(()=>{const handle=$('sidebar-resize'),min=220,max=()=>Math.max(min,Math.min(640,Math.floor(window.innerWidth*.5)));
+  const apply=(w,save)=>{w=Math.round(Math.max(min,Math.min(max(),w)));document.documentElement.style.setProperty('--sidebar-width',w+'px');handle.setAttribute('aria-valuenow',String(w));if(save)api('/preferences',{sidebarWidth:w}).catch(err=>notice('탐색기 너비를 저장하지 못했습니다: '+err.message,true));};
+  let drag=null;handle.onpointerdown=e=>{if(e.button!==0)return;drag={x:e.clientX,w:handle.parentElement.getBoundingClientRect().width};handle.setPointerCapture(e.pointerId);e.preventDefault();};
+  handle.onpointermove=e=>{if(drag)apply(drag.w+e.clientX-drag.x,false);};handle.onpointerup=e=>{if(!drag)return;apply(drag.w+e.clientX-drag.x,true);drag=null;};
+  handle.onkeydown=e=>{if(!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();apply(handle.parentElement.getBoundingClientRect().width+(e.key==='ArrowRight'?16:-16),true);};
+  return {restore(prefs){if(prefs?.sidebarWidth)apply(prefs.sidebarWidth,false);else handle.setAttribute('aria-valuenow',String(Math.round(handle.parentElement.getBoundingClientRect().width)));}};})();
 // Start with no DB selected; the user picks one from the explorer or the connection dropdown.
-(async()=>{try{await loadState();}catch(err){notice('앱을 불러오지 못했습니다: '+err.message,true);}finally{document.documentElement.dataset.loaded='true';}})();
+(async()=>{try{await loadState();sidebarWidth.restore(state.preferences);}catch(err){notice('앱을 불러오지 못했습니다: '+err.message,true);}finally{document.documentElement.dataset.loaded='true';}})();

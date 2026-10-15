@@ -8,7 +8,9 @@ const assert=require('node:assert/strict'),path=require('node:path');
   const idle=()=>page.waitForFunction(()=>document.querySelector('#workspace').getAttribute('aria-busy')==='false');await idle();
   await page.fill('#request-input','고객 조회 위치를 기억해줘');await page.click('#run-request');await idle();
   const answer=()=>page.locator('#conversation-messages').getByRole('button',{name:'질문에 답하기',exact:true}).first();
-  await answer().click();await page.waitForFunction(()=>document.querySelector('#conversation-messages').innerText.includes('확인 질문:'));
+  // The same button on the knowledge tab must visibly open the conversation instead of doing nothing.
+  await page.click('[data-tab="knowledge"]');await page.locator('#memory-candidates').getByRole('button',{name:'질문에 답하기',exact:true}).first().click();await idle();
+  await page.waitForFunction(()=>!document.querySelector('#tab-query').hidden&&document.querySelector('#conversation-messages').innerText.includes('확인 질문:')&&document.activeElement?.id==='conversation-input');
   await page.fill('#conversation-input','항상 orders에서 조회해');await page.click('#run-conversation');await idle();
   assert.match(await page.locator('#conversation-messages').innerText(),/확인 질문 문맥 연결됨/);
   // An old clarification response must not clear another DB's draft or anchor.

@@ -23,6 +23,22 @@ class HTTPTests(unittest.TestCase):
   c=json.load(self.request('/api/connections',{'host':'localhost','database':'test'}))
   with self.assertRaises(urllib.error.HTTPError) as e:self.request('/api/connections/'+c['id']+'/query',{'sql':'DELETE FROM t WHERE id=1'})
   self.assertEqual(e.exception.code,400)
+ def test_connection_order_persists_and_edit_keeps_position(self):
+  ids=[json.load(self.request('/api/connections',{'name':n,'host':'localhost','database':'test'}))['id'] for n in 'abc']
+  order=[ids[2],ids[0],ids[1]]
+  self.assertEqual([c['id'] for c in json.load(self.request('/api/connections/order',{'ids':order}))['connections']],order)
+  self.request('/api/connections',{'id':ids[0],'name':'renamed','host':'localhost','database':'test'})
+  state=json.load(self.request('/api/state'));self.assertEqual([c['id'] for c in state['connections']],order);self.assertEqual(state['connections'][1]['name'],'renamed')
+  for bad in [order[:2],[ids[0]]*3,order+['x'],'abc',None]:
+   with self.subTest(bad=bad),self.assertRaises(urllib.error.HTTPError) as e:self.request('/api/connections/order',{'ids':bad})
+   self.assertEqual(e.exception.code,400)
+  self.assertEqual([c['id'] for c in json.load(self.request('/api/state'))['connections']],order)
+ def test_sidebar_width_preference(self):
+  self.assertEqual(json.load(self.request('/api/state'))['preferences'],{})
+  self.request('/api/preferences',{'sidebarWidth':360});self.assertEqual(json.load(self.request('/api/state'))['preferences'],{'sidebarWidth':360})
+  for bad in [100,700,'360',True,None]:
+   with self.subTest(bad=bad),self.assertRaises(urllib.error.HTTPError) as e:self.request('/api/preferences',{'sidebarWidth':bad})
+   self.assertEqual(e.exception.code,400)
  def test_unknown_routes_and_bad_json(self):
   with self.assertRaises(urllib.error.HTTPError) as e:self.request('/api/not-here')
   self.assertEqual(e.exception.code,404)

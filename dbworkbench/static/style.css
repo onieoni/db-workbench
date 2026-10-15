@@ -333,3 +333,10 @@ button.feedback-icon:hover,button.feedback-icon:focus-visible{color:#d9dee5;back
 @media(max-width:700px){.sidebar{overflow:visible}.sidebar>#table-sidebar{overflow:visible}}
 /* Nothing below the pinned composer on the query tab, so it also touches the bottom at the end of the page. */
 main:has(#workspace:not([hidden]) #tab-query:not([hidden])){padding-bottom:0}main:has(#workspace:not([hidden]) #tab-query:not([hidden]))>footer{display:none}
+/* Explorer width handle and connection reordering */
+.shell{grid-template-columns:var(--sidebar-width,282px) minmax(0,1fr)}
+@media(max-width:1150px) and (min-width:701px){.shell{grid-template-columns:var(--sidebar-width,250px) minmax(0,1fr)}}
+.sidebar-resize{position:absolute;top:0;right:-3px;width:7px;height:100%;cursor:col-resize;z-index:5;touch-action:none}
+.sidebar-resize:hover,.sidebar-resize:focus-visible{background:#4c9bdf55;outline:none}
+#schema>.connection-branch[data-drop=before]>summary{box-shadow:inset 0 2px 0 #5c9ed5}#schema>.connection-branch[data-drop=after]>summary{box-shadow:inset 0 -2px 0 #5c9ed5}
+@media(max-width:700px){.sidebar-resize{display:none}}

@@ -368,13 +368,17 @@ class Handler(BaseHTTPRequestHandler):
                     filename,body=a.updates.download(data.get('version'))
                     self.respond(200,body,'application/zip',filename=filename);return
                 if path=='/api/state' and self.command=='GET':
-                    self.respond(200,{'connections':a.store.connections(),'providers':providers.available(),'defaultSource':DEFAULT_SOURCE});return
+                    self.respond(200,{'connections':a.store.connections(),'providers':providers.available(),'defaultSource':DEFAULT_SOURCE,'preferences':a.store.preferences()});return
                 if path=='/api/connections/test' and self.command=='POST':
                     with a.connection_lock(data.get('id','new')): result=a.test_connection(data)
                     self.respond(200,result);return
                 if path=='/api/connections' and self.command=='POST':
                     with a.connection_lock(data.get('id','new')): result=a.store.save_connection(data)
                     self.respond(200,result);return
+                if path=='/api/preferences' and self.command=='POST':
+                    self.respond(200,a.store.save_preferences(data));return
+                if path=='/api/connections/order' and self.command=='POST':
+                    self.respond(200,{'connections':a.store.reorder_connections(data.get('ids'))});return
                 parts=path.strip('/').split('/')
                 if len(parts) in (3,4) and parts[:2]==['api','connections']:
                     cid=parts[2]
