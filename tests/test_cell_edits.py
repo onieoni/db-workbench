@@ -305,6 +305,52 @@ class CellEditTests(unittest.TestCase):
                 with self.assertRaises(ValueError):self.db.confirm(self.cid,p['token'])
                 with sqlite3.connect(self.file) as conn:conn.execute('UPDATE items SET id=?,status=? WHERE tenant=?',(9007199254740993,'old',self.tenant))
 
+    def ops(self,changes=(),deletes=(),inserts=(),result=None):
+        result=result or self.query()
+        return self.app.action(self.cid,'grid-preview',{'editToken':result['edit']['token'],'changes':list(changes),'deletes':list(deletes),'inserts':list(inserts)})
+
+    def new_row(self,**values):
+        return {'values':[dict(column=k,value=v,isNull=False) for k,v in values.items()]}
+
+    def test_delete_insert_and_update_preview_then_one_transaction(self):
+        for engine in ('mariadb','postgres'):
+            with self.subTest(engine=engine):
+                self.store.save_connection({'id':self.cid,'engine':engine,'allowedSchemas':['main']})
+                self.store.write(self.cid,'schema',self.metadata)
+                before=self.rows()
+                p=self.ops([self.change(0,'status','edited')],[1],[self.new_row(tenant='new',id='7',status='fresh')])
+                self.assertEqual(self.rows(),before,'preview never writes')
+                self.assertEqual(p['rowCount'],3);self.assertIn('DELETE FROM',p['sql']);self.assertIn('INSERT INTO',p['sql'])
+                self.assertIn(['새 행 1','status','','fresh'],p['rows']);self.assertTrue(any(r[3]=='삭제' for r in p['rows']))
+                self.assertEqual(self.app.action(self.cid,'confirm',{'token':p['token']})['affectedRows'],3)
+                after={(r[0],r[1]):r[2] for r in self.rows()}
+                self.assertEqual(after,{(self.tenant,9007199254740993):'edited',('new',7):'fresh'})
+                with sqlite3.connect(self.file) as conn:
+                    conn.execute("DELETE FROM items WHERE tenant='new'");conn.execute("UPDATE items SET status='old' WHERE tenant=?",(self.tenant,))
+                    conn.execute("INSERT INTO items VALUES ('other',9007199254740993,'untouched',6,'2.50',0,'value',X'78797A','2026-10-02')")
+
+    def test_delete_rechecks_row_and_insert_failure_rolls_back_delete(self):
+        p=self.ops(deletes=[1])
+        with sqlite3.connect(self.file) as conn:conn.execute("UPDATE items SET qty=9 WHERE tenant='other'")
+        with self.assertRaisesRegex(ValueError,'미리보기 이후'):self.db.confirm(self.cid,p['token'])
+        self.assertEqual(len(self.rows()),2)
+        # status is NOT NULL and omitted: the DB rejects the insert and the earlier delete is rolled back.
+        p=self.ops(deletes=[0],inserts=[self.new_row(tenant='new',id='8')])
+        with self.assertRaises(Exception):self.db.confirm(self.cid,p['token'])
+        self.assertEqual(len(self.rows()),2)
+
+    def test_row_operations_reject_invalid_requests_before_approval(self):
+        r=self.query()
+        cases=[dict(deletes=[0],inserts=[self.new_row(tenant='other',id='9007199254740993',status='x')]),
+               dict(inserts=[self.new_row(tenant='a',id='1',status='x'),self.new_row(tenant='a',id='1',status='y')]),
+               dict(changes=[self.change(0,'status','x')],deletes=[0]),dict(deletes=[0,0]),dict(deletes=[5]),dict(deletes=[True]),
+               dict(inserts=[{'values':[]}]),dict(inserts=[self.new_row(payload='x')]),dict(inserts=[self.new_row(id='abc')]),
+               dict(inserts=[{'values':[dict(column='status',value='a',isNull=False),dict(column='status',value='b',isNull=False)]}]),
+               dict(inserts=[self.new_row(status='x')]*101)]
+        for case in cases:
+            with self.subTest(case=str(case)[:80]),self.assertRaises(ValueError):self.ops(result=r,**case)
+        self.assertFalse(self.db.pending.items)
+
     def test_batch_late_constraint_failure_rolls_back_earlier_row(self):
         with sqlite3.connect(self.file) as conn:conn.execute('CREATE UNIQUE INDEX unique_status ON items(status)')
         before=self.rows();p=self.batch([self.change(0,'status','same'),self.change(1,'status','same')])

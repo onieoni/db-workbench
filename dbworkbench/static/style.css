@@ -350,3 +350,9 @@ main:has(#workspace:not([hidden]) #tab-query:not([hidden])){padding-bottom:0}mai
 .knowledge-sql{margin:6px 0;padding:8px;border-radius:6px;background:#161b20;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .knowledge-result table{border-collapse:collapse;font-size:12px;margin-top:6px}.knowledge-result th,.knowledge-result td{border:1px solid var(--line);padding:4px 8px;text-align:left}
 .knowledge-thread form{display:flex;gap:8px;align-items:flex-end}.knowledge-thread textarea{flex:1;resize:vertical}
+/* Row delete / add in the result grid */
+.result-grid tr.grid-deleted td{text-decoration:line-through;color:#c98b84;background:#3a2626}.result-grid tr.grid-deleted .grid-row-header{color:#e39b92}
+.result-grid tr.grid-added td{background:#22342a}.result-grid tr.grid-added .grid-row-header{color:#7fcf9a;font-weight:600}
+.result-grid td.grid-default .grid-cell-value{color:#7d8b98;font-style:italic}
+.grid-context-menu{position:fixed;z-index:60;display:flex;flex-direction:column;min-width:150px;padding:4px;border:1px solid #4a5561;border-radius:8px;background:#2a3036;box-shadow:0 8px 24px #0006}
+.grid-context-menu button{border:0;background:transparent;text-align:left;padding:7px 10px;font-size:12px;border-radius:5px}.grid-context-menu button:hover,.grid-context-menu button:focus-visible{background:#3a4652;outline:none}

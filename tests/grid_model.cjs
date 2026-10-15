@@ -15,4 +15,14 @@ const quoted=[['a\tb','two\nlines','say "yes"',''],['','plain','\r\n','tail']];
 assert.deepEqual(parseTSV(formatTSV(quoted)),quoted);
 assert.deepEqual(parseTSV(''),[['']]);assert.throws(()=>parseTSV('"unclosed'));
 d.discard();assert.equal(d.changes().length,0);assert.equal(d.value(0,2),null);assert.equal(d.value(1,2),'');
-console.log('Grid model: atomic paste validation, exact values, undo/redo, NULL/empty and TSV roundtrip passed');
+// Row delete / add: undoable, deleted rows reject edits, new rows only send typed values.
+const g=new Draft([['1','a',null],['2','b','']],columns,editable);
+g.set([{r:0,c:1,value:'edited'}]);g.toggleDelete([1]);assert.throws(()=>g.set([{r:1,c:1,value:'x'}]));
+const n=g.addRow();assert.equal(n,2);assert.equal(g.value(n,0),undefined);g.set([{r:n,c:0,value:'3'},{r:n,c:2,value:null}]);
+assert.deepEqual(g.changes(),[{rowIndex:0,column:'name',value:'edited',isNull:false}]);
+assert.deepEqual(g.rowOps(),{deletes:[1],inserts:[{values:[{column:'id',value:'3',isNull:false},{column:'optional',value:'',isNull:true}]}]});assert.equal(g.dirty(),3);
+g.toggleDelete([n]);assert.deepEqual(g.rowOps().inserts,[],'deleting a new row drops it');g.undo();assert.equal(g.rowOps().inserts.length,1);
+g.toggleDelete([1]);assert.deepEqual(g.rowOps().deletes,[],'toggle restores');g.undo();assert.deepEqual(g.rowOps().deletes,[1]);
+g.undo();assert.equal(g.added,1);assert.deepEqual(g.rowOps().inserts,[{values:[]}],'undo removes typed values first');g.undo();assert.equal(g.added,0);g.redo();assert.equal(g.added,1);
+g.discard();assert.equal(g.dirty(),0);assert.equal(g.rows(),2);
+console.log('Grid model: atomic paste validation, exact values, undo/redo, NULL/empty, TSV roundtrip and row delete/add passed');

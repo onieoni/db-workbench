@@ -18,26 +18,49 @@ const ResultGrid=(()=>{
     if(row.length||field||!rows.length||!/[\r\n]$/.test(text)){row.push(field);rows.push(row);}
     return rows;
   }
+  // Rows past base.length are new rows (undefined cell = DB default); deleted holds row indices. Undo covers all three.
   class Draft{
-    constructor(values,columns,editable){this.base=values;this.columns=columns;this.meta=new Map(editable.map(c=>[c.name,c]));this.edits=new Map();this.past=[];this.future=[];this.focus={r:0,c:0};this.anchor={r:0,c:0};}
-    value(r,c){const k=r+':'+c;return this.edits.has(k)?this.edits.get(k):this.base[r][c];}
+    constructor(values,columns,editable){this.base=values;this.columns=columns;this.meta=new Map(editable.map(c=>[c.name,c]));this.edits=new Map();this.added=0;this.deleted=new Set();this.past=[];this.future=[];this.focus={r:0,c:0};this.anchor={r:0,c:0};}
+    rows(){return this.base.length+this.added;}
+    isAdded(r){return r>=this.base.length;}
+    value(r,c){const k=r+':'+c;return this.edits.has(k)?this.edits.get(k):this.isAdded(r)?undefined:this.base[r][c];}
+    snap(){return {edits:this.edits,added:this.added,deleted:this.deleted};}
+    restore(s){this.edits=s.edits;this.added=s.added;this.deleted=s.deleted;}
+    commit(next){
+      const rows=new Set([...next.edits.keys()].map(k=>Number(k.split(':')[0])).filter(r=>!next.deleted.has(r)));
+      for(const r of next.deleted)rows.add(r);for(let r=this.base.length;r<this.base.length+next.added;r++)rows.add(r);
+      if(next.edits.size>1000||rows.size>100)throw new Error('한 번에 최대 100행·1,000셀을 변경할 수 있습니다.');
+      if(JSON.stringify([...next.edits]).length>262144)throw new Error('변경 내용은 256KB 이하여야 합니다.');
+      if(JSON.stringify([[...next.edits],next.added,[...next.deleted]])===JSON.stringify([[...this.edits],this.added,[...this.deleted]]))return;
+      this.past.push(this.snap());if(this.past.length>100)this.past.shift();this.future=[];this.restore(next);
+    }
     set(cells){
       const next=new Map(this.edits);
       for(const {r,c,value} of cells){
         const meta=this.meta.get(this.columns[c]);
-        if(!Number.isInteger(r)||!Number.isInteger(c)||!this.base[r]||c<0||c>=this.columns.length||!meta)throw new Error('조회 범위를 벗어나거나 편집할 수 없는 셀이 포함됐습니다.');
+        if(!Number.isInteger(r)||!Number.isInteger(c)||r<0||r>=this.rows()||c<0||c>=this.columns.length||!meta)throw new Error('조회 범위를 벗어나거나 편집할 수 없는 셀이 포함됐습니다.');
+        if(this.deleted.has(r))throw new Error('삭제 예정인 행은 편집할 수 없습니다. 먼저 삭제를 취소하세요.');
         if(value===null?!meta.nullable:typeof value!=='string'||value.length>10000)throw new Error('NULL 허용 여부 또는 셀 길이(최대 10,000자)를 확인하세요.');
-        const k=r+':'+c;if(value===this.base[r][c])next.delete(k);else next.set(k,value);
+        const k=r+':'+c;if(!this.isAdded(r)&&value===this.base[r][c])next.delete(k);else next.set(k,value);
       }
-      if(next.size>1000||new Set([...next.keys()].map(k=>k.split(':')[0])).size>100)throw new Error('한 번에 최대 100행·1,000셀을 변경할 수 있습니다.');
-      if(JSON.stringify([...next]).length>262144)throw new Error('변경 내용은 256KB 이하여야 합니다.');
-      if(JSON.stringify([...next])===JSON.stringify([...this.edits]))return;
-      this.past.push(this.edits);if(this.past.length>100)this.past.shift();this.future=[];this.edits=next;
+      this.commit({...this.snap(),edits:next});
     }
-    undo(){if(this.past.length){this.future.push(this.edits);this.edits=this.past.pop();}}
-    redo(){if(this.future.length){this.past.push(this.edits);this.edits=this.future.pop();}}
-    discard(){this.edits=new Map();this.past=[];this.future=[];}
-    changes(){return [...this.edits].map(([k,value])=>{const [rowIndex,c]=k.split(':').map(Number);return {rowIndex,column:this.columns[c],value:value??'',isNull:value===null};});}
+    addRow(){this.commit({...this.snap(),added:this.added+1});return this.rows()-1;}
+    toggleDelete(rows){
+      const valid=rows.filter(r=>Number.isInteger(r)&&r>=0&&r<this.rows());if(!valid.length)return;
+      const next=new Set(this.deleted),restore=valid.every(r=>next.has(r));for(const r of valid){if(restore)next.delete(r);else next.add(r);}
+      this.commit({...this.snap(),deleted:next});
+    }
+    undo(){if(this.past.length){this.future.push(this.snap());this.restore(this.past.pop());}}
+    redo(){if(this.future.length){this.past.push(this.snap());this.restore(this.future.pop());}}
+    discard(){this.edits=new Map();this.added=0;this.deleted=new Set();this.past=[];this.future=[];}
+    changes(){return [...this.edits].filter(([k])=>{const r=Number(k.split(':')[0]);return !this.isAdded(r)&&!this.deleted.has(r);}).map(([k,value])=>{const [rowIndex,c]=k.split(':').map(Number);return {rowIndex,column:this.columns[c],value:value??'',isNull:value===null};});}
+    rowOps(){
+      const deletes=[...this.deleted].filter(r=>!this.isAdded(r)).sort((a,b)=>a-b),inserts=[];
+      for(let r=this.base.length;r<this.rows();r++){if(this.deleted.has(r))continue;const values=[];this.columns.forEach((column,c)=>{const k=r+':'+c;if(this.edits.has(k)){const v=this.edits.get(k);values.push({column,value:v??'',isNull:v===null});}});inserts.push({values});}
+      return {deletes,inserts};
+    }
+    dirty(){const ops=this.rowOps();return this.changes().length+ops.deletes.length+ops.inserts.length;}
   }
   function render(root,result,tab,options){
     const columns=result.columns.map(c=>typeof c==='string'?c:c.name),edit=result.edit;
@@ -51,7 +74,7 @@ const ResultGrid=(()=>{
     const buttons={};
     const action=(id,label,fn)=>{const b=el('button',label,'quiet');b.id=id;b.type='button';b.onclick=()=>{if(blocked())return;try{finish();fn();paint();}catch(e){options.notice(e.message,true);}};toolbar.append(b);buttons[id]=b;return b;};
     const svg=d=>'<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>';
-    const tools=[['grid-undo',svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),'실행 취소',()=>model.undo()],['grid-redo',svg('<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>'),'다시 실행',()=>model.redo()],['grid-null',null,'NULL로 설정',()=>applySelection(null)],
+    const tools=[['grid-undo',svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),'실행 취소',()=>model.undo()],['grid-redo',svg('<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>'),'다시 실행',()=>model.redo()],['grid-null',null,'NULL로 설정',()=>applySelection(null)],['grid-add-row',svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 9v6m-3-3h6"/>'),'새 행 추가',()=>addRow()],['grid-delete-rows',svg('<path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),'선택한 행 삭제 / 삭제 취소',()=>toggleDelete()],
       ['grid-discard',svg('<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6m0-6 6 6"/>'),'변경 취소',()=>{if(window.confirm('이 탭의 미저장 변경을 모두 취소할까요?'))model.discard();}],['grid-preview',svg('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>'),'변경 미리보기',()=>options.preview(tab)]];
     for(const [id,icon,label,fn] of tools){const b=action(id,icon?undefined:'NULL',fn);if(icon){b.innerHTML=icon;b.classList.add('grid-icon');}b.title=label;b.setAttribute('aria-label',label);}
     buttons['grid-preview'].className='primary grid-icon';
@@ -64,7 +87,7 @@ const ResultGrid=(()=>{
     table.style.width=(40+widths.reduce((a,b)=>a+b,0))+'px';
     const colgroup=el('colgroup');for(let i=0;i<=columns.length;i++){const col=el('col');col.style.width=(i?widths[i-1]:40)+'px';colgroup.append(col);}table.append(colgroup);
     const head=el('thead'),hr=el('tr'),all=header('#','grid-row-header');all.tabIndex=0;all.title='모든 행 선택';all.setAttribute('aria-label','모든 행 선택');
-    all.onclick=()=>selectRows(0,model.base.length-1);all.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectRows(0,model.base.length-1);}};hr.append(all);
+    all.onclick=()=>selectRows(0,model.rows()-1);all.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectRows(0,model.rows()-1);}};hr.append(all);
     columns.forEach((name,c)=>{const th=header((edit?.primaryKey?.includes(name)?'⚿ ':'')+name);th.scope='col';
       const handle=el('span',undefined,'grid-column-resize');handle.tabIndex=0;handle.setAttribute('role','separator');handle.setAttribute('aria-orientation','vertical');handle.setAttribute('aria-label',name+' 컬럼 너비 조절');handle.title='드래그 또는 ← → 키로 너비 조절';
       const resize=w=>{widths[c]=Math.max(64,Math.min(1600,w));colgroup.children[c+1].style.width=widths[c]+'px';table.style.width=(40+widths.reduce((a,b)=>a+b,0))+'px';handle.setAttribute('aria-valuenow',String(widths[c]));};
@@ -75,8 +98,9 @@ const ResultGrid=(()=>{
       th.append(handle);hr.append(th);
     });head.append(hr);table.append(head);
     const body=el('tbody'),cells=[];
-    for(let r=0;r<model.base.length;r++){
-      const tr=el('tr'),row=[],rowHeader=header(String(r+1),'grid-row-header');rowHeader.scope='row';rowHeader.tabIndex=0;rowHeader.title=(r+1)+'행 전체 선택';rowHeader.setAttribute('aria-label',rowHeader.title);
+    for(let r=0;r<model.rows();r++){
+      const added=model.isAdded(r),label=added?'새 행 '+(r-model.base.length+1):(r+1)+'행';
+      const tr=el('tr'),row=[],rowHeader=header(added?'+':String(r+1),'grid-row-header');rowHeader.scope='row';rowHeader.tabIndex=0;rowHeader.title=label+' 전체 선택 · 우클릭 메뉴';rowHeader.setAttribute('aria-label',label+' 전체 선택');if(added)tr.classList.add('grid-added');
       rowHeader.onmousedown=e=>{if(e.button!==0||blocked())return;e.preventDefault();selectRows(e.shiftKey?model.anchor.r:r,r);};
       rowHeader.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectRows(e.shiftKey?model.anchor.r:r,r);}};tr.append(rowHeader);
       for(let c=0;c<columns.length;c++){
@@ -95,16 +119,18 @@ const ResultGrid=(()=>{
     function select(r,c,extend=false){if(!cells.length)return;model.focus={r:Math.max(0,Math.min(r,cells.length-1)),c:Math.max(0,Math.min(c,columns.length-1))};if(!extend)model.anchor={...model.focus};paint();cells[model.focus.r][model.focus.c].focus({preventScroll:true});cells[model.focus.r][model.focus.c].scrollIntoView({block:'nearest',inline:'nearest'});}
     function paint(){
       const area=range();
-      for(let r=0;r<cells.length;r++){const h=body.children[r].firstElementChild;const selected=r>=area.r1&&r<=area.r2&&area.c1===0&&area.c2===columns.length-1;h.classList.toggle('grid-selected',selected);h.setAttribute('aria-selected',String(selected));}
+      for(let r=0;r<cells.length;r++){const tr=body.children[r],h=tr.firstElementChild;const selected=r>=area.r1&&r<=area.r2&&area.c1===0&&area.c2===columns.length-1;h.classList.toggle('grid-selected',selected);h.setAttribute('aria-selected',String(selected));tr.classList.toggle('grid-deleted',model.deleted.has(r));}
       cells.forEach((row,r)=>row.forEach((td,c)=>{
         const v=model.value(r,c),selected=r>=area.r1&&r<=area.r2&&c>=area.c1&&c<=area.c2;
         td.classList.toggle('grid-selected',selected);td.classList.toggle('grid-dirty',model.edits.has(r+':'+c));td.classList.toggle('grid-null',v===null);
         td.classList.toggle('editable-cell',editable()&&model.meta.has(columns[c]));td.tabIndex=r===model.focus.r&&c===model.focus.c?0:-1;td.setAttribute('aria-selected',String(selected));
-        const value=v===null?'NULL':v;if(td.firstElementChild)td.firstElementChild.textContent=value;else td.append(wrap(value));
-        td.title=(v===null?'NULL':v)+(model.edits.has(r+':'+c)?' · 미저장 변경':'');
+        td.classList.toggle('grid-default',v===undefined);
+        const value=v===null?'NULL':v===undefined?'기본값':v;if(td.firstElementChild)td.firstElementChild.textContent=value;else td.append(wrap(value));
+        td.title=(v===undefined?'비워 두면 DB 기본값':value)+(model.deleted.has(r)?' · 삭제 예정':model.edits.has(r+':'+c)?' · 미저장 변경':'');
       }));
-      count.textContent=model.edits.size?model.edits.size+'셀 변경 · DB 미반영':'미저장 변경 없음';
-      buttons['grid-preview'].disabled=!editable()||!model.edits.size;buttons['grid-undo'].disabled=blocked()||!model.past.length;buttons['grid-redo'].disabled=blocked()||!model.future.length;buttons['grid-discard'].disabled=blocked()||!model.edits.size;buttons['grid-null'].disabled=!editable();
+      const ops=model.rowOps(),cellCount=model.changes().length,parts=[cellCount&&cellCount+'셀 변경',ops.deletes.length&&ops.deletes.length+'행 삭제',ops.inserts.length&&ops.inserts.length+'행 추가'].filter(Boolean);
+      count.textContent=parts.length?parts.join(' · ')+' · DB 미반영':'미저장 변경 없음';const dirty=parts.length>0;
+      buttons['grid-preview'].disabled=!editable()||!dirty;buttons['grid-undo'].disabled=blocked()||!model.past.length;buttons['grid-redo'].disabled=blocked()||!model.future.length;buttons['grid-discard'].disabled=blocked()||!dirty&&!model.added&&!model.deleted.size;buttons['grid-null'].disabled=!editable();buttons['grid-add-row'].disabled=!editable();buttons['grid-delete-rows'].disabled=!editable()||!cells.length;
     }
     function finish(cancel=false){
       if(!editor)return;const current=editor;editor=null;
@@ -113,7 +139,7 @@ const ResultGrid=(()=>{
       paint();
     }
     function start(r,c,initial){
-      if(blocked())return;const writable=editable()&&model.meta.has(columns[c]);if(initial!==undefined&&!writable)return;finish();select(r,c);const input=el('textarea');input.className='grid-editor';input.maxLength=10000;input.rows=3;input.readOnly=!writable;input.setAttribute('aria-label',columns[c]+' '+(r+1)+'행 편집');input.value=initial??model.value(r,c)??'';
+      if(blocked())return;if(model.deleted.has(r)){options.notice('삭제 예정인 행입니다. 편집하려면 먼저 삭제를 취소하세요.');return;}const writable=editable()&&model.meta.has(columns[c]);if(initial!==undefined&&!writable)return;finish();select(r,c);const input=el('textarea');input.className='grid-editor';input.maxLength=10000;input.rows=3;input.readOnly=!writable;input.setAttribute('aria-label',columns[c]+' '+(model.isAdded(r)?'새 행 '+(r-model.base.length+1):(r+1)+'행')+' 편집');input.value=initial??model.value(r,c)??'';
       editor={r,c,input,original:model.value(r,c),changed:initial!==undefined};input.oninput=()=>{if(editor?.input===input)editor.changed=true;};panel.replaceChildren(el('label',columns[c]+' · '+(r+1)+'행'+(writable?'':' · 읽기 전용')),input);panel.hidden=false;
       const copy=el('button','전체 값 복사','quiet');copy.type='button';copy.onmousedown=e=>e.preventDefault();copy.onclick=async()=>{input.focus();input.select();try{await navigator.clipboard.writeText(input.value);}catch{options.notice('전체 값이 선택되었습니다. ⌘ / Ctrl + C로 복사하세요.');}};panel.insertBefore(copy,input);
       root.scrollTop=0;
@@ -141,7 +167,7 @@ const ResultGrid=(()=>{
       else if(e.key==='Escape'){model.anchor={...model.focus};paint();}
       else if(!command&&!e.altKey&&e.key.length===1){e.preventDefault();start(r,c,e.key);}
     }
-    table.addEventListener('copy',e=>{if(editor||blocked())return;const a=range(),rows=[];for(let r=a.r1;r<=a.r2;r++){const row=[];for(let c=a.c1;c<=a.c2;c++)row.push(model.value(r,c));rows.push(row);}e.clipboardData.setData('text/plain',formatTSV(rows));e.clipboardData.setData('application/x-dbworkbench-cells',JSON.stringify({version:1,rows}));e.preventDefault();});
+    table.addEventListener('copy',e=>{if(editor||blocked())return;const a=range(),rows=[];for(let r=a.r1;r<=a.r2;r++){const row=[];for(let c=a.c1;c<=a.c2;c++){const v=model.value(r,c);row.push(v===undefined?'':v);}rows.push(row);}e.clipboardData.setData('text/plain',formatTSV(rows));e.clipboardData.setData('application/x-dbworkbench-cells',JSON.stringify({version:1,rows}));e.preventDefault();});
     table.addEventListener('paste',e=>{
       if(editor||!editable())return;e.preventDefault();
       try{let rows;const typed=e.clipboardData.getData('application/x-dbworkbench-cells');
@@ -150,7 +176,22 @@ const ResultGrid=(()=>{
         rows.forEach((row,r)=>row.forEach((value,c)=>changes.push({r:a.r1+r,c:a.c1+c,value})));model.set(changes);paint();
       }catch(err){options.notice(err.message,true);}
     });
-    root.gridFinish=()=>finish();root.gridUpdate=paint;paint();
+    function selectedRows(){const a=range(),rows=[];for(let r=a.r1;r<=a.r2;r++)rows.push(r);return rows;}
+    function addRow(){if(!editable())return;const r=model.addRow();render(root,result,tab,options);root.gridSelect?.(r,Math.max(0,columns.findIndex(n=>model.meta.has(n))));}
+    function toggleDelete(rows=selectedRows()){if(!editable())return;model.toggleDelete(rows);}
+    let menu=null;const closeMenu=()=>{menu?.remove();menu=null;};
+    body.addEventListener('contextmenu',e=>{
+      const cell=e.target.closest('td,th');if(!cell||!editable()||blocked())return;e.preventDefault();finish();closeMenu();
+      const r=[...body.children].indexOf(cell.closest('tr'));if(r<0)return;const a=range();if(r<a.r1||r>a.r2)selectRows(r,r);
+      const rows=selectedRows(),restore=rows.every(x=>model.deleted.has(x));
+      menu=el('div',undefined,'grid-context-menu');menu.setAttribute('role','menu');menu.style.left=e.clientX+'px';menu.style.top=e.clientY+'px';
+      for(const [label,fn] of [[restore?'삭제 취소':rows.length>1?rows.length+'개 행 삭제':'행 삭제',()=>toggleDelete(rows)],['새 행 추가',()=>addRow()]]){
+        const item=el('button',label);item.type='button';item.setAttribute('role','menuitem');item.onclick=()=>{closeMenu();try{fn();paint();}catch(err){options.notice(err.message,true);}};menu.append(item);}
+      document.body.append(menu);menu.firstElementChild.focus();
+      menu.onkeydown=ev=>{if(ev.key==='Escape'){ev.preventDefault();closeMenu();cells[r]?.[0]?.focus();}};
+      setTimeout(()=>document.addEventListener('pointerdown',ev=>{if(menu&&!menu.contains(ev.target))closeMenu();},{once:true}));
+    });
+    root.gridSelect=(r,c)=>select(r,c);root.gridFinish=()=>finish();root.gridUpdate=paint;paint();
   }
   return {Draft,parseTSV,formatTSV,render};
 })();

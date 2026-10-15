@@ -247,6 +247,11 @@ class Database:
         suffix=' FOR UPDATE' if confirm else ''
         for item in plans:
             params=item['parameters']
+            if item.get('kind')=='insert':
+                # Omitted keys come from DB defaults and are checked by the DB itself at apply time.
+                if 'newKeys' in params and fetch(conn,params['previewSql']+suffix,params['newKeys'],limit=101)['rows']:
+                    raise ValueError('추가할 행의 기본키가 이미 존재합니다.')
+                continue
             r=fetch(conn,params['previewSql']+suffix,params['previewParams'],limit=101)
             if (r['columns']!=item['columns'] or len(r['rows'])!=1 or
                     row_fingerprint(r['rows'][0])!=row_fingerprint(item['row'])):
@@ -263,11 +268,11 @@ class Database:
             self._check_grid_rows(conn,plans)
         sql=';\n'.join(item['sql'] for item in plans)
         token=self.pending.add(cid,c['revision'],{'sql':sql,'gridPlans':plans})
-        return {'token':token,'sql':sql,'kind':'update','rowCount':len(plans),'changes':changes,
+        return {'token':token,'sql':sql,'kind':'update' if all(p.get('kind','update')=='update' for p in plans) else 'grid','rowCount':len(plans),'changes':changes,
                 'columns':['행','컬럼','변경 전','변경 후'],
                 'rows':[[v['row'],v['column'],v['before'],v['after']] for v in changes],
                 'expiresAt':(datetime.now(timezone.utc)+timedelta(seconds=300)).isoformat(),
-                'notice':'아직 DB에 반영하지 않았습니다. 확인하면 모든 변경을 한 트랜잭션으로 적용합니다. 하나라도 실패하면 전체를 롤백합니다.'}
+                'notice':'아직 DB에 반영하지 않았습니다. 확인하면 셀 변경·행 삭제·행 추가를 한 트랜잭션으로 적용합니다. 하나라도 실패하면 전체를 롤백합니다. 새 행에서 비워 둔 컬럼은 DB 기본값을 사용합니다.'}
 
     def _confirm_grid(self,cid,c,payload):
         plans=payload['gridPlans']
@@ -281,9 +286,12 @@ class Database:
             self._check_grid_rows(conn,plans,confirm=True)
             for item in plans:
                 params=item['parameters']
+                kind=item.get('kind','update')
                 with conn.cursor() as cur:
-                    cur.execute(params['updateSql'],params['updateParams'])
-                    if cur.rowcount not in (0,1):raise ValueError('변경 대상이 한 행이 아니어서 전체를 롤백했습니다.')
+                    cur.execute(params[kind+'Sql'],params[kind+'Params'])
+                    # Rows were locked and verified above, so anything but exactly one row means rollback.
+                    allowed=(0,1) if kind=='update' else (1,)
+                    if cur.rowcount not in allowed:raise ValueError('변경 대상이 한 행이 아니어서 전체를 롤백했습니다.')
             try:conn.commit()
             except Exception as e:raise ValueError('커밋 결과를 확인하지 못했습니다. 자동 재실행하지 말고 실제 DB 상태를 먼저 확인하세요.') from e
         return {'affectedRows':len(plans)}

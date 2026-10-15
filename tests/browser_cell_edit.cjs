@@ -40,5 +40,17 @@ await submit('SELECT customer FROM main.orders');assert.equal(await page.locator
 await submit('SELECT * FROM main.orders WHERE id=2');await edit(0,'customer','saved despite refresh failure');await page.click('#grid-preview');await idle();
 await page.route('**/api/connections/'+cid+'/query',route=>route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:'refresh failure'})}),{times:1});await page.click('#confirm-write');await idle();assert.match(await page.locator('#notice').innerText(),/저장됐지만/);assert.equal(await page.locator('#grid-preview').isDisabled(),true);assert.equal((await call('query',{sql:'SELECT customer FROM main.orders WHERE id=2'})).rows[0][0],'saved despite refresh failure');
 await submit('SELECT * FROM main.orders WHERE id=2');await edit(0,'customer','미저장 예시');await page.screenshot({path:'/private/tmp/dbw-grid.png',fullPage:true});
-assert.deepEqual(errors,[]);console.log('Spreadsheet browser passed: keyboard, inline cancel, atomic paste, exact copy, undo/redo, drafts across DB tabs, close guard, preview cancel/apply, PK, NULL/empty, collision, type/stale checks, read-only projection.');
+// Row delete via right-click and new row via toolbar, applied together after preview.
+page.once('dialog',d=>d.accept());await page.click('#grid-discard');
+await submit('SELECT * FROM main.orders WHERE id IN (2,3) ORDER BY id');
+await cell(1,'customer').click({button:'right'});await page.getByRole('menuitem',{name:'행 삭제'}).click();
+assert.equal(await page.locator('#results tbody tr').nth(1).getAttribute('class'),'grid-deleted');assert.match(await page.locator('#grid-change-count').innerText(),/1행 삭제/);
+await cell(1,'customer').dblclick();assert.equal(await page.locator('.grid-editor').count(),0,'deleted rows are not editable');
+await page.getByRole('button',{name:'새 행 추가'}).click();assert.equal(await page.locator('#results tbody tr.grid-added').count(),1);assert.equal(await cell(2,'customer').innerText(),'기본값');
+await edit(2,'id','300');await edit(2,'customer','새 고객');await edit(2,'amount','10');assert.match(await page.locator('#grid-change-count').innerText(),/1행 삭제 · 1행 추가/);
+await page.click('#grid-preview');await idle();const previewText=await page.locator('#preview-dialog').innerText();assert.match(previewText,/삭제/);assert.match(previewText,/새 행 1/);assert.match(await page.locator('#preview-sql').innerText(),/DELETE FROM[\s\S]*INSERT INTO/);
+assert.equal((await call('query',{sql:'SELECT COUNT(*) FROM main.orders WHERE id IN (3,300)'})).rows[0][0],1,'preview does not write');
+await page.click('#confirm-write');await idle();
+assert.deepEqual((await call('query',{sql:'SELECT id, customer FROM main.orders WHERE id IN (3,300) ORDER BY id'})).rows,[[300,'새 고객']]);
+assert.deepEqual(errors,[]);console.log('Spreadsheet browser passed: keyboard, inline cancel, atomic paste, exact copy, undo/redo, drafts across DB tabs, close guard, preview cancel/apply, PK, NULL/empty, collision, type/stale checks, read-only projection, row delete/add.');
 }finally{if(browser)await browser.close();child.kill();}})().catch(e=>{console.error(e);process.exitCode=1;});

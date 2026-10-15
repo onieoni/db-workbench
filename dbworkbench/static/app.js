@@ -137,9 +137,9 @@ function showResult(result){
   const tab=activeResult();renderTable($('results'),result,tab);
   $('result-meta').textContent=(result.rowCount??result.rows?.length??0)+'행'+(result.truncated?' · 표시 제한으로 일부 생략':'');
   $('result-edit-hint').hidden=false;
-  $('result-edit-hint').textContent=result.edit?'더블클릭 / F2 편집 · 방향키 / Tab / Enter 이동 · Shift 범위 선택 · 복사·붙여넣기 · PK 수정 가능 · 미리보기 후 적용':tab?.editStale?'변경 전 조회 결과입니다. 다시 조회하면 셀을 수정할 수 있습니다.':!state.detail.connection.allowWrites?'읽기 전용 · 연결 설정에서 데이터 변경을 허용할 수 있습니다.':'셀 수정은 기본키가 있는 단일 테이블 SELECT * 결과에서 지원합니다.';
+  $('result-edit-hint').textContent=result.edit?'더블클릭 / F2 편집 · 방향키 / Tab / Enter 이동 · Shift 범위 선택 · 복사·붙여넣기 · 우클릭으로 행 삭제·추가 · PK 수정 가능 · 미리보기 후 적용':tab?.editStale?'변경 전 조회 결과입니다. 다시 조회하면 셀을 수정할 수 있습니다.':!state.detail.connection.allowWrites?'읽기 전용 · 연결 설정에서 데이터 변경을 허용할 수 있습니다.':'셀 수정은 기본키가 있는 단일 테이블 SELECT * 결과에서 지원합니다.';
 }
-function hasGridDraft(tab){return Boolean(tab?.grid?.edits.size);}
+function hasGridDraft(tab){return Boolean(tab?.grid?.dirty());}
 function discardGridPrompt(tab){return !hasGridDraft(tab)||window.confirm('이 탭의 미저장 변경을 버릴까요?');}
 function invalidateGridEdits(){
   for(const tab of state.resultTabs){if(tab.connectionId===state.active&&tab.response?.result?.edit){delete tab.response.result.edit;tab.editStale=true;}}
@@ -148,9 +148,9 @@ function invalidateGridEdits(){
 function previewGrid(tab){
   if(tab.id!==state.activeResultId||state.busy||state.loadingConnection)return;
   if(tab.connectionId!==state.active||tab.connectionRevision!==state.detail?.connection.revision)return;
-  const edit=tab.response?.result?.edit,changes=tab.grid?.changes();if(!edit||!changes?.length)return;
-  busy($('grid-preview'),'변경한 셀을 확인하는 중…',async()=>{
-    const preview=await api(route('/grid-preview'),{editToken:edit.token,changes});
+  const edit=tab.response?.result?.edit;if(!edit||!hasGridDraft(tab))return;const changes=tab.grid.changes(),{deletes,inserts}=tab.grid.rowOps();
+  busy($('grid-preview'),'변경 내용을 확인하는 중…',async()=>{
+    const preview=await api(route('/grid-preview'),{editToken:edit.token,changes,deletes,inserts});
     showPreview(preview,{grid:true,connectionId:tab.connectionId,revision:tab.connectionRevision,resultId:tab.id,sql:tab.sql});
     notice('아직 DB에 반영하지 않았습니다. 변경 내용을 확인하고 적용하세요.');
   });
@@ -160,7 +160,7 @@ window.DBWorkbenchUpdateReset=()=>{approvedUpdateDraft=null;};
 window.DBWorkbenchBeforeUpdate=()=>{
   if(state.busy||state.loadingConnection){notice('진행 중인 작업을 마친 뒤 업데이트하세요.',true);return false;}
   $('results').gridFinish?.();
-  const signature=JSON.stringify(state.resultTabs.filter(hasGridDraft).map(t=>[t.id,[...t.grid.edits]]));
+  const signature=JSON.stringify(state.resultTabs.filter(hasGridDraft).map(t=>[t.id,[...t.grid.edits],[...t.grid.deleted],t.grid.added]));
   if(signature!=='[]'&&signature!==approvedUpdateDraft&&!window.confirm('업데이트하면 저장하지 않은 결과 편집이 사라집니다. 계속할까요?'))return false;
   approvedUpdateDraft=signature;return true;
 };
