@@ -1,10 +1,11 @@
 /* Approval cards update independently of the conversation and its editor focus. */
-window.MemoryPanel={attach({api,onNotice,isBlocked,onSnapshot,onClarify}){
+window.MemoryPanel={attach({api,onNotice,isBlocked,onSnapshot,onClarify,thread,threadOpened}){
+  const threads=new Map();
   let schema=[],connection=null,snapshot={candidates:[],memories:[]},epoch=0,timer=null,documentSequence=0,statusSequence=0;
   const make=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;};
   const list=document.getElementById('memory-list'),pending=document.getElementById('memory-candidates');
   const dialog=make('dialog');dialog.addEventListener('close',()=>documentSequence++);dialog.setAttribute('aria-label','기억 내용 검토');document.body.append(dialog);
-  const labels={queued:'판정 대기',evaluating:'판정 중',proposed:'기억할까요?',manual_review:'검토한 내용을 기억할까요?',awaiting_manual_review:'직접 검토 가능',failed:'판정하지 못함',uncertain:'추가 확인 필요',temporary:'일시적인 내용',duplicate:'이미 기억한 내용',accepted:'기억함',dismissed:'이번만 사용',stale:'DB 정보 변경 · 다시 확인 필요'};
+  const labels={queued:'기억 후보 · 판정 대기',evaluating:'기억 후보 · 판정 중',proposed:'기억 후보 · 저장할까요?',manual_review:'기억 후보 · 검토한 내용을 저장할까요?',awaiting_manual_review:'기억 후보 · 직접 검토 가능',failed:'기억 후보 · 판정하지 못함',uncertain:'기억 후보 · 추가 확인 필요',temporary:'일시적인 내용',duplicate:'이미 기억한 내용',accepted:'기억함',dismissed:'이번만 사용',stale:'DB 정보 변경 · 다시 확인 필요'};
   const categories={missed:'기억할 내용을 놓침',unnecessary:'불필요한 기억 제안',wrong_target:'잘못된 기억 수정 대상',not_used:'저장한 기억이 반영되지 않음',wrong_query:'기억을 사용한 쿼리가 잘못됨'};
   const statuses={open:'접수',reviewing:'검토 중',resolved:'해결',deferred:'보류'};
   const causes={unknown:'아직 판단하지 않음',knowledge:'지식 부족·잘못된 문서',retrieval:'문서 검색·전달 문제',planning:'쿼리 계획·조건 오류',execution:'실행·출력 오류'};
@@ -93,28 +94,36 @@ window.MemoryPanel={attach({api,onNotice,isBlocked,onSnapshot,onClarify}){
     };
     dialog.append(select,preview,restore,button('이 기억 사용 중지',async()=>{if(version!==epoch)return;await action('deactivate',{memoryId:memory.memoryId,expectedVersion:memory.version,connectionRevision:connection.revision});dialog.close();}),feedbackButton,button('닫기',()=>dialog.close()));dialog.showModal();
   }
-  function card(c){
-    const root=make('article',undefined,'memory-card');root.dataset.candidateId=c.id;
-    root.append(make('small',labels[c.state]||c.state),make('h3',c.title),make('p',c.body,'memory-body'));
-    root.append(make('small',c.tables.map(t=>t.schema+'.'+t.name).join(', ')),make('blockquote',c.evidence.map(e=>e.quote).join('\n')));
-    if(c.targetId){
-      const prior=make('details'),summary=make('summary','기존 기억 버전 '+c.targetVersion+'과 비교');prior.append(summary);root.append(prior);
-      prior.ontoggle=async()=>{if(!prior.open||prior.childElementCount>1)return;try{const doc=await api('/connections/'+encodeURIComponent(connection.id)+'/memory-document',{memoryId:c.targetId,version:c.targetVersion});if(prior.isConnected)prior.append(make('pre',doc.body,'memory-body'));}catch(e){onNotice(e.message,true);}};
-    }
-    if(c.reviewStatus)root.append(make('small',c.reviewStatus==='completed'?'대화 모델 재검토 완료':'재검토하지 못했습니다 · 직접 검토 가능'));
-    if(c.primaryDecision){const details=make('details');details.append(make('summary','판정 점수 확인'),make('pre',JSON.stringify({first:c.primaryDecision,final:c.decision},null,2),'memory-body'));root.append(details);}
-    if(c.state==='uncertain'&&c.clarification)root.append(make('p',c.clarification,'memory-body'));
+  // Summary, state and next action first; evidence and scores are folded away.
+  function card(c,inline=false){
+    const root=make('article',undefined,'memory-card');root.dataset.candidateId=c.id;root.dataset.state=c.state;
+    root.append(make('small',labels[c.state]||c.state,'memory-state'),make('h3',c.title),make('p',c.body,'memory-body'));
+    if(c.state==='uncertain'&&c.clarification)root.append(make('p','확인 질문 · '+c.clarification,'memory-question'));
     const actions=make('div',undefined,'memory-actions');
-    if(c.state==='uncertain'&&c.clarification&&onClarify)actions.append(button('질문에 답하기',async()=>{const result=await action('question',payload(c));if(result)await onClarify(result.requestId);}));
-    if(['proposed','manual_review'].includes(c.state))actions.append(button(c.targetId?'기억 업데이트':'기억하기',()=>action('accept',payload(c))),button('수정',()=>editor(c)));
+    if(c.state==='uncertain'&&c.clarification&&(inline?thread:onClarify))actions.append(button(inline&&threads.has(c.id)?'대화 접기':'질문에 답하기',async()=>{
+      if(inline&&threads.has(c.id)){threads.delete(c.id);render();return;}
+      const result=await action('question',payload(c));if(!result)return;
+      if(inline){threads.set(c.id,result.requestId);if(threadOpened)await threadOpened();render();root.ownerDocument.querySelector('.memory-card[data-candidate-id="'+CSS.escape(c.id)+'"] .knowledge-thread textarea')?.focus();}
+      else await onClarify(result.requestId);}));
+    if(['proposed','manual_review'].includes(c.state))actions.append(button(c.targetId?'기억 업데이트':'기억하기',()=>action('accept',payload(c))),button('기억 수정하기',()=>editor(c)));
     if(['awaiting_manual_review','failed','uncertain','temporary'].includes(c.state))actions.append(button('직접 검토',()=>action('review',payload(c))),button('Jev로 판정',()=>action('retry',payload(c))));
     if(!['accepted','dismissed','stale'].includes(c.state))actions.append(button('이번만 사용',()=>action('dismiss',payload(c))));
-    actions.append(feedbackIcon('기억 제안 피드백',()=>feedbackForm(c)));root.append(actions);return root;
+    actions.append(feedbackIcon('기억 제안 피드백',()=>feedbackForm(c)));root.append(actions);
+    if(inline&&threads.has(c.id))root.append(thread(threads.get(c.id)));
+    const details=make('details',undefined,'memory-details');details.append(make('summary','근거·상세'));
+    details.append(make('small',c.tables.map(t=>t.schema+'.'+t.name).join(', ')),make('blockquote',c.evidence.map(e=>e.quote).join('\n')));
+    if(c.reviewStatus)details.append(make('small',c.reviewStatus==='completed'?'대화 모델 재검토 완료':'재검토하지 못했습니다 · 직접 검토 가능'));
+    if(c.primaryDecision){const scores=make('details');scores.append(make('summary','판정 점수 확인'),make('pre',JSON.stringify({first:c.primaryDecision,final:c.decision},null,2),'memory-body'));details.append(scores);}
+    if(c.targetId){
+      const prior=make('details'),summary=make('summary','기존 기억 버전 '+c.targetVersion+'과 비교');prior.append(summary);details.append(prior);
+      prior.ontoggle=async()=>{if(!prior.open||prior.childElementCount>1)return;try{const doc=await api('/connections/'+encodeURIComponent(connection.id)+'/memory-document',{memoryId:c.targetId,version:c.targetVersion});if(prior.isConnected)prior.append(make('pre',doc.body,'memory-body'));}catch(e){onNotice(e.message,true);}};
+    }
+    root.append(details);return root;
   }
-  function renderRequest(id,container){container.replaceChildren(...snapshot.candidates.filter(c=>c.requestId===id&&!['dismissed','duplicate'].includes(c.state)).map(card),feedbackIcon('답변·기억 개선 피드백',()=>feedbackForm({requestId:id})));}
+  function renderRequest(id,container){container.replaceChildren(...snapshot.candidates.filter(c=>c.requestId===id&&!['dismissed','duplicate'].includes(c.state)).map(c=>card(c)),feedbackIcon('답변·기억 개선 피드백',()=>feedbackForm({requestId:id})));}
   function render(){
     renderFeedback();
-    pending.replaceChildren(...snapshot.candidates.filter(c=>!['accepted','dismissed','duplicate'].includes(c.state)).map(card));
+    pending.replaceChildren(...snapshot.candidates.filter(c=>!['accepted','dismissed','duplicate'].includes(c.state)).map(c=>card(c,true)));
     list.replaceChildren();
     for(const memory of snapshot.memories)list.append(button(memory.title+' · v'+memory.version+(memory.disabled?' · 사용 중지':memory.needsReview?' · 재검토 필요':''),()=>documentView(memory)));
     if(!snapshot.memories.length)list.append(make('p','아직 승인한 DB 기억이 없습니다.','muted'));
@@ -123,7 +132,7 @@ window.MemoryPanel={attach({api,onNotice,isBlocked,onSnapshot,onClarify}){
     if(!document.hidden&&snapshot.candidates.some(c=>['queued','evaluating'].includes(c.state)))timer=setTimeout(refresh,1500);
   }
   async function refresh(){if(!connection)return;const cid=connection.id,version=epoch,request=++statusSequence;try{const next=await api('/connections/'+encodeURIComponent(cid)+'/memory-status',{});if(version!==epoch||connection?.id!==cid||request!==statusSequence)return;snapshot=next;onSnapshot?.(cid,next);render();}catch(e){if(version===epoch)onNotice('기억 상태를 가져오지 못했습니다: '+e.message,true);}}
-  function clear(){epoch++;connection=null;snapshot={candidates:[],memories:[]};clearTimeout(timer);dialog.close();render();}
+  function clear(){epoch++;connection=null;threads.clear();snapshot={candidates:[],memories:[]};clearTimeout(timer);dialog.close();render();}
   document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden)refresh();});
-  return {refresh,clear,renderRequest,update(next,data,tables=[]){schema=tables;if(!next){clear();return;}if(connection?.id!==next.id||connection?.revision!==next.revision){epoch++;dialog.close();}connection=next;snapshot=data||{candidates:[],memories:[]};render();}};
+  return {refresh,clear,renderRequest,update(next,data,tables=[]){schema=tables;if(!next){clear();return;}if(connection?.id!==next.id||connection?.revision!==next.revision){epoch++;dialog.close();threads.clear();}connection=next;snapshot=data||{candidates:[],memories:[]};render();}};
 }};

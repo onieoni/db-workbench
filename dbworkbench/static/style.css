@@ -340,3 +340,13 @@ main:has(#workspace:not([hidden]) #tab-query:not([hidden])){padding-bottom:0}mai
 .sidebar-resize:hover,.sidebar-resize:focus-visible{background:#4c9bdf55;outline:none}
 #schema>.connection-branch[data-drop=before]>summary{box-shadow:inset 0 2px 0 #5c9ed5}#schema>.connection-branch[data-drop=after]>summary{box-shadow:inset 0 -2px 0 #5c9ed5}
 @media(max-width:700px){.sidebar-resize{display:none}}
+/* Memory card: state and next action first; knowledge-tab conversation under the card */
+.memory-state{color:#9fc3e4;font-weight:600}.memory-question{margin:8px 0;padding:8px 10px;border-radius:8px;background:#2c3a47;color:#e2edf7;white-space:pre-wrap}
+.memory-details{margin-top:10px;font-size:12px}.memory-details>summary{cursor:pointer;color:var(--muted)}
+.knowledge-thread{margin-top:12px;padding:10px;border:1px solid #3d5163;border-radius:10px;background:#1f262d}
+.knowledge-permission{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:11px}.knowledge-permission button{font-size:11px;padding:3px 8px}
+.knowledge-log{display:flex;flex-direction:column;gap:8px;margin:8px 0;max-height:420px;overflow:auto}
+.knowledge-message{padding:8px 10px;border-radius:8px;background:#2a3138}.knowledge-message.from-user{background:#263a4d;margin-left:24px}.knowledge-message>small{color:var(--muted);font-size:10px}.knowledge-message p{margin:4px 0}
+.knowledge-sql{margin:6px 0;padding:8px;border-radius:6px;background:#161b20;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.knowledge-result table{border-collapse:collapse;font-size:12px;margin-top:6px}.knowledge-result th,.knowledge-result td{border:1px solid var(--line);padding:4px 8px;text-align:left}
+.knowledge-thread form{display:flex;gap:8px;align-items:flex-end}.knowledge-thread textarea{flex:1;resize:vertical}

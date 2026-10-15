@@ -87,14 +87,14 @@ def history_context(history):
     return [{'role':str(m.get('role','')),'text':redact(str(m.get('text',''))[:40000]),'sql':redact(str(m.get('sql') or '')[:20000]),'viewSql':redact(str(m.get('viewSql') or '')[:20000]),'executionStatus':str(m.get('executionStatus') or ''),'executionError':redact(str(m.get('executionError') or '')[:1500])} for m in history if isinstance(m,dict)]
 
 
-def propose(provider, question, context, history, engine, *, memory_evidence=None, interview=False):
+def propose(provider, question, context, history, engine, *, memory_evidence=None, interview=False, knowledge=False):
     if provider not in ('codex','claude'): raise ValueError('Unsupported AI provider')
     if not isinstance(question,str) or not question.strip() or len(question)>10000: raise ValueError('Question must contain 1–10000 characters')
     executable=shutil.which(provider)
     if not executable: raise ValueError(provider+' CLI is not installed or not in PATH')
     content=context.get('text','') if isinstance(context,dict) else str(context)
     recent=history_context(history)
-    prompt=(prompt_guidance(engine)+('This is a schema interview: ask or explain business meaning, extract grounded memory candidates. Return sql null and tables []; do not propose data queries or writes. ' if interview else '')+'You are a database assistant. Return only the required JSON object with text and sql. '
+    prompt=(prompt_guidance(engine)+('This is a knowledge review of a pending DB memory candidate: explain, ask, or verify data with lookup=true (the user approves each read). Return memoryCandidates when the user clarifies business meaning. Never return final data-query sql: with lookup=false sql must be null. ' if knowledge else '')+('This is a schema interview: ask or explain business meaning, extract grounded memory candidates. Return sql null and tables []; do not propose data queries or writes. ' if interview else '')+'You are a database assistant. Return only the required JSON object with text and sql. '
             'For explanation-only questions return sql null; SQL in the sql field will be executed for reads. '
             'lookup=true means an intermediate read to resolve identifiers needed for the ORIGINAL user goal, not a final answer. '
             'When the schema can answer whether a domain matches its name or alias, inspect it via lookup before asking the user to supply IDs. '

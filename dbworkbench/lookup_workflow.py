@@ -99,3 +99,33 @@ class Lookups:
         evidence={'table':table.db+'.'+table.name,'columns':columns,'rows':clean,'tooMany':bool(too_many),'sql':bounded}
         if len(json.dumps(evidence,ensure_ascii=False,allow_nan=False))>8000:raise ValueError('중간 확인 결과가 너무 큽니다. 범위를 줄여 주세요.')
         return evidence
+
+
+class KnowledgeLookups:
+    """Approval state for reads proposed in knowledge-tab conversations. Writes never pass through here."""
+    AUTO_LIMIT=3
+    def __init__(self,app):self.app=app;self.lock=threading.RLock();self.pending={};self.counts={}
+    def status(self,cid):
+        c=self.app.store.connection(cid);production=c['environment']=='production'
+        saved=self.app.store.read(cid,'knowledge-lookup',{})
+        # Changing host/DB/user/engine silently drops a stored "always allow".
+        return {'always':bool(not production and saved.get('always') and saved.get('identity')==identity(c)),'canAlways':not production}
+    def set_always(self,cid,value):
+        if type(value) is not bool:raise ValueError('허용 여부를 확인하세요.')
+        c=self.app.store.connection(cid)
+        if value and c['environment']=='production':raise ValueError('운영 DB는 조회할 때마다 확인합니다.')
+        self.app.store.write(cid,'knowledge-lookup',{'always':True,'identity':identity(c)} if value else {})
+        return self.status(cid)
+    def auto(self,cid,conversation):
+        with self.lock:return self.status(cid)['always'] and self.counts.get((cid,conversation),0)<self.AUTO_LIMIT
+    def count(self,cid,conversation):
+        with self.lock:self.counts[(cid,conversation)]=self.counts.get((cid,conversation),0)+1
+    def ask(self,cid,request_id,conversation,sql,binding):
+        with self.lock:
+            self.pending={k:v for k,v in self.pending.items() if time.monotonic()-v['at']<600}
+            self.pending[(cid,request_id)]={'at':time.monotonic(),'conversation':conversation,'sql':sql,'binding':binding}
+    def take(self,cid,request_id):
+        with self.lock:
+            item=self.pending.pop((cid,request_id),None)
+            if not item or time.monotonic()-item['at']>=600:raise ValueError('조회 요청이 만료되었습니다. 질문을 다시 보내 주세요.')
+            return item

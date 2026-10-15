@@ -54,7 +54,7 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         if readonly:conn.raw.execute('PRAGMA query_only=ON')
         try:yield conn
         finally:conn.raw.rollback();conn.raw.close()
-    count=[0]
+    count=[0];knowledge_call=[None]
     def propose(provider,question,context,history,engine,**kwargs):
         count[0]+=1
         if question=='도메인 후보들 확인해줘':return {'text':'후보 확인','sql':'SELECT domain_id, domain_name, domain_alias FROM main.domain_master','lookup':True}
@@ -73,6 +73,12 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
             return {'text':'관계 확인이 필요합니다.','sql':None,'memoryCandidates':[{'title':'고객 조회 위치','body':'고객은 orders에서 조회한다.','kind':'data_location','tables':[{'schema':'main','name':'orders','columns':['customer']}],'evidence':[{'requestId':'CURRENT','quote':question}]}]}
         if question=='항상 orders에서 조회해':
             return {'text':'확인 질문 문맥 연결됨' if any('고객 조회 위치는 항상 orders인가요?' in m.get('text','') for m in history) else '문맥 누락','sql':None}
+        if kwargs.get('knowledge'):
+            if question=='허용한 조회 결과를 확인하고 이어서 답해주세요.':return {'text':'조회 근거로 확인했습니다.','sql':None}
+            if question.startswith('도메인 확인'):
+                # The same history object means the chat loop is continuing after an automatic read.
+                if knowledge_call[0] is history:return {'text':'자동 조회로 확인했습니다.','sql':None}
+                knowledge_call[0]=history;return {'text':'주문 1을 확인합니다.','sql':'SELECT id FROM main.orders WHERE id=1','lookup':True}
         if question=='없는 컬럼 조회해줘':return {'text':'조회합니다.','sql':'SELECT missing FROM main.orders'}
         if question=='사용자 삭제해줘':return {'text':'id가 1인 사용자만 삭제할까요?','sql':None}
         if question=='응 그 사용자만':

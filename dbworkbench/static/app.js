@@ -11,7 +11,7 @@ function resizeRequestInput(){
   const height=Math.min(280,Math.max(88,editor.scrollHeight));
   editor.style.height=height+'px';editor.style.overflowY=editor.scrollHeight>height?'auto':'hidden';
 }
-const memoryPanel=MemoryPanel.attach({api,onNotice:notice,onClarify:async requestId=>{const cid=state.active,version=selectionVersion,revision=state.detail?.connection.revision;await refreshDetail();if(cid!==state.active||version!==selectionVersion||revision!==state.detail?.connection.revision)return;switchToQuery();conversation.follow({contextRequestId:requestId,viewContext:null});notice('오른쪽 대화에서 확인 질문에 답해주세요. 답변으로 정리된 기억은 다시 승인한 뒤 사용합니다.');document.querySelectorAll('[data-memory-request]').forEach(el=>memoryPanel.renderRequest(el.dataset.memoryRequest,el));},isBlocked:()=>state.busy||state.loadingConnection,onSnapshot:(cid,snapshot)=>{if(state.detail?.connection.id===cid)state.detail.memory=snapshot;}});
+const memoryPanel=MemoryPanel.attach({api,onNotice:notice,thread:requestId=>knowledgeThread(requestId),threadOpened:()=>refreshDetail(),onClarify:async requestId=>{const cid=state.active,version=selectionVersion,revision=state.detail?.connection.revision;await refreshDetail();if(cid!==state.active||version!==selectionVersion||revision!==state.detail?.connection.revision)return;switchToQuery();conversation.follow({contextRequestId:requestId,viewContext:null});notice('오른쪽 대화에서 확인 질문에 답해주세요. 답변으로 정리된 기억은 다시 승인한 뒤 사용합니다.');document.querySelectorAll('[data-memory-request]').forEach(el=>memoryPanel.renderRequest(el.dataset.memoryRequest,el));},isBlocked:()=>state.busy||state.loadingConnection,onSnapshot:(cid,snapshot)=>{if(state.detail?.connection.id===cid)state.detail.memory=snapshot;}});
 const conversation=ConversationPanel.attach({
   onLayout:resizeRequestInput,
   onResult:id=>{if(state.busy||state.loadingConnection)return;const _rt=state.resultTabs.find(t=>t.id===id);if(_rt&&_rt.connectionId!==state.active)return;state.activeResultId=id;renderResultTabs();},
@@ -305,7 +305,7 @@ function renderSources(){const d=state.detail,s=d.sources||{};$('source-root').t
 function renderNotes(){const root=$('notes-list');root.replaceChildren();for(const note of state.detail.notes||[]){const b=node('button',note.title);b.onclick=()=>{$('note-id').value=note.id;$('note-title').value=note.title;$('note-body').value=note.body;};root.append(b);}$('note-form').reset();}
 function renderHistory(){const root=$('history');root.replaceChildren();const history=state.detail.history||[];if(!history.length){empty(root,'아직 실행 기록이 없습니다.');return;}for(const entry of [...history].reverse()){const item=node('div',undefined,'history-item');item.append(node('small',[entry.at||entry.createdAt||entry.timestamp||'',entry.kind||entry.action||'',entry.status||''].filter(Boolean).join(' · ')),node('pre',entry.sql||JSON.stringify(entry,null,2)));if(entry.error)item.append(node('p',entry.error,'error'));root.append(item);}}
 async function refreshDetail(){const connection=state.active,version=selectionVersion,epoch=analysisEpoch;const detail=await api('/connections/'+encodeURIComponent(connection));if(connection!==state.active||version!==selectionVersion)return;if(epoch!==analysisEpoch)detail.analysis=state.detail.analysis;const revised=state.detail?.connection.revision!==detail.connection.revision;state.detail=detail;if(revised)invalidateGridEdits();renderSchema();renderHistory();renderRequestHistory();renderAnalysis();syncConversation();}
-function openConnection(edit=false){if(state.busy||state.loadingConnection)return;const form=$('connection-form');form.reset();$('form-error').textContent='';$('form-test-status').textContent='';const c=edit?state.detail.connection:null;$('form-title').textContent=edit?'연결 설정':'새 연결';$('delete-connection').hidden=!edit;if(c){for(const key of ['id','name','company','project','environment','engine','host','port','database','user','tls','caFile','sourceRoot'])if(form.elements[key])form.elements[key].value=c[key]??'';for(const key of ['savePassword','allowWrites'])form.elements[key].checked=!!c[key];form.elements.sourcePaths.value=(c.sourcePaths||[]).join('\n');form.elements.allowedSchemas.value=(c.allowedSchemas||[]).join('\n');form.elements.sshEnabled.checked=!!c.ssh?.enabled;for(const [field,key] of [['sshHost','host'],['sshPort','port'],['sshUser','user'],['sshKeyFile','keyFile']])form.elements[field].value=c.ssh?.[key]??(key==='port'?22:'');}else form.elements.id.value='';updateEngineFields();$('connection-dialog').showModal();}
+function openConnection(edit=false){if(state.busy||state.loadingConnection)return;const form=$('connection-form');form.reset();$('knowledge-lookup-setting').hidden=!(edit&&state.detail?.knowledgeLookup?.always);$('form-error').textContent='';$('form-test-status').textContent='';const c=edit?state.detail.connection:null;$('form-title').textContent=edit?'연결 설정':'새 연결';$('delete-connection').hidden=!edit;if(c){for(const key of ['id','name','company','project','environment','engine','host','port','database','user','tls','caFile','sourceRoot'])if(form.elements[key])form.elements[key].value=c[key]??'';for(const key of ['savePassword','allowWrites'])form.elements[key].checked=!!c[key];form.elements.sourcePaths.value=(c.sourcePaths||[]).join('\n');form.elements.allowedSchemas.value=(c.allowedSchemas||[]).join('\n');form.elements.sshEnabled.checked=!!c.ssh?.enabled;for(const [field,key] of [['sshHost','host'],['sshPort','port'],['sshUser','user'],['sshKeyFile','keyFile']])form.elements[field].value=c.ssh?.[key]??(key==='port'?22:'');}else form.elements.id.value='';updateEngineFields();$('connection-dialog').showModal();}
 function resetOutput(){
   state.preview=null;$('input-choice').hidden=true;
   renderActiveResult();
@@ -626,6 +626,7 @@ $('choose-sql').onclick=()=>submitRequest('sql');$('choose-natural').onclick=()=
 $('edit-generated').onclick=()=>loadEditor(state.generatedSql);
 $('refresh-table').onclick=async()=>{const tab=activeResult();if(!tab?.table||state.busy||state.loadingConnection)return;if(!discardGridPrompt(tab))return;if(tab.connectionId!==state.active){await selectConnection(tab.connectionId);if(state.active!==tab.connectionId||state.activeResultId!==tab.id)return;}tab.connectionRevision=state.detail.connection.revision;tab.connectionName=state.detail.connection.name;tab.editStale=false;tab.grid?.discard();state.preview=null;state.previewCell=null;if(tab.response?.result?.edit)delete tab.response.result.edit;state.selectedTable=tab.table;renderSchema();await busy($('refresh-table'),'테이블의 처음 100행을 읽는 중…',async()=>{tab.status='loading';renderResultTabs();try{const response=await api(route('/browse'),{schema:tab.table.schema,table:tab.table.name});$('request-input').value=response.sql;resizeRequestInput();tab.input=response.sql;displayResponse(response,tab);conversation.received(response);}catch(error){tab.status='error';tab.error=error.message;renderResultTabs();throw error;}finally{try{await refreshDetail();}catch(error){notice('히스토리를 갱신하지 못했습니다: '+error.message,true);}}});};
 $('refresh-requests').onclick=()=>busy($('refresh-requests'),'히스토리를 가져오는 중…',async()=>{await refreshDetail();notice('히스토리를 갱신했습니다.');});
+$('revoke-knowledge-lookup').onclick=async()=>{await revokeKnowledgeLookup();$('knowledge-lookup-setting').hidden=Boolean(!state.detail?.knowledgeLookup?.always);};
 $('add-connection').onclick=$('welcome-add').onclick=()=>openConnection();$('edit-connection').onclick=()=>openConnection(true);
 for(const button of document.querySelectorAll('[data-close]'))button.onclick=()=>{$(button.dataset.close).close();if(button.dataset.close==='preview-dialog'){state.preview=null;applyPermissions();}};
 for(const button of document.querySelectorAll('[data-tab]'))button.onclick=()=>{for(const b of document.querySelectorAll('[data-tab]'))b.classList.toggle('active',b===button);for(const panel of document.querySelectorAll('.tab-panel'))panel.hidden=panel.id!=='tab-'+button.dataset.tab;resizeRequestInput();};
@@ -685,6 +686,52 @@ $('test-connection').onclick=()=>{
 $('new-note').onclick=()=>{$('note-form').reset();$('note-title').focus();};
 $('note-form').onsubmit=event=>{event.preventDefault();busy(event.submitter,'개인 노트를 저장하는 중…',async()=>{const body={title:$('note-title').value,body:$('note-body').value};if($('note-id').value)body.id=$('note-id').value;const saved=await api(route('/notes'),body);await refreshDetail();renderNotes();$('note-id').value=saved.id;$('note-title').value=saved.title;$('note-body').value=saved.body;notice('개인 노트를 저장했습니다.');});};
 $('refresh-history').onclick=()=>busy($('refresh-history'),'실행 기록을 가져오는 중…',async()=>{await refreshDetail();notice('실행 기록을 갱신했습니다.');});
+// Knowledge-tab conversation under a memory card: answer, and approve reads the AI proposes, without leaving the tab.
+const knowledgeThreads=new Map();
+function knowledgeThread(requestId){
+  let t=knowledgeThreads.get(requestId);
+  if(!t){
+    const el=node('section',undefined,'knowledge-thread'),log=node('div',undefined,'knowledge-log'),status=node('small',undefined,'knowledge-permission'),form=node('form'),input=node('textarea'),send=node('button','보내기','primary'),error=node('p',undefined,'error');
+    el.setAttribute('aria-label','기억 확인 대화');log.setAttribute('role','log');log.setAttribute('aria-live','polite');input.rows=2;input.maxLength=10000;input.placeholder='답변이나 추가 정보를 입력하세요';input.setAttribute('aria-label','기억 확인 답변');send.type='submit';error.setAttribute('role','alert');
+    form.append(input,send);el.append(status,log,form,error);
+    t={el,log,status,input,send,error,busy:false,result:null};knowledgeThreads.set(requestId,t);
+    const run=async(path,body)=>{if(t.busy||state.busy||state.loadingConnection)return;t.busy=true;t.error.textContent='';paintThread(requestId);
+      const cid=state.active;try{const response=await api('/connections/'+encodeURIComponent(cid)+path,{...body,provider:$('provider').value});t.result=response.lookupResult||null;if(cid===state.active)await refreshDetail();return response;}
+      catch(err){t.error.textContent=err.message;if(cid===state.active)await refreshDetail().catch(()=>{});}finally{t.busy=false;paintThread(requestId);}};
+    t.ask=()=>{const question=input.value.trim();if(!question)return;input.value='';return run('/knowledge-chat',{contextRequestId:requestId,question});};
+    t.decide=(id,decision)=>run('/knowledge-lookup',{requestId:id,decision});
+    form.onsubmit=e=>{e.preventDefault();t.ask();};
+    input.onkeydown=e=>{if((e.metaKey||e.ctrlKey)&&e.key==='Enter'&&!e.isComposing){e.preventDefault();t.ask();}};
+  }
+  const focused=t.el.contains(document.activeElement)?document.activeElement:null;
+  paintThread(requestId);
+  if(focused)queueMicrotask(()=>focused.isConnected&&focused.focus());
+  return t.el;
+}
+function paintThread(requestId){
+  const t=knowledgeThreads.get(requestId);if(!t)return;
+  const messages=state.detail?.messages||[],start=messages.findIndex(m=>m.requestId===requestId),conversationId=start<0?null:messages[start].conversationId;
+  const thread=start<0?[]:messages.slice(start).filter(m=>m.conversationId===conversationId);
+  const permission=state.detail?.knowledgeLookup||{};
+  t.status.replaceChildren(document.createTextNode(permission.always?'이 DB의 읽기 조회 자동 허용 중 (대화당 3회) ':permission.canAlways?'AI가 조회를 제안하면 허용 여부를 묻습니다.':'운영 DB · 조회할 때마다 확인합니다.'));
+  if(permission.always){const off=node('button','허용 해제','quiet');off.type='button';off.onclick=()=>revokeKnowledgeLookup();t.status.append(off);}
+  t.log.replaceChildren();
+  thread.forEach((m,i)=>{
+    const item=node('div',undefined,'knowledge-message '+(m.role==='user'?'from-user':'from-ai'));item.append(node('small',m.role==='user'?'나':'AI'),node('p',m.text,'memory-body'));
+    if(m.kind==='lookup-request'){
+      item.append(node('pre',m.lookupSql,'knowledge-sql'));
+      if(i===thread.length-1){const choices=node('div',undefined,'memory-actions');
+        for(const [label,decision] of [['이번만 허용','once'],...(m.canAlways?[['이 DB에서 항상 허용','always']]:[]),['거절','deny']]){const b=node('button',label,decision==='deny'?'quiet':'primary');b.type='button';b.disabled=t.busy;b.onclick=()=>t.decide(m.requestId,decision);choices.append(b);}
+        item.append(choices);}
+    }
+    t.log.append(item);
+  });
+  if(t.result){const r=t.result,box=node('details',undefined,'knowledge-result');box.open=true;box.append(node('summary','조회 결과 · '+r.table+' · '+(r.tooMany?'10행 초과':r.rows.length+'행')));
+    const table=node('table');const head=node('tr');r.columns.forEach(c=>head.append(node('th',c)));table.append(head);for(const row of r.rows){const tr=node('tr');row.forEach(v=>tr.append(node('td',v===null?'NULL':String(v))));table.append(tr);}box.append(table);t.log.append(box);}
+  if(t.busy)t.log.append(node('small','AI 응답을 기다리는 중…','muted'));
+  t.input.disabled=t.busy;t.send.disabled=t.busy;
+}
+async function revokeKnowledgeLookup(){try{await api(route('/knowledge-lookup-permission'),{always:false});await refreshDetail();notice('읽기 조회 자동 허용을 해제했습니다.');}catch(err){notice(err.message,true);}}
 // Explorer width is stored in the app data folder: the desktop app uses a new port (origin) each launch, so localStorage would not survive.
 const sidebarWidth=(()=>{const handle=$('sidebar-resize'),min=220,max=()=>Math.max(min,Math.min(640,Math.floor(window.innerWidth*.5)));
   const apply=(w,save)=>{w=Math.round(Math.max(min,Math.min(max(),w)));document.documentElement.style.setProperty('--sidebar-width',w+'px');handle.setAttribute('aria-valuenow',String(w));if(save)api('/preferences',{sidebarWidth:w}).catch(err=>notice('탐색기 너비를 저장하지 못했습니다: '+err.message,true));};

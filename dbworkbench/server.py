@@ -15,7 +15,7 @@ from . import providers, requests, location, exports
 from .analysis import Analysis
 from .updates import Updates
 from .dialects import connection_profile
-from .lookup_workflow import Lookups, script_request
+from .lookup_workflow import KnowledgeLookups, Lookups, script_request
 from .progress import Progress
 from .documents import Documents
 from .memory import MemoryStore
@@ -29,7 +29,7 @@ DEFAULT_SOURCE='/Users/selee/dev/davinci-ragllm-documents/src_docs'
 class App:
     def __init__(self,root):
         self.store=Store(root); self.db=Database(self.store); self.analysis=Analysis(self); self.knowledge=Knowledge(self.store,self.analysis)
-        self.locks={}; self.lock=threading.Lock(); self.updates=Updates(); self.progress=Progress(); self.lookups=Lookups(self)
+        self.locks={}; self.lock=threading.Lock(); self.updates=Updates(); self.progress=Progress(); self.lookups=Lookups(self); self.knowledge_lookups=KnowledgeLookups(self)
         self.jev=JevClient()
         def secrets():
             try:return self.jev.secret_values()
@@ -55,7 +55,7 @@ class App:
         s=self.store
         self.memory_jobs.recover(cid)
         return {'connection':s.connection(cid),'notes':s.notes(cid),'sources':s.read(cid,'sources',{}),
-                'schema':s.read(cid,'schema',{}),'catalog':s.read(cid,'catalog',{}),'messages':s.read(cid,'messages',[]),'history':s.read(cid,'history',[]),'requests':s.read(cid,'requests',[]),'analysis':self.analysis.status(cid),'memory':self.memory.status(cid),'documents':self.documents.status(cid),'dialect':connection_profile(s.connection(cid),s.read(cid,'dialect-runtime',{}))}
+                'schema':s.read(cid,'schema',{}),'catalog':s.read(cid,'catalog',{}),'messages':s.read(cid,'messages',[]),'history':s.read(cid,'history',[]),'requests':s.read(cid,'requests',[]),'analysis':self.analysis.status(cid),'memory':self.memory.status(cid),'knowledgeLookup':self.knowledge_lookups.status(cid),'documents':self.documents.status(cid),'dialect':connection_profile(s.connection(cid),s.read(cid,'dialect-runtime',{}))}
     def audit(self,cid,kind,sql,status,**extra):
         with self.store.lock:
             entries=self.store.read(cid,'history',[])
@@ -151,11 +151,34 @@ class App:
         if action=='sources':return self.knowledge.index_sources(cid)
         if action=='notes':return s.save_note(cid,data.get('title',''),data.get('body',''),data.get('id'))
         if action=='clear-chat':s.write(cid,'messages',[]);return {'ok':True}
+        if action=='knowledge-lookup-permission':return self.knowledge_lookups.set_always(cid,data.get('always'))
+        if action=='knowledge-chat':
+            if not isinstance(data.get('contextRequestId'),str):raise ValueError('이어갈 기억 질문을 확인하세요.')
+            return self.action(cid,'chat',{'question':data.get('question'),'provider':data.get('provider','codex'),'executeRead':False,'requestId':str(uuid.uuid4()),
+                                           'contextRequestId':data['contextRequestId'],'viewContext':None,'knowledgeMode':True})
+        if action=='knowledge-lookup':
+            decision=data.get('decision')
+            if decision not in ('once','always','deny'):raise ValueError('조회 허용 여부를 선택하세요.')
+            request_id=data.get('requestId')
+            item=self.knowledge_lookups.take(cid,request_id)
+            if decision=='deny':
+                message={'role':'assistant','kind':'answer','text':'조회하지 않았습니다. 필요한 내용을 직접 알려주시면 이어서 확인하겠습니다.','at':now(),
+                         'requestId':str(uuid.uuid4()),'conversationId':item['conversation']}
+                self.message(cid,message);return {'message':message}
+            if decision=='always':self.knowledge_lookups.set_always(cid,True)
+            if item['binding']!=self.lookups.binding(cid):raise ValueError('DB 구조가 변경되었습니다. 질문을 다시 보내 주세요.')
+            self.knowledge_lookups.count(cid,item['conversation'])
+            found=self.lookups.run(cid,item['sql'])
+            self.lookups.remember(cid,item['conversation'],(self.lookups.get(cid,item['conversation'])+[found])[-2:],item['binding'])
+            response=self.action(cid,'knowledge-chat',{'contextRequestId':request_id,'question':'허용한 조회 결과를 확인하고 이어서 답해주세요.','provider':data.get('provider','codex')})
+            response['lookupResult']={'table':found['table'],'columns':found['columns'],'rows':found['rows'],'tooMany':found['tooMany']}
+            return response
         if action=='chat':
             question=data.get('question','')
             if not isinstance(question,str) or not question.strip() or len(question)>10000:raise ValueError('질문을 1~10,000자로 입력하세요.')
             question=self.safe_text(cid,question)
             c=s.connection(cid)
+            knowledge=data.get('knowledgeMode') is True;lookup_request=None
             if not c['allowedSchemas']:raise ValueError('왼쪽 탐색기에서 조회할 DB/스키마를 먼저 선택하세요.')
             self.progress.stage('knowledge')
             if c.get('sourceRoot'):self.knowledge.index_sources(cid)
@@ -212,12 +235,18 @@ class App:
                 binding=self.lookups.binding(cid);seen=set();lookup_count=0;lookup_choices=None
                 for attempt in range(4):
                     self.progress.stage('model')
-                    proposal=providers.propose(data.get('provider','codex'),question,self.lookups.context(context,evidence_rows),history,c['engine'],memory_evidence=evidence,interview=bool(interview_id))
+                    proposal=providers.propose(data.get('provider','codex'),question,self.lookups.context(context,evidence_rows),history,c['engine'],memory_evidence=evidence,interview=bool(interview_id),knowledge=knowledge)
                     if interview_id:
                         if proposal.get('sql'):proposal['text']='업무 확인 대화에서는 SQL을 실행하지 않습니다. 조회하려면 아래 입력창에서 새 요청을 시작하세요.'
                         proposal={**proposal,'sql':None,'tables':[],'location':None,'lookup':False,'exportPlan':None};break
                     exports.validate_contract(proposal)
+                    if knowledge:proposal['exportPlan']=None
                     if proposal.get('exportPlan'):break
+                    if proposal.get('lookup') and knowledge and not self.knowledge_lookups.auto(cid,conversation_id):
+                        # Pause for the user's decision; the read runs only after approval.
+                        if not proposal.get('sql'):raise ValueError('확인할 조회를 받지 못했습니다. 질문을 구체적으로 알려주세요.')
+                        lookup_request={'sql':self.safe_text(cid,proposal['sql']),'canAlways':self.knowledge_lookups.status(cid)['canAlways']}
+                        proposal={'text':'제가 한번 찾아보겠습니다. '+str(proposal.get('text') or ''),'sql':None};break
                     if proposal.get('lookup'):
                         if lookup_count>=2 or attempt==3:
                             proposal={'text':'중간 확인 한도에 도달했습니다. 대상 이름이나 ID를 더 구체적으로 알려주세요.','sql':None};break
@@ -225,9 +254,10 @@ class App:
                         if not sql or sql in seen:raise ValueError('같은 중간 조회를 반복했습니다. 대상이나 조건을 구체적으로 알려주세요.')
                         if binding!=self.lookups.binding(cid):raise ValueError('DB 구조가 변경되었습니다. 새 질문으로 다시 확인하세요.')
                         seen.add(sql);lookup_count+=1;self.progress.stage('lookup')
+                        if knowledge:self.knowledge_lookups.count(cid,conversation_id)
                         found=self.lookups.run(cid,sql);evidence_rows=(evidence_rows+[found])[-2:]
                         self.lookups.remember(cid,conversation_id,evidence_rows,binding)
-                        if found['tooMany'] or len(found['rows'])!=1:
+                        if not knowledge and (found['tooMany'] or len(found['rows'])!=1):
                             if found['tooMany']:clarification='일치하는 대상이 10개를 초과합니다. 이름·별칭 조건을 더 구체적으로 알려주세요.'
                             elif not found['rows']:clarification='일치하는 대상을 찾지 못했습니다. 이름·별칭이나 ID를 확인해 주세요.'
                             else:
@@ -257,6 +287,8 @@ class App:
                     self.message(cid,message)
                     self.audit(cid,'export','','success',tables=output['export']['tables'],rowCount=output['result']['rowCount'])
                     return {'message':message,**output}
+                if knowledge and proposal.get('sql'):
+                    proposal={**proposal,'sql':None,'text':str(proposal.get('text') or '')+'\n(데이터 조회는 데이터 조회 탭에서 새 요청으로 실행하세요.)'}
                 proposal=location.prepare(proposal,question,history,context,s.read(cid,'schema',{}),c['engine'])
                 sql=proposal.get('sql')
                 try:
@@ -268,6 +300,9 @@ class App:
                 message={'role':'assistant','text':proposal['text'],'sql':p['sql'] if p else None,
                          'kind':('select' if p['kind']=='read' else p['kind']) if p else 'answer','sources':context['sources'],'at':now(),'requestId':request_id,'conversationId':conversation_id}
                 if interview_id:message['interviewQuestionId']=interview_id
+                if lookup_request:
+                    message.update(kind='lookup-request',lookupSql=lookup_request['sql'],canAlways=lookup_request['canAlways'])
+                    self.knowledge_lookups.ask(cid,request_id,conversation_id,lookup_request['sql'],binding)
                 if request_id and proposal.get('memoryCandidates'):
                     try:
                         candidates=self.memory.stage(cid,request_id,proposal['memoryCandidates'],history+[user_message],provider=data.get('provider','codex'))

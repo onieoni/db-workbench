@@ -22,7 +22,7 @@ const assert=require('node:assert/strict'),path=require('node:path');
   await page.getByLabel('기대했던 동작',{exact:true}).fill('이 조건은 이번 조회에만 사용해야 합니다.');
   await page.getByRole('button',{name:'피드백 저장',exact:true}).click();
   await card.getByRole('button',{name:'직접 검토',exact:true}).click();
-  await card.getByRole('button',{name:'수정',exact:true}).click();
+  await card.getByRole('button',{name:'기억 수정하기',exact:true}).click();
   await page.getByLabel('기억 내용', {exact:true}).fill('고객 정보는 main.orders의 customer 컬럼에서 조회한다.');
   await page.getByRole('button',{name:'수정 내용 검토',exact:true}).click();
   await card.getByRole('button',{name:'기억하기',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#conversation-messages .memory-card')?.innerText.includes('기억함'));

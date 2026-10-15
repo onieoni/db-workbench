@@ -142,6 +142,14 @@ Jev의 `uncertain`, confidence < 0.75 또는 신규·수정·중복 후보의 gr
 
 `memory-question`은 후보·연결 revision을 검증한 뒤 불확실 후보의 확인 질문을 같은 요청 대화에 assistant 메시지로 연결하고 `{requestId}`를 반환한다. 같은 후보 revision은 기존 질문을 반환한다. 사용자 답변은 기존 대화 실행 경로를 통해 새 근거로 검토되며 승인 없이 저장되지 않는다.
 
+참조 & 개인노트 탭의 기억 확인 대화:
+
+- `knowledge-chat` `{contextRequestId, question, provider}`: 같은 대화를 지식 검토 모드로 이어간다. 최종 SQL은 실행하지 않고 제거한다. AI가 `lookup`을 제안하면 자동 허용 상태가 아닌 한 `kind:'lookup-request'`, `lookupSql`, `canAlways` 메시지로 멈춘다.
+- `knowledge-lookup` `{requestId, decision:'once'|'always'|'deny', provider}`: 대기 중인 조회(10분, 1회용)를 처리한다. 허용하면 기존 `Lookups.run` 정책으로 실행하고, 그 결과를 근거로 대화를 이어간 응답에 `lookupResult`를 붙인다. 행은 대화 기록에 저장하지 않는다.
+- `knowledge-lookup-permission` `{always:boolean}`: 연결별 항상 허용을 켜고 끈다. 운영 환경에서는 켤 수 없다. 저장 값은 연결 identity(엔진·호스트·포트·DB·사용자·SSH·TLS)에 묶여 바뀌면 무효가 된다. 상세 응답의 `knowledgeLookup:{always,canAlways}`로 상태를 제공한다.
+
+탐색기 레이아웃: `POST /api/connections/order {ids}`는 현재 연결 전체의 순열만 받아 저장 순서를 바꾼다. `POST /api/preferences {sidebarWidth}`(220–640)는 `/api/state`의 `preferences`로 돌아온다.
+
 ## 분석 안내·업무 인터뷰
 
 `analysis-status`와 연결 상세의 `analysis` 응답은 다음 항목을 포함한다.
