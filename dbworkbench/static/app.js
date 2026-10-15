@@ -38,8 +38,11 @@ $('main-new-question').onclick=startFreshQuestion;
 $('main-use-result').onclick=()=>{if(state.busy||state.loadingConnection)return;mainFresh=false;renderMainContext();$('request-input').focus();};
 let composerWidth=0;
 new ResizeObserver(entries=>{const width=entries[0].contentRect.width;if(width&&width!==composerWidth){composerWidth=width;resizeRequestInput();}}).observe($('request-form'));
-// Default result height ends just above the pinned composer so its resize grip stays reachable; a user drag sets an inline height and wins.
-function fitResults(){const results=$('results'),composer=$('composer-home');if(results.style.height||!results.offsetParent||!composer.offsetParent)return;const top=results.getBoundingClientRect().top+window.scrollY,fit=Math.max(160,Math.floor(window.innerHeight-composer.offsetHeight-top-12))+'px';if(results.style.getPropertyValue('--results-fit')!==fit)results.style.setProperty('--results-fit',fit);}
+// Sticky only pins when content is taller than the screen, so the query column is stretched to the viewport and the composer sits at its bottom.
+// Default result height ends just above the composer so its resize grip stays reachable; a user drag sets an inline height and wins.
+function fitResults(){const column=document.querySelector('.query-column'),results=$('results'),composer=$('composer-home');if(!column.offsetParent)return;
+  const minHeight=Math.max(0,Math.floor(window.innerHeight-(column.getBoundingClientRect().top+window.scrollY)))+'px';if(column.style.minHeight!==minHeight)column.style.minHeight=minHeight;
+  if(results.style.height||!results.offsetParent)return;const fit=Math.max(160,Math.floor(window.innerHeight-composer.offsetHeight-(results.getBoundingClientRect().top+window.scrollY)-12))+'px';if(results.style.getPropertyValue('--results-fit')!==fit)results.style.setProperty('--results-fit',fit);}
 new ResizeObserver(()=>fitResults()).observe(document.querySelector('main'));window.addEventListener('resize',fitResults);
 
 function syncCompletion(){

@@ -326,8 +326,10 @@ button.feedback-icon:hover,button.feedback-icon:focus-visible{color:#d9dee5;back
 #analysis-guidance{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;margin:0 0 12px;padding:6px 6px 6px 12px;border:1px solid #3d5163;border-radius:16px;background:#26313b;font-size:12px}
 #analysis-guidance strong{font-weight:600;color:#cfe2f3}#analysis-guidance small{flex:1 1 220px;min-width:0;color:var(--muted);font-size:11px;line-height:1.5}
 #analysis-guidance button{font-size:11px;padding:4px 10px;border-radius:12px}#defer-analysis{width:26px;height:26px;padding:0!important}
-#composer-home{position:sticky;bottom:0;z-index:20;padding:10px 0 12px;background:#202326}
+#composer-home{position:sticky;bottom:0;margin-top:auto;z-index:20;padding:10px 0 12px;background:#202326}
 .sidebar{display:flex;flex-direction:column;overflow:hidden}
 .sidebar>#table-sidebar{flex:1 1 auto;min-height:0;overflow:auto}
 .sidebar-footer{margin-top:auto;flex-shrink:0;padding-top:12px}
 @media(max-width:700px){.sidebar{overflow:visible}.sidebar>#table-sidebar{overflow:visible}}
+/* Nothing below the pinned composer on the query tab, so it also touches the bottom at the end of the page. */
+main:has(#workspace:not([hidden]) #tab-query:not([hidden])){padding-bottom:0}main:has(#workspace:not([hidden]) #tab-query:not([hidden]))>footer{display:none}

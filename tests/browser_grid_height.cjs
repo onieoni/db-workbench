@@ -3,7 +3,10 @@ const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{on
 try{const [data]=await once(child.stdout,'data');browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1440,height:1000}});
 await page.goto('http://127.0.0.1:'+Number(String(data).trim()));await require('./browser_start.cjs')(page);
 const idle=()=>page.waitForFunction(()=>document.querySelector('#workspace').getAttribute('aria-busy')==='false');await idle();
+const pinned=async label=>{await page.waitForTimeout(100);const b=await page.locator('#composer-home').boundingBox();assert(Math.abs(b.y+b.height-page.viewportSize().height)<=1,label+': composer must touch the viewport bottom, got '+(b.y+b.height));};
+await pinned('before any result');
 await page.fill('#request-input','SELECT * FROM main.orders WHERE id IN (1,2) ORDER BY id');await page.click('#run-request');await idle();
+await pinned('short result');await page.click('[data-tab="knowledge"]');await page.click('[data-tab="query"]');await pinned('after tab switch');
 const check=async()=>{const values=await page.locator('.result-grid tr').evaluateAll(rows=>rows.map(r=>r.getBoundingClientRect().height));assert(values.length>=2);assert(values.every(v=>Math.abs(v-32)<.5),values.join(','));};
 await check();const cell=page.locator('td[data-row="0"][data-column="customer"]');await cell.dblclick();
 const value='아주 긴 값 '.repeat(80)+'\n두 번째 줄\n세 번째 줄';await page.locator('.grid-editor').fill(value);await check();
