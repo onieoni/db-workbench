@@ -150,6 +150,8 @@ Jev의 `uncertain`, confidence < 0.75 또는 신규·수정·중복 후보의 gr
 
 조회 페이징: `query` 액션은 `{sql, offset}`(500 단위, 0–100,000)을 받아 같은 읽기 정책으로 검증하고 앞 행을 건너뛴 다음 500행을 `offset`과 함께 반환한다. `execute`의 읽기 응답은 페이징용 `pageSql`(직접 입력 SQL은 원문, AI SQL은 검증 SQL)을 포함한다. 대화 답변 메시지는 사용한 `provider`를 기록한다.
 
+SQL 스크립트: `execute`의 SQL 입력이 여러 문장이면 응답에 `script:{statements,reads,writes,skipped}`가 붙는다. 조회만 있으면 `results:[{sql,result}]`, 변경이 있으면 `preview`(kind `script`, `statementCount`, `requiresConfirmName`)를 반환한다. `script-file` 액션 `{sql, filename}`은 2MB까지의 파일을 같은 경로로 처리하고 히스토리에는 파일 이름만 남긴다. `confirm`은 운영 스크립트에 `confirmName`(연결 이름)이 필요하다.
+
 DDL 스냅샷: `schema` 수집 응답에 `ddlChanges:{added,changed,removed}`가 포함된다. `ddl` 액션 `{schema, table}`은 허용 스키마의 저장된 DDL(`ddl`, `collectedAt`, `changed`, `added`)을 반환하며 DB를 다시 조회하지 않는다. 연결 상세의 `ddl`은 개수·오류 수·변경 요약이다.
 
 탐색기 레이아웃: `POST /api/connections/order {ids}`는 현재 연결 전체의 순열만 받아 저장 순서를 바꾼다. `POST /api/preferences {sidebarWidth}`(220–640)는 `/api/state`의 `preferences`로 돌아온다.

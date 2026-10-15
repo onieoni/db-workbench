@@ -69,10 +69,33 @@ def capture(app,cid):
     try:return clean(app.progress.diagnostics())
     except Exception:return {'version':1,'unavailable':True}
 
-def execute(app, cid, data):
+def run_script(app, cid, items):
+    """Several statements: reads run now; any write makes one preview for the whole script."""
+    info = {'statements': len(items), 'reads': [x['sql'] for x in items if x['kind'] == 'read'],
+            'writes': sum(x['kind'] == 'write' for x in items),
+            'skipped': [{'index': x['index'], 'reason': x['reason']} for x in items if x['kind'] == 'skipped']}
+    if info['writes']:
+        progress(app, 'preview')
+        return {'script': info, 'preview': app.action(cid, 'script-preview', {'items': items})}
+    results = []
+    for sql in info['reads']:
+        progress(app, 'query')
+        results.append({'sql': sql, 'result': app.action(cid, 'query', {'sql': sql})})
+    return {'script': info, 'results': results}
+
+
+def script_file(app, cid, data):
+    text, name = data.get('sql', ''), data.get('filename', '')
+    if not isinstance(name, str) or not name or len(name) > 200:raise ValueError('SQL 파일 이름을 확인하세요.')
+    forwarded = {key: data[key] for key in ('connectionRevision', 'progressId') if key in data}
+    return execute(app, cid, {'input': text, 'inputType': 'sql', **forwarded}, file_name=name)
+
+
+def execute(app, cid, data, file_name=None):
     text = data.get('input', '')
-    if not isinstance(text, str) or not text.strip() or len(text) > 20000:
-        raise ValueError('SQL 또는 자연어 요청을 1~20,000자로 입력하세요.')
+    limit = 2 * 1024 * 1024 if file_name else 20000
+    if not isinstance(text, str) or not text.strip() or (len(text.encode('utf-8')) if file_name else len(text)) > limit:
+        raise ValueError('SQL 파일은 2MB까지 실행할 수 있습니다.' if file_name else 'SQL 또는 자연어 요청을 1~20,000자로 입력하세요.')
     mode = data.get('inputType', 'auto')
     if mode not in ('auto', 'sql', 'natural'):
         raise ValueError('입력 유형을 확인하세요.')
@@ -84,7 +107,8 @@ def execute(app, cid, data):
         mode = 'natural'
     if mode == 'ambiguous':
         return {'needsInputType': True, 'message': '입력 의도를 확인해 주세요. SQL로 실행할까요, 자연어로 해석할까요?'}
-    entry = dict(id=str(uuid.uuid4()), at=now(), input=text, inputType=mode,
+    # A file is recorded by name only; its contents stay out of the request history.
+    entry = dict(id=str(uuid.uuid4()), at=now(), input='[SQL 파일] '+file_name if file_name else text, inputType=mode,
                  provider=data.get('provider', 'codex') if mode == 'natural' else None,
                  connectionRevision=c['revision'], status='pending', sql=None)
     # Persist intent before starting an operation; never include result/preview objects.
@@ -102,6 +126,12 @@ def execute(app, cid, data):
             if 'export' in response:entry['exportTables']=response['export']['tables']
         else:
             statement = text
+            items = app.db.script_items(cid, text)
+            if items is not None:
+                statement = None
+                if file_name: entry['file'] = True
+                response.update(run_script(app, cid, items))
+                entry['sql'] = None if file_name else ';\n'.join(x['sql'] for x in items if x['kind'] != 'skipped')[:20000]
         if statement:
             entry['sql'] = statement
             progress(app,'validation')
@@ -154,6 +184,8 @@ def replay(app, cid, data):
     entry = next((e for e in app.store.read(cid, 'requests', []) if e['id'] == data.get('requestId')), None)
     if entry is None:
         raise ValueError('이 연결에서 요청 기록을 찾지 못했습니다.')
+    if entry.get('file'):
+        raise ValueError('SQL 파일 실행 기록은 다시 실행할 수 없습니다. 파일을 다시 열어 실행하세요.')
     if entry['connectionRevision'] != app.store.connection(cid)['revision']:
         raise ValueError('연결 설정이 바뀐 기록입니다. 내용을 입력창에 복사한 후 대상 DB를 확인해 실행하세요.')
     return execute(app, cid, {'input':entry['input'], 'inputType':entry['inputType'], 'provider':entry.get('provider'),

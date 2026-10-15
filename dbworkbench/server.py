@@ -141,6 +141,8 @@ class App:
             return result
         if action=='browse':
             return getattr(requests,action)(self,cid,data)
+        if action=='script-file':
+            return self.progress.run(cid,data.get('progressId'),lambda:requests.script_file(self,cid,data))
         if action=='analysis-defer':return self.analysis.defer(cid,data)
         if action=='analysis-interview':return self.analysis.interview(cid,data)
         if action=='analysis-start':return self.analysis.start(cid,data)
@@ -341,6 +343,8 @@ class App:
             elif action=='preview':result=self.db.preview(cid,sql)
             elif action=='grid-preview':
                 result=self.db.grid_preview(cid,data);sql=result['sql']
+            elif action=='script-preview':
+                result=self.db.script_preview(cid,data['items']);sql=result['sql']
             elif action=='cell-preview':
                 result=self.db.cell_preview(cid,data);sql=result['sql']
             elif action=='confirm':
@@ -350,7 +354,7 @@ class App:
                     sql=pending[3]['sql'] if pending and pending[0]==cid else ''
                     conversation_id=pending[3].get('conversationId') if pending and pending[0]==cid else None
                 self.audit(cid,action,sql,'pending')
-                result=self.db.confirm(cid,data.get('token',''))
+                result=self.db.confirm(cid,data.get('token',''),data.get('confirmName'))
             else:raise LookupError('API를 찾지 못했습니다.')
             try: self.audit(cid,action,sql,'success',rowCount=result.get('affectedRows',result.get('rowCount')))
             except Exception:

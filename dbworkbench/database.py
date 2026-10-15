@@ -138,6 +138,12 @@ def qualify_read(conn,c,p):
         table.set('db',exp.to_identifier(chosen,quoted=True))
     return tree.sql(dialect='mysql' if c['engine']=='mariadb' else 'postgres')
 
+MAX_SCRIPT_BYTES=2*1024*1024
+MAX_SCRIPT_STATEMENTS=1000
+MAX_SCRIPT_READS=20
+MAX_SCRIPT_ROWS=1000
+WRITE_LABELS={'insert':'INSERT','update':'UPDATE','delete':'DELETE'}
+
 class Database:
     def __init__(self,store): self.store=store; self.pending=PendingChanges(); self.cell_edits=CellEdits()
     def config(self,cid): return self.store.connection(cid)
@@ -323,6 +329,75 @@ class Database:
             except Exception as e:raise ValueError('커밋 결과를 확인하지 못했습니다. 자동 재실행하지 말고 실제 DB 상태를 먼저 확인하세요.') from e
         return {'affectedRows':len(plans)}
 
+    def script_items(self,cid,text):
+        """None for a single statement; otherwise every statement checked by the normal policy (DDL is listed, never run)."""
+        c=self.config(cid);dialect='mysql' if c['engine']=='mariadb' else 'postgres'
+        if len(text.encode('utf-8'))>MAX_SCRIPT_BYTES:raise ValueError('SQL 스크립트는 2MB까지 실행할 수 있습니다.')
+        try:trees=[t for t in sqlglot.parse(text,read=dialect) if t is not None]
+        except Exception:return None
+        if len(trees)<2:return None
+        if len(trees)>MAX_SCRIPT_STATEMENTS:raise ValueError('SQL 스크립트는 1,000문장까지 실행할 수 있습니다.')
+        items=[]
+        for index,tree in enumerate(trees,1):
+            sql=tree.sql(dialect=dialect)
+            if isinstance(tree,(exp.Create,exp.Comment,exp.Drop,exp.Alter)):
+                items.append({'index':index,'kind':'skipped','sql':sql,'reason':'DDL은 실행하지 않습니다'});continue
+            try:p=self.policy(cid,sql)
+            except ValueError as error:raise ValueError(str(index)+'번째 문장: '+str(error)) from None
+            items.append({'index':index,'kind':'read' if p['kind']=='read' else 'write','sql':p['sql'],'policy':p})
+        if sum(x['kind']=='read' for x in items)>MAX_SCRIPT_READS:raise ValueError('조회 문장은 한 번에 20개까지 실행할 수 있습니다.')
+        if not any(x['kind']!='skipped' for x in items):raise ValueError('실행할 수 있는 문장이 없습니다. DDL(CREATE 등)은 실행하지 않습니다.')
+        return items
+
+    def script_preview(self,cid,items):
+        c=self.config(cid)
+        if not c.get('allowWrites'):raise ValueError('연결 설정에서 데이터 변경을 허용해야 합니다.')
+        plans=[];rows=[];total=0
+        with session(c,self.store.password(cid)) as conn:
+            self._runtime(cid,c,conn)
+            for item in items:
+                if item['kind']!='write':continue
+                p=item['policy'];self._safe_write(c,conn,p)
+                if p['kind']=='insert':count,digest=p['rowCount'],None
+                else:
+                    r=fetch(conn,p['preview'],limit=101)
+                    if len(r['rows'])>100:raise ValueError(str(item['index'])+'번째 문장의 변경 대상이 100행을 초과합니다. WHERE 범위를 줄이세요.')
+                    count,digest=len(r['rows']),fingerprint(r['rows'])
+                total+=count
+                if total>MAX_SCRIPT_ROWS:raise ValueError('스크립트 전체 변경 행은 1,000행까지입니다. 파일을 나누어 실행하세요.')
+                plans.append({'index':item['index'],'sql':p['sql'],'fingerprint':digest})
+                rows.append([item['index'],WRITE_LABELS[p['kind']],p['target'],count,p['sql'][:300]+('…' if len(p['sql'])>300 else '')])
+        production=c['environment']=='production'
+        sql=';\n'.join(plan['sql'] for plan in plans)
+        token=self.pending.add(cid,c['revision'],{'sql':sql,'scriptPlans':plans,'requireName':c['name'] if production else None})
+        return {'token':token,'sql':sql,'kind':'script','rowCount':total,'statementCount':len(plans),'requiresConfirmName':production,
+                'columns':['#','종류','대상','행 수','SQL'],'rows':rows,'expiresAt':(datetime.now(timezone.utc)+timedelta(seconds=300)).isoformat(),
+                'notice':'아직 DB에 반영하지 않았습니다. 확인하면 '+str(len(plans))+'개 변경 문장을 순서대로 한 트랜잭션으로 적용합니다. 하나라도 실패하면 전체를 롤백합니다. 각 문장의 대상은 스크립트 실행 전 데이터 기준입니다.'}
+
+    def _confirm_script(self,cid,c,payload):
+        plans=payload['scriptPlans'];policies=[self.policy(cid,plan['sql']) for plan in plans]
+        with session(c,self.store.password(cid),readonly=False) as conn:
+            self._runtime(cid,c,conn)
+            if c['engine']=='postgres':
+                with conn.cursor() as cur:
+                    for target in sorted({p['target'] for p in policies}):cur.execute('LOCK TABLE '+target+' IN SHARE ROW EXCLUSIVE MODE')
+            for p in policies:self._safe_write(c,conn,p)
+            # Lock and recheck every UPDATE/DELETE target before the first write.
+            for plan,p in zip(plans,policies):
+                if p['kind']=='insert':continue
+                r=fetch(conn,p['preview']+' FOR UPDATE',limit=101)
+                if len(r['rows'])>100 or fingerprint(r['rows'])!=plan['fingerprint']:
+                    raise ValueError(str(plan['index'])+'번째 문장: 미리보기 이후 대상 데이터가 바뀌었습니다. 다시 미리보기 하세요.')
+            total=0
+            for plan,p in zip(plans,policies):
+                with conn.cursor() as cur:
+                    cur.execute(p['sql']);count=cur.rowcount
+                if count<0 or count>100:raise ValueError(str(plan['index'])+'번째 문장의 변경 행 수가 허용 범위를 벗어나 전체를 롤백했습니다.')
+                total+=count
+            try:conn.commit()
+            except Exception as e:raise ValueError('커밋 결과를 확인하지 못했습니다. 자동 재실행하지 말고 실제 DB 상태를 먼저 확인하세요.') from e
+        return {'affectedRows':total,'statements':len(plans)}
+
     def cell_preview(self,cid,data):
         sql,expected=self.cell_edits.update(self.config(cid),data)
         return self.preview(cid,sql,expected_row=expected)
@@ -349,10 +424,16 @@ class Database:
         token=self.pending.add(cid,c['revision'],payload)
         return {**r,'token':token,'sql':p['sql'],'kind':p['kind'],'expiresAt':(datetime.now(timezone.utc)+timedelta(seconds=300)).isoformat(),
                 'notice':'아직 변경하지 않았습니다. 적용 시 대상을 재확인합니다. INSERT 기본값과 자동 생성 키는 실행 시 결정됩니다.'}
-    def confirm(self,cid,token):
-        c=self.config(cid); payload=self.pending.take(token,cid,c['revision'])
+    def confirm(self,cid,token,confirm_name=None):
+        c=self.config(cid)
+        with self.pending.lock:item=self.pending.items.get(token)
+        # Production scripts need the connection name typed; a wrong name keeps the preview usable.
+        if item and item[0]==cid and item[3].get('requireName') is not None and confirm_name!=item[3]['requireName']:
+            raise ValueError('운영 DB입니다. 적용하려면 연결 이름을 정확히 입력하세요.')
+        payload=self.pending.take(token,cid,c['revision'])
         if not c.get('allowWrites'):raise ValueError('이 연결은 변경이 비활성화되어 있습니다.')
         if 'gridPlans' in payload:return self._confirm_grid(cid,c,payload)
+        if 'scriptPlans' in payload:return self._confirm_script(cid,c,payload)
         p=self.policy(cid,payload['sql'])
         with session(c,self.store.password(cid),readonly=False) as conn:
             self._runtime(cid,c,conn)

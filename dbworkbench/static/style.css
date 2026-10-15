@@ -366,3 +366,5 @@ main:has(#workspace:not([hidden]) #tab-query:not([hidden])){padding-bottom:0}mai
 .compose-model-note{display:block;margin:6px 10px 0;color:#e0b46b;font-size:10px}
 .ddl-body{max-height:60vh;overflow:auto;padding:12px;border-radius:8px;background:#161b20;font-size:12px;white-space:pre;tab-size:4}
 #ddl-dialog{width:min(900px,92vw)}
+.sql-file-button{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border-radius:15px}
+.preview-confirm-name{display:flex;flex-direction:column;gap:6px;margin:10px 0;padding:10px;border:1px solid #7a4a3a;border-radius:8px;background:#3a2626}.preview-confirm-name label{color:#f0b9a8;font-size:12px}

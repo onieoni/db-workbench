@@ -54,3 +54,4 @@ jobs:
           node tests/browser_explorer.cjs
           node tests/browser_updates.cjs
           node tests/browser_no_model.cjs
+          node tests/browser_scripts.cjs
