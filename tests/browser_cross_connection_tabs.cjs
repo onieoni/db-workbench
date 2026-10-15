@@ -65,7 +65,7 @@ const path=require('node:path');
     assert.equal(await page.locator('#results tbody tr').count(),100,'Refresh shows table data');
     assert(executions.at(-1).endsWith('/'+postgresId+'/browse'));
     assert.equal(await page.locator('#refresh-table svg').count(),1);
-    await page.route('**/api/connections/'+mariadbId,route=>route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:'switch failed'})}),{times:1});
+    await require('./route_once.cjs')(page,'**/api/connections/'+mariadbId,route=>route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:'switch failed'})}));
     await page.locator('#result-tabs [role="tab"]').first().click();await idle();
     assert.equal(await page.inputValue('#connection-select'),postgresId);
     assert.equal(await page.locator('#result-tabs [aria-selected="true"]').getAttribute('id'),'result-2');

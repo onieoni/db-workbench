@@ -43,7 +43,7 @@ const assert=require('node:assert/strict'),path=require('node:path');
   // Deliberate keyboard navigation during a pending request must win over auto focus.
   await page.fill('#request-input','SELECT * FROM main.orders');
   let release;const gate=new Promise(resolve=>release=resolve);
-  await page.route('**/execute',async route=>{await gate;await route.continue();},{times:1});
+  await require('./route_once.cjs')(page,'**/execute',async route=>{await gate;await route.continue();});
   await page.click('#run-request');
   await page.locator('#side-history-tab').focus();await page.keyboard.press('ArrowLeft');
   const focused=await page.evaluate(()=>document.activeElement.id);

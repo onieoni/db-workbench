@@ -33,7 +33,7 @@ const assert=require('node:assert/strict'),path=require('node:path');
   assert.match(await page.locator('#conversation-messages').innerText(),/확인 질문 문맥 연결됨/);
   // An old clarification response must not clear another DB's draft or anchor.
   let release;const gate=new Promise(resolve=>release=resolve);
-  await page.route('**/memory-question',async route=>{await gate;await route.continue();},{times:1});
+  await require('./route_once.cjs')(page,'**/memory-question',async route=>{await gate;await route.continue();});
   await answer().click();await page.selectOption('#connection-select',{index:2});await idle();
   await page.fill('#request-input','다른 DB의 보내지 않은 질문');release();
   await page.waitForResponse(response=>response.url().endsWith('/memory-question'));

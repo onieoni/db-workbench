@@ -40,7 +40,7 @@ const path=require('node:path');
   await page.fill('#schema-filter','');
   assert.equal(await root(maria).locator('.table-columns').first().isVisible(),true);
   // Inactive-table selection must stop if loading its connection fails.
-  await page.route('**/api/connections/'+pg,route=>route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:'선택 실패'})}),{times:1});
+  await require('./route_once.cjs')(page,'**/api/connections/'+pg,route=>route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:'선택 실패'})}));
   await root(pg).locator('.table-select[data-table="orders"]').click();await idle();
   assert.equal(await page.inputValue('#connection-select'),maria);assert.equal(executions.length,0);
   await root(pg).locator('.table-select[data-table="orders"]').click();await idle();
