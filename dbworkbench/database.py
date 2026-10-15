@@ -8,6 +8,7 @@ import threading
 import time
 from datetime import datetime, timezone, timedelta
 import pymysql
+import sqlglot
 from sqlglot import exp
 from sqlglot.optimizer.scope import traverse_scope
 from .sql_policy import analyze
@@ -90,12 +91,20 @@ def session(config,password,readonly=True,consistent=False):
                 with contextlib.suppress(Exception): conn.rollback()
                 with contextlib.suppress(Exception): conn.close()
 
-def fetch(conn,sql,params=None,limit=501):
+MAX_OFFSET=100000
+
+def fetch(conn,sql,params=None,limit=501,offset=0):
     with conn.cursor() as cur:
         cur.execute(sql,params)
         cols=[d[0] for d in cur.description] if cur.description else []
+        # Paging re-runs the validated SQL unchanged and skips rows client-side; the SQL is never rewritten.
+        skipped=0
+        while cols and skipped<offset:
+            chunk=cur.fetchmany(min(1000,offset-skipped))
+            if not chunk:break
+            skipped+=len(chunk)
         rows=cur.fetchmany(limit) if cols else []
-        return {'columns':cols,'rows':[list(r) for r in rows],'truncated':len(rows)>500,'rowCount':min(len(rows),500)}
+        return {'columns':cols,'rows':[list(r) for r in rows],'truncated':len(rows)>500,'rowCount':min(len(rows),500),'offset':offset}
 
 def records(conn,sql,params=()):
     with conn.cursor() as cur:
@@ -136,11 +145,11 @@ class Database:
         self.store.write(cid,'dialect-runtime',{'engine':config['engine'],'connectionRevision':config['revision'],'runtime':facts,'collectedAt':now()})
         if check:validate_runtime(config['engine'],facts)
         return facts
-    def policy(self,cid,sql):
+    def policy(self,cid,sql,row_cap=501):
         c=self.config(cid)
         schemas=c.get('allowedSchemas',[])
         if not schemas:raise ValueError('왼쪽 탐색기에서 조회할 DB/스키마를 먼저 선택하세요.')
-        p=analyze(sql,c['engine'],schemas)
+        p=analyze(sql,c['engine'],schemas,row_cap)
         if p['kind']!='read' and not p['schema']:
             if c['engine']=='mariadb' and not c['database']:
                 raise ValueError('기본 데이터베이스가 없습니다. DB명.테이블명으로 지정하거나 연결 설정에서 기본 DB를 선택하세요.')
@@ -165,12 +174,25 @@ class Database:
         output={'schemas':names,'collectedAt':now()}
         self.store.write(cid,'catalog',output)
         return output
-    def query(self,cid,sql):
-        c=self.config(cid); p=self.policy(cid,sql)
+    @staticmethod
+    def _uncap(c,sql):
+        # Stored AI SQL carries the automatic first-page LIMIT 501; drop only that outer cap when paging.
+        dialect='mysql' if c['engine']=='mariadb' else 'postgres'
+        try:tree=sqlglot.parse_one(sql,read=dialect)
+        except Exception:return sql
+        limit=tree.args.get('limit') if isinstance(tree,exp.Select) else None
+        if limit is not None and isinstance(limit.expression,exp.Literal) and limit.expression.this=='501' and not tree.args.get('offset'):
+            tree.set('limit',None);return tree.sql(dialect=dialect)
+        return sql
+    def query(self,cid,sql,offset=0):
+        if type(offset) is not int or offset<0 or offset%500 or offset>MAX_OFFSET:raise ValueError('다음 행은 500행 단위로 최대 100,000행까지 조회할 수 있습니다.')
+        c=self.config(cid)
+        if offset:sql=self._uncap(c,sql)
+        p=self.policy(cid,sql,offset+501)
         if p['kind']!='read': raise ValueError('변경 SQL은 미리보기 후 적용하세요.')
         with session(c,self.store.password(cid)) as conn:
             self._runtime(cid,c,conn)
-            qualified=qualify_read(conn,c,p);r=fetch(conn,qualified)
+            qualified=qualify_read(conn,c,p);r=fetch(conn,qualified,offset=offset)
         r['rows']=r['rows'][:500]
         # Editing is optional: absent/stale metadata must never break a successful read.
         with contextlib.suppress(Exception):

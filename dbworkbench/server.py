@@ -298,7 +298,8 @@ class App:
                 except ValueError as error:
                     raise requests.RejectedProposal(str(error),self.safe_text(cid,sql)) from error
                 message={'role':'assistant','text':proposal['text'],'sql':p['sql'] if p else None,
-                         'kind':('select' if p['kind']=='read' else p['kind']) if p else 'answer','sources':context['sources'],'at':now(),'requestId':request_id,'conversationId':conversation_id}
+                         'kind':('select' if p['kind']=='read' else p['kind']) if p else 'answer','sources':context['sources'],'at':now(),'requestId':request_id,'conversationId':conversation_id,
+                         'provider':data.get('provider','codex')}
                 if interview_id:message['interviewQuestionId']=interview_id
                 if lookup_request:
                     message.update(kind='lookup-request',lookupSql=lookup_request['sql'],canAlways=lookup_request['canAlways'])
@@ -322,7 +323,7 @@ class App:
                 raise
         sql='' if action in ('cell-preview','grid-preview') else data.get('sql','')
         try:
-            if action=='query':result=self.db.query(cid,sql)
+            if action=='query':result=self.db.query(cid,sql,data['offset']) if 'offset' in data else self.db.query(cid,sql)
             elif action=='preview':result=self.db.preview(cid,sql)
             elif action=='grid-preview':
                 result=self.db.grid_preview(cid,data);sql=result['sql']

@@ -55,6 +55,12 @@ const path=require('node:path');
   assert.equal(await root(pg).locator('.table-select').first().isVisible(),true);
   await root(maria).locator(':scope > summary').click();
   await page.screenshot({path:'/private/tmp/db-workbench-persistent-tree.png',fullPage:true});
+  // Browsing a table offers its SELECT as ghost text; typing covers it, → makes it real text.
+  await page.fill('#request-input','');await root(maria).locator('.table-select').first().click();await idle();
+  assert.equal(await page.inputValue('#request-input'),'');const ghost=await page.locator('#request-input').getAttribute('data-ghost');assert.match(ghost,/^SELECT/);
+  assert.match(await page.locator('#request-input').getAttribute('placeholder'),/Tab 또는 →/);
+  await page.locator('#request-input').focus();await page.keyboard.press('ArrowRight');assert.equal(await page.inputValue('#request-input'),ghost);
+  await page.fill('#request-input','');await page.keyboard.press('Tab');assert.equal(await page.inputValue('#request-input'),ghost);await page.fill('#request-input','');
   // Connection order: drag and Alt+arrow both persist through the API and survive a reload; editing keeps the position.
   const order=()=>page.locator('#schema > .connection-branch').evaluateAll(b=>b.map(x=>x.dataset.connection));
   assert.deepEqual(await order(),[maria,pg]);

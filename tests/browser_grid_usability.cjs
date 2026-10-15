@@ -43,5 +43,14 @@ await page.locator('#'+exportId).locator('..').locator('.close-result-tab').clic
 await page.fill('#conversation-input','다른 도메인을 텍스트로 뽑아줘');await page.click('#run-conversation');await idle();assert.equal(executes,prior+2);
 // NULL and embedded TSV delimiters survive row copy without row-number metadata.
 await submit('SELECT id, NULL AS nil, customer AS quoted FROM main.orders WHERE id=1');await page.locator('tbody .grid-row-header').first().click();const copied=await copy();assert.deepEqual(copied.typed.rows,[['1',null,'\t\n"']]);assert.equal(copied.text,'1\t\t"\t\n"""');
-assert.deepEqual(errors,[]);await page.screenshot({path:'/private/tmp/dbw-grid-usability.png'});console.log('Grid usability passed: visible full viewer/copy, icon labels, row/TSV selection, resize restore, local INSERT presentation and unavailable target guards');
+// Paging: next/previous 500 rows re-run the same SQL with an offset.
+await submit('SELECT a.id AS a_id, b.id AS b_id FROM main.orders a, main.orders b ORDER BY a.id, b.id');
+assert.equal(await page.locator('#result-pager').isVisible(),true);assert.match(await page.locator('#page-range').innerText(),/1–500행 · 다음 행 있음/);assert.equal(await page.locator('#page-prev').isDisabled(),true);
+const firstCell=await page.locator('#results tbody tr').first().locator('td').first().innerText();
+await page.click('#page-next');await page.waitForFunction(()=>/501–1000행/.test(document.querySelector('#page-range').textContent));
+assert.notEqual(await page.locator('#results tbody tr').first().locator('td').nth(1).innerText(),firstCell+'x');assert.match(await page.locator('#result-meta').innerText(),/501–1000행/);
+await page.click('#page-prev');await page.waitForFunction(()=>/^1–500행/.test(document.querySelector('#page-range').textContent));
+await submit('SELECT * FROM main.orders WHERE id=1');assert.equal(await page.locator('#result-pager').isVisible(),false,'no pager for small results');
+
+assert.deepEqual(errors,[]);await page.screenshot({path:'/private/tmp/dbw-grid-usability.png'});console.log('Grid usability passed: visible full viewer/copy, icon labels, row/TSV selection, resize restore, local INSERT presentation and unavailable target guards, 500-row paging');
 }finally{if(browser)await browser.close();child.kill();}})().catch(e=>{console.error(e);process.exitCode=1;});

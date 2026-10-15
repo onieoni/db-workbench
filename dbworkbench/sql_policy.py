@@ -20,7 +20,7 @@ def predicate(node):
     if isinstance(node,exp.Between): return isinstance(node.this,exp.Column) and literal(node.args['low']) and literal(node.args['high'])
     return False
 
-def analyze(sql, engine, schemas=None):
+def analyze(sql, engine, schemas=None, row_cap=501):
     dialect=profile(engine)['parser']
     if engine not in ('mariadb','postgres') or not isinstance(sql,str) or not sql.strip() or len(sql)>20000:
         raise ValueError('SQL과 DB 종류를 확인하세요. SQL은 20,000자까지 지원합니다.')
@@ -57,11 +57,12 @@ def analyze(sql, engine, schemas=None):
                     if not (isinstance(value, exp.Cast) and value.args['to'].this == exp.DataType.Type.DECIMAL):
                         rounding.set('this', exp.Cast(this=value.copy(), to=exp.DataType.build('DECIMAL')))
         limit=tree.args.get('limit')
-        if limit is None: tree=tree.limit(501)
+        # row_cap is 501 for the first page; paging raises it to offset+501 and skips rows while fetching.
+        if limit is None: tree=tree.limit(row_cap)
         else:
             val=limit.expression
             if not isinstance(val,exp.Literal) or val.is_string or not val.this.isdigit(): raise ValueError('LIMIT은 정수여야 합니다.')
-            if int(val.this)>501: tree=tree.limit(501)
+            if int(val.this)>row_cap: tree=tree.limit(row_cap)
         return {'kind':'read','sql':tree.sql(dialect=dialect),'tree':tree}
     if not isinstance(tree,(exp.Insert,exp.Update,exp.Delete)): raise ValueError('SELECT 또는 단일 테이블 INSERT/UPDATE/DELETE만 지원합니다.')
     if any(tree.args.get(k) for k in ('with_','with','returning','from_','from','using','joins','order','limit','conflict','ignore')):

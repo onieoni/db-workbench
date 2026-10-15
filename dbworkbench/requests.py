@@ -114,6 +114,8 @@ def execute(app, cid, data):
             entry['sql'] = policy['sql']
             entry['formattedSql'] = response['formattedSql']
             if policy['kind'] == 'read':
+                # Paging re-validates this on every page; typed SQL keeps the user's own LIMIT.
+                response['pageSql'] = statement if mode != 'natural' else policy['sql']
                 if 'result' not in response:
                     progress(app,'query')
                     response['result'] = app.action(cid, 'query', {'sql':policy['sql']})

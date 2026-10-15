@@ -44,10 +44,11 @@ window.ConversationPanel={attach({onNew,onResult,onLayout}){
     $('side-composer').hidden=mode!=='conversation';
     if(mode==='conversation'){move(true,animate);log.scrollTop=log.scrollHeight;}else home();
   }
+  const providerNames={codex:'Codex CLI',claude:'Claude Code CLI'};let fromSide=false;
   function bubble(message){
     const item=make('article',undefined,'conversation-message '+(message.role==='user'?'user':'assistant'));
     if(message.requestId){item.dataset.requestId=message.requestId;if(message.requestId===context.contextRequestId)item.classList.add('conversation-anchor');}
-    item.append(make('small',message.role==='user'?'나':message.kind==='operation'?'변경 기록':'AI','conversation-role'));
+    item.append(make('small',message.role==='user'?'나':message.kind==='operation'?'변경 기록':'AI'+(providerNames[message.provider]?' · '+providerNames[message.provider]:''),'conversation-role'));
     item.append(make('div',message.text||'','conversation-text'));
     if(message.role!=='user'){
       const choices=lookupChoices.get(message.requestId);
@@ -124,9 +125,10 @@ window.ConversationPanel={attach({onNew,onResult,onLayout}){
       if(failure){const failed=(detail?.messages||[]).find(m=>m.role==='user'&&m.text===failure.input&&m.requestId&&!failure.baseline.has(m.requestId));if(failed)context.contextRequestId=failed.requestId;}
       render();
     },
-    begin(input,value,side=false){if(!side)$('conversation-input').value='';focusAllowed=true;context={contextRequestId:value.contextRequestId||null,viewContext:value.viewContext||null};focusTarget=null;requestBaseline=new Set((detail?.messages||[]).map(m=>m.requestId).filter(Boolean));pending=input;failure=null;if(docked)show('conversation');render();},
+    // The sent text moves into the log at once; a failed side request puts it back into the input.
+    begin(input,value,side=false){$('conversation-input').value='';fromSide=side;focusAllowed=true;context={contextRequestId:value.contextRequestId||null,viewContext:value.viewContext||null};focusTarget=null;requestBaseline=new Set((detail?.messages||[]).map(m=>m.requestId).filter(Boolean));pending=input;failure=null;if(docked)show('conversation');render();},
     end(){pending=null;},
-    fail(input,error){pending=null;failure={input,error,baseline:new Set(requestBaseline)};show('conversation');queueFocus('conversation-input');render();},
+    fail(input,error){pending=null;if(fromSide&&!$('conversation-input').value)$('conversation-input').value=input;failure={input,error,baseline:new Set(requestBaseline)};show('conversation');queueFocus('conversation-input');render();},
     reset(){clearChoices();focusAllowed=true;pending=null;failure=null;context={contextRequestId:null,viewContext:null};$('conversation-input').value='';home(true);render();},
     setBlocked(value){blocked=value;$('conversation-input').disabled=value;$('run-conversation').disabled=value||!detail?.connection?.allowedSchemas?.length;$('continue-result').disabled=value;if(!value)queueMicrotask(flushFocus);$('new-conversation').disabled=value;$('undock-conversation').disabled=value;for(const b of log.querySelectorAll('button'))b.disabled=value;}
   };

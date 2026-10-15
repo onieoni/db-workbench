@@ -148,6 +148,8 @@ Jev의 `uncertain`, confidence < 0.75 또는 신규·수정·중복 후보의 gr
 - `knowledge-lookup` `{requestId, decision:'once'|'always'|'deny', provider}`: 대기 중인 조회(10분, 1회용)를 처리한다. 허용하면 기존 `Lookups.run` 정책으로 실행하고, 그 결과를 근거로 대화를 이어간 응답에 `lookupResult`를 붙인다. 행은 대화 기록에 저장하지 않는다.
 - `knowledge-lookup-permission` `{always:boolean}`: 연결별 항상 허용을 켜고 끈다. 운영 환경에서는 켤 수 없다. 저장 값은 연결 identity(엔진·호스트·포트·DB·사용자·SSH·TLS)에 묶여 바뀌면 무효가 된다. 상세 응답의 `knowledgeLookup:{always,canAlways}`로 상태를 제공한다.
 
+조회 페이징: `query` 액션은 `{sql, offset}`(500 단위, 0–100,000)을 받아 같은 읽기 정책으로 검증하고 앞 행을 건너뛴 다음 500행을 `offset`과 함께 반환한다. `execute`의 읽기 응답은 페이징용 `pageSql`(직접 입력 SQL은 원문, AI SQL은 검증 SQL)을 포함한다. 대화 답변 메시지는 사용한 `provider`를 기록한다.
+
 탐색기 레이아웃: `POST /api/connections/order {ids}`는 현재 연결 전체의 순열만 받아 저장 순서를 바꾼다. `POST /api/preferences {sidebarWidth}`(220–640)는 `/api/state`의 `preferences`로 돌아온다.
 
 ## 분석 안내·업무 인터뷰
