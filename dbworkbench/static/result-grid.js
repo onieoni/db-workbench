@@ -50,9 +50,11 @@ const ResultGrid=(()=>{
     root.replaceChildren();const toolbar=el('div',undefined,'grid-toolbar');toolbar.setAttribute('aria-label','결과 편집 도구');
     const buttons={};
     const action=(id,label,fn)=>{const b=el('button',label,'quiet');b.id=id;b.type='button';b.onclick=()=>{if(blocked())return;try{finish();fn();paint();}catch(e){options.notice(e.message,true);}};toolbar.append(b);buttons[id]=b;return b;};
-    for(const [id,icon,label,fn] of [['grid-undo','↶','실행 취소',()=>model.undo()],['grid-redo','↷','다시 실행',()=>model.redo()],['grid-null','∅','NULL로 설정',()=>applySelection(null)]]){const b=action(id,icon,fn);b.title=label;b.setAttribute('aria-label',label);}
-    action('grid-discard','변경 취소',()=>{if(window.confirm('이 탭의 미저장 변경을 모두 취소할까요?'))model.discard();});
-    action('grid-preview','변경 미리보기',()=>options.preview(tab));buttons['grid-preview'].className='primary';
+    const svg=d=>'<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>';
+    const tools=[['grid-undo',svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),'실행 취소',()=>model.undo()],['grid-redo',svg('<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>'),'다시 실행',()=>model.redo()],['grid-null',null,'NULL로 설정',()=>applySelection(null)],
+      ['grid-discard',svg('<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6m0-6 6 6"/>'),'변경 취소',()=>{if(window.confirm('이 탭의 미저장 변경을 모두 취소할까요?'))model.discard();}],['grid-preview',svg('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>'),'변경 미리보기',()=>options.preview(tab)]];
+    for(const [id,icon,label,fn] of tools){const b=action(id,icon?undefined:'NULL',fn);if(icon){b.innerHTML=icon;b.classList.add('grid-icon');}b.title=label;b.setAttribute('aria-label',label);}
+    buttons['grid-preview'].className='primary grid-icon';
     const count=el('small');count.id='grid-change-count';count.setAttribute('aria-live','polite');toolbar.append(count);root.append(toolbar);
     const table=el('table');table.className='result-grid';table.setAttribute('role','grid');table.setAttribute('aria-label','조회 결과. 방향키 이동, F2 편집, Shift로 범위 선택');
     const wrap=value=>el('span',value,'grid-cell-value');

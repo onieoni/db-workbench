@@ -97,7 +97,7 @@ th{background:#30373e;color:#b9c9d8}td{border-color:#3a4046}tr:hover td{backgrou
 .result-tab[data-kind="natural"] .result-tab-icon{font-size:16px;color:#b7a1e3}
 .result-tab-labels{display:flex;align-items:baseline;gap:7px;min-width:0}
 .result-tab-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
-.result-tab-context{flex-shrink:0;max-width:90px;font-size:10px;color:#a1acb9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.result-tab-context{flex-shrink:0;max-width:90px;font-size:10px;color:#a1acb9;line-height:1.5}
 .result-tab-status{color:#eac179}
 .result-tab .close-result-tab{align-self:center;color:#9da9b6;padding:6px;margin-right:4px;border-radius:4px}
 .result-tab .close-result-tab:hover{background:#48525f;color:#fff}
@@ -114,7 +114,7 @@ th{background:#30373e;color:#b9c9d8}td{border-color:#3a4046}tr:hover td{backgrou
 .completion-option{display:flex;align-items:center;gap:10px;padding:8px 12px;cursor:pointer;min-width:0}
 .completion-option:hover,.completion-option[aria-selected="true"]{background:#284d70}
 .completion-kind{font-size:9px;color:#a4c8e8;min-width:54px;flex-shrink:0}
-.completion-option strong{font-family:ui-monospace,SFMono-Regular,monospace;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.completion-option strong{font-family:ui-monospace,SFMono-Regular,monospace;font-size:12px;line-height:1.5}
 .completion-option small{font-size:10px;color:#a6b2c1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:auto}
 .completion-status{display:block;color:#97aabd;font-size:10px;margin-top:7px;line-height:1.5}
 @media(max-width:600px){.completion-heading small{display:none}.completion-option{gap:6px;padding:8px}.completion-option small{max-width:36%}.result-tab{max-width:220px}}
@@ -144,7 +144,7 @@ th{background:#30373e;color:#b9c9d8}td{border-color:#3a4046}tr:hover td{backgrou
 #schema>.connection-branch.query-target>summary{background:#303f4e;color:#e1edf8}
 #schema>.connection-branch>summary>.tree-icon{color:#85b6de}
 .connection-target-badge{margin-left:auto;flex-shrink:0;font-size:9px;font-weight:400;color:#95aec7}
-.explorer-target{display:block;margin:9px 5px 4px;color:#acbfd2;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.explorer-target{display:block;margin:9px 5px 4px;color:#acbfd2;font-size:10px;line-height:1.5}
 .tree-empty p{margin:0 0 5px}
 
 /* Visible column separators and explicit single-cell editing. */
@@ -320,3 +320,14 @@ button.feedback-icon:hover,button.feedback-icon:focus-visible{color:#d9dee5;back
 .grid-column-resize:hover,.grid-column-resize:focus{border-right-color:#69a7ff;outline:none;background:#3b82f633}
 .grid-editor-panel button{margin-top:6px}
 .export-text-output{max-height:320px;overflow:auto;user-select:text;white-space:pre-wrap}
+/* 2026-10-15: grid toolbar icons, compact analysis hint, pinned composer and sidebar footer */
+.grid-toolbar .grid-icon{display:inline-flex;align-items:center;justify-content:center;width:32px;height:30px;padding:0}
+.grid-toolbar #grid-null{font-size:11px;font-weight:600;letter-spacing:.03em;padding:6px 8px}
+#analysis-guidance{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;margin:0 0 12px;padding:6px 6px 6px 12px;border:1px solid #3d5163;border-radius:16px;background:#26313b;font-size:12px}
+#analysis-guidance strong{font-weight:600;color:#cfe2f3}#analysis-guidance small{flex:1 1 220px;min-width:0;color:var(--muted);font-size:11px;line-height:1.5}
+#analysis-guidance button{font-size:11px;padding:4px 10px;border-radius:12px}#defer-analysis{width:26px;height:26px;padding:0!important}
+#composer-home{position:sticky;bottom:0;z-index:20;padding:10px 0 12px;background:#202326}
+.sidebar{display:flex;flex-direction:column;overflow:hidden}
+.sidebar>#table-sidebar{flex:1 1 auto;min-height:0;overflow:auto}
+.sidebar-footer{margin-top:auto;flex-shrink:0;padding-top:12px}
+@media(max-width:700px){.sidebar{overflow:visible}.sidebar>#table-sidebar{overflow:visible}}
