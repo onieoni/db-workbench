@@ -379,3 +379,6 @@ main:has(#workspace:not([hidden]) #tab-query:not([hidden])){padding-bottom:0}mai
 .result-filter.active{border-color:var(--green)}.result-filter label{flex-direction:row;font-size:10px;letter-spacing:1px;color:var(--muted);font-family:'SFMono-Regular',Consolas,monospace}
 .result-filter input{flex:1;min-width:0;border:0;background:transparent;padding:6px 4px;font-size:12px;font-family:'SFMono-Regular',Consolas,monospace}.result-filter input:focus{outline:none}
 .result-filter:focus-within{outline:2px solid #5a9edb;outline-offset:1px}.result-filter button{white-space:nowrap}
+#table-dialog{width:min(960px,92vw)}.table-dialog-tabs{display:flex;gap:18px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.table-dialog-tabs button{border:0;border-radius:0;background:none;padding:8px 0 10px;color:var(--muted);font-size:12px}.table-dialog-tabs button.active{border-bottom:2px solid var(--green);color:var(--green);font-weight:700}
+.table-dialog-panel .table-wrap{max-height:55vh}.table-dialog-panel td{max-width:360px}

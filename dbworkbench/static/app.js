@@ -324,7 +324,7 @@ function renderSchemaTree(root,c,schema,filter){
       button.append(node('span','▦','tree-icon'),node('span',t.name,'tree-label'));button.title=t.schema+'.'+t.name+' · 처음 100행 조회';button.setAttribute('aria-label',t.schema+'.'+t.name+' 조회');button.setAttribute('aria-pressed',String(selected));
       button.onclick=()=>browseExplorerTable(c.id,t,button);line.append(toggle,button);row.append(line,columns);
       const tableMenu=e=>{const sql=SqlCompletion.tableSql(c.engine,t);treeMenu(e,[
-        ['처음 100행 조회',()=>browseExplorerTable(c.id,t,button)],['행 수 조회',()=>countTableRows(c.id,t,sql.count)],
+        ['처음 100행 조회',()=>browseExplorerTable(c.id,t,button)],['속성 보기',()=>showTableProperties(c,t,schema)],['행 수 조회',()=>countTableRows(c.id,t,sql.count)],
         ['이름 복사',()=>copyText(t.name,'테이블 이름')],['전체 이름 복사',()=>copyText(sql.qualified,'전체 이름')],
         ...[['SELECT',sql.select],['INSERT',sql.insert],['UPDATE',sql.update],['DELETE',sql.delete]].filter(([,text])=>text).map(([kind,text])=>[kind+' 문 만들기',()=>fillTableSql(c.id,kind,text)]),
         ['DDL 보기 · 복사',()=>showDdl(c.id,t)]]);};
@@ -353,6 +353,25 @@ async function countTableRows(connectionId,table,sql){
     const result=await api(route('/query'),{sql}),count=result.rows?.[0]?.[0];
     notice(table.schema+'.'+table.name+': '+(count===null||count===undefined?'?':BigInt(count).toLocaleString())+'행 (지금 기준)');
   });
+}
+// Read-only properties from the collected snapshot (no DB call); "갱신" refreshes it.
+function showTableProperties(c,table,schema){
+  const info=SqlCompletion.tableInfo(table,schema.tables),tabs=$('table-dialog-tabs'),panel=$('table-dialog-panel');
+  const grid=(headers,rows,empty)=>{if(!rows.length)return node('div',empty,'empty');const t=node('table'),h=node('tr');for(const x of headers)h.append(node('th',x));const head=node('thead');head.append(h);t.append(head);const body=node('tbody');
+    for(const row of rows){const tr=node('tr');for(const v of row){const td=node('td',v??'');td.title=td.textContent;tr.append(td);}body.append(tr);}t.append(body);const wrap=node('div',undefined,'table-wrap');wrap.append(t);return wrap;};
+  const pairs=p=>p.map(([a,b])=>a+' → '+b).join(', ');
+  const views=[
+    ['컬럼',info.columns.length,()=>grid(['#','이름','타입','NULL','기본값','기타'],info.columns.map(x=>[x.position,(x.primaryKey?'⚿ ':'')+x.name,x.type,x.nullable?'허용':'NOT NULL',x.default??'',[x.generated?'생성 컬럼':'',x.collation||''].filter(Boolean).join(' · ')]),'수집된 컬럼이 없습니다.')],
+    ['인덱스',info.indexes.length,()=>grid(['이름','종류','컬럼 / 정의'],info.indexes.map(x=>[x.name,x.primary?'기본키':x.unique?'고유':'일반',x.definition||x.columns.join(', ')]),'수집된 인덱스가 없습니다.')],
+    ['FK',info.foreignKeys.length,()=>grid(['참조 테이블','컬럼 → 참조 컬럼'],info.foreignKeys.map(x=>[x.target,pairs(x.pairs)]),'이 테이블에서 나가는 FK가 없습니다.')],
+    ['참조됨',info.referencedBy.length,()=>grid(['참조하는 테이블','그 테이블 컬럼 → 이 테이블 컬럼'],info.referencedBy.map(x=>[x.source,pairs(x.pairs)]),'수집한 범위에서 이 테이블을 참조하는 FK가 없습니다.')],
+  ];
+  const open=i=>{for(const [n,b] of [...tabs.children].entries()){b.setAttribute('aria-selected',String(n===i));b.tabIndex=n===i?0:-1;b.classList.toggle('active',n===i);}panel.replaceChildren(views[i][2]());panel.setAttribute('aria-labelledby',tabs.children[i].id);};
+  tabs.replaceChildren(...views.map(([label,count],i)=>{const b=node('button',label+' '+count);b.type='button';b.id='table-tab-'+i;b.setAttribute('role','tab');b.onclick=()=>open(i);
+    b.onkeydown=e=>{const to={ArrowRight:i+1,ArrowLeft:i-1,Home:0,End:views.length-1}[e.key];if(to===undefined)return;e.preventDefault();const k=(to+views.length)%views.length;open(k);tabs.children[k].focus();};return b;}));
+  $('table-dialog-title').textContent=table.schema+'.'+table.name;$('table-dialog-meta').textContent=(c.engine==='postgres'?'PostgreSQL':'MariaDB')+' · '+(schema.collectedAt?'수집 '+formatDate(schema.collectedAt):'수집 시각 없음')+' · 최신 구조는 탐색기 ↻ 갱신';
+  $('table-dialog-ddl').onclick=()=>{$('table-dialog').close();showDdl(c.id,table);};
+  open(0);$('table-dialog').showModal();tabs.children[0].focus();
 }
 let treeMenuEl=null;
 function treeMenu(e,items){treeMenuEl?.remove();const menu=node('div',undefined,'grid-context-menu');menu.setAttribute('role','menu');menu.style.left=e.clientX+'px';menu.style.top=e.clientY+'px';

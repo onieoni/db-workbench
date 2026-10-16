@@ -154,7 +154,21 @@ const nokey=tableSql('postgres',{schema:'s',name:'log',columns:[{name:'a'},{name
 assert.equal(nokey.delete,'DELETE FROM "s"."log"\nWHERE "a" = ? AND "b" = ?','no PK: every column identifies the row');
 const bare=tableSql('mariadb',{schema:'s',name:'t'});assert.equal(bare.select,'SELECT *\nFROM `s`.`t`');assert.equal(bare.insert,null);assert.equal(bare.update,null);assert.equal(bare.delete,null);
 assert.equal(tableSql('mariadb',{schema:'s',name:'k',primaryKey:['id'],columns:[{name:'id'}]}).update,null,'nothing to SET when only the key exists');
-console.log('Contains completion checks passed: table/schema/alias-column fragments, case rules, qualified insertion, requested do example, and explorer SQL templates.');
+// Table properties: index rows grouped (MariaDB per column / PostgreSQL definitions), FKs grouped, incoming references.
+const {tableInfo}=require('../dbworkbench/static/sql-completion.js');
+const items={schema:'s',name:'items',primaryKey:['tenant','id'],columns:[{name:'tenant',type:'int',nullable:false},{name:'id',type:'int',nullable:false},{name:'order_id',type:'int',nullable:true}],
+  indexes:[{index_name:'PRIMARY',column_name:'tenant',non_unique:0},{index_name:'PRIMARY',column_name:'id',non_unique:0},{index_name:'ix_order',column_name:'order_id',non_unique:1}],
+  foreignKeys:[{table_schema:'s',table_name:'items',column_name:'tenant',referenced_table_schema:'s',referenced_table_name:'orders',referenced_column_name:'tenant'},{table_schema:'s',table_name:'items',column_name:'order_id',referenced_table_schema:'s',referenced_table_name:'orders',referenced_column_name:'id'}]};
+const orders={schema:'s',name:'orders',primaryKey:['id'],columns:[{name:'id'}],indexes:[{index_name:'orders_pkey',indexdef:'CREATE UNIQUE INDEX orders_pkey ON s.orders USING btree (id)'},{index_name:'orders_note',indexdef:'CREATE INDEX orders_note ON s.orders (note)'}],foreignKeys:[]};
+const info=tableInfo(items,[items,orders]);
+assert.deepEqual(info.columns.map(c=>[c.position,c.name,c.primaryKey]),[[1,'tenant',true],[2,'id',true],[3,'order_id',false]]);
+assert.deepEqual(info.indexes.map(i=>[i.name,i.primary,i.unique,i.columns.join(',')]),[['PRIMARY',true,true,'tenant,id'],['ix_order',false,false,'order_id']]);
+assert.deepEqual(info.foreignKeys,[{target:'s.orders',pairs:[['tenant','tenant'],['order_id','id']]}]);assert.deepEqual(info.referencedBy,[]);
+const back=tableInfo(orders,[items,orders]);
+assert.deepEqual(back.referencedBy,[{source:'s.items',pairs:[['tenant','tenant'],['order_id','id']]}]);
+assert.deepEqual(back.indexes.map(i=>[i.name,i.primary,i.unique]),[['orders_pkey',true,true],['orders_note',false,false]]);
+assert.deepEqual(tableInfo({schema:'s',name:'bare'},[]),{columns:[],indexes:[],foreignKeys:[],referencedBy:[]});
+console.log('Contains completion checks passed: table/schema/alias-column fragments, case rules, qualified insertion, requested do example, explorer SQL templates, and table properties.');
 
 // Engine profiles are shared with server prompt and AST policy.
 assert(get('SELECT QUO',{index}).some(s=>s.label==='QUOTE'));

@@ -75,10 +75,19 @@ const path=require('node:path');
   page.once('dialog',d=>d.dismiss());await menu('DELETE 문 만들기');assert.match(await page.inputValue('#request-input'),/^SELECT/,'declining keeps the typed input');
   page.once('dialog',d=>d.accept());await menu('UPDATE 문 만들기');assert.equal(await page.inputValue('#request-input'),'UPDATE `main`.`orders`\nSET `customer` = ?, `amount` = ?\nWHERE `id` = ?');
   assert.match(await page.locator('#notice').innerText(),/아직 실행하지 않았습니다/);assert.equal(runs,0,'templates never run');
-  await menu('행 수 조회');await page.waitForFunction(()=>/main\.orders: 150행/.test(document.querySelector('#notice').textContent));assert.equal(runs,1,'row count is one validated query');page.off('request',countRuns);
+  await menu('행 수 조회');await page.waitForFunction(()=>/main\.orders: 150행/.test(document.querySelector('#notice').textContent));assert.equal(runs,1,'row count is one validated query');
   await ordersRow.locator('.table-select').focus();await page.keyboard.press('Shift+F10');await page.keyboard.press('ArrowDown');await page.keyboard.press('End');
   assert.equal(await page.evaluate(()=>document.activeElement.textContent),'DDL 보기 · 복사');await page.keyboard.press('ArrowDown');assert.equal(await page.evaluate(()=>document.activeElement.textContent),'처음 100행 조회','arrow keys wrap');await page.keyboard.press('Escape');
   await page.fill('#request-input','');
+  // Read-only table properties from the collected snapshot: tabs with counts, arrow keys, jump to DDL.
+  await menu('속성 보기');await page.locator('#table-dialog').waitFor();assert.equal(await page.locator('#table-dialog-title').innerText(),'main.orders');
+  assert.deepEqual(await page.locator('#table-dialog-tabs [role=tab]').allInnerTexts(),['컬럼 3','인덱스 0','FK 0','참조됨 0']);
+  assert.deepEqual(await page.locator('#table-dialog-panel tbody tr').evaluateAll(r=>r.map(x=>x.children[1].textContent)),['⚿ id','customer','amount']);
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'table-tab-0');await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('#table-tab-1').getAttribute('aria-selected'),'true');assert.match(await page.locator('#table-dialog-panel').innerText(),/인덱스가 없습니다/);
+  await page.keyboard.press('End');assert.match(await page.locator('#table-dialog-panel').innerText(),/참조하는 FK가 없습니다/);
+  assert.equal(runs,1,'properties never query the DB');
+  await page.click('#table-dialog-ddl');await page.locator('#ddl-dialog').waitFor();assert.equal(await page.locator('#table-dialog').isVisible(),false);await page.locator('#ddl-dialog [data-close]').click();
   // Connection order: drag and Alt+arrow both persist through the API and survive a reload; editing keeps the position.
   const order=()=>page.locator('#schema > .connection-branch').evaluateAll(b=>b.map(x=>x.dataset.connection));
   assert.deepEqual(await order(),[maria,pg]);

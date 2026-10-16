@@ -160,5 +160,29 @@
       delete:keys.length?'DELETE FROM '+target+'\nWHERE '+where:null,
     };
   }
-  return {buildIndex,suggest,quoteIdent,sqlString,tableSql};
+  // Table properties from the collected snapshot: index rows grouped by name, FKs grouped by referenced table
+  // (the snapshot has no constraint names), and incoming references found in the other collected tables.
+  function tableInfo(table,tables){
+    const indexes=new Map(),fks=new Map(),incoming=new Map(),pk=table.primaryKey||[];
+    for(const row of table.indexes||[]){
+      const name=row.index_name,item=indexes.get(name)||{name,columns:[],unique:false,definition:row.indexdef||null,primary:name==='PRIMARY'||/_pkey$/.test(name)&&Boolean(row.indexdef)};
+      if(row.column_name)item.columns.push(row.column_name);
+      item.unique=row.indexdef?/\bUNIQUE\b/i.test(row.indexdef):String(row.non_unique)==='0';indexes.set(name,item);
+    }
+    for(const row of table.foreignKeys||[]){
+      const key=row.referenced_table_schema+'.'+row.referenced_table_name,item=fks.get(key)||{target:key,pairs:[]};
+      item.pairs.push([row.column_name,row.referenced_column_name]);fks.set(key,item);
+    }
+    for(const other of tables||[])for(const row of other.foreignKeys||[]){
+      if(row.referenced_table_schema!==table.schema||row.referenced_table_name!==table.name)continue;
+      const key=other.schema+'.'+other.name,item=incoming.get(key)||{source:key,pairs:[]};
+      item.pairs.push([row.column_name,row.referenced_column_name]);incoming.set(key,item);
+    }
+    return {
+      columns:(table.columns||[]).map((c,i)=>({...c,position:i+1,primaryKey:pk.includes(c.name)})),
+      indexes:[...indexes.values()].sort((a,b)=>b.primary-a.primary||a.name.localeCompare(b.name)),
+      foreignKeys:[...fks.values()],referencedBy:[...incoming.values()],
+    };
+  }
+  return {buildIndex,suggest,quoteIdent,sqlString,tableSql,tableInfo};
 });
