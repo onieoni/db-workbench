@@ -127,6 +127,10 @@ Analyze, Vacuum, Optimize, Check/Repair table, 세션 관리자, 스키마 비�
 13. ER 다이어그램(README TODO), 스키마 비교.
 14. 백업·복원, DB 간 직접 전송.
 
+## 실DB 확인
+
+P1·P2 기능은 SQLite fixture와 브라우저 테스트로 검증했습니다. 실제 MariaDB/PostgreSQL에서 확인할 항목은 [manual-checks-2026-10-16.md](manual-checks-2026-10-16.md)에 있습니다.
+
 ## 정책 결정이 필요한 질문
 
 - DDL을 앱에서 실행할지, 아니면 계속 "SQL 생성·복사까지만" 둘지.
