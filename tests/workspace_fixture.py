@@ -11,8 +11,11 @@ from dbworkbench import providers
 from dbworkbench.server import make_server
 from test_transactions import Connection, Cursor
 
+LIVE={}
 class BrowserCursor(Cursor):
     def execute(self,sql,params=None):
+        # MariaDB cancel boundary double: KILL QUERY <thread id> interrupts that fixture session.
+        if sql.startswith('KILL QUERY'):LIVE[params[0]].interrupt();return self.raw.execute('SELECT 1')
         if sql.startswith('/* dbworkbench export columns */'):
             return self.raw.execute("SELECT name AS column_name, lower(type) AS data_type, 'NEVER' AS is_generated, NULL AS identity_generation, '' AS extra FROM pragma_table_info(?) ORDER BY cid",(params[1],))
         # SQLite exercises transaction changes; PostgreSQL table locking is a vendor boundary double.
@@ -22,6 +25,9 @@ class BrowserCursor(Cursor):
     def fetchall(self):return self.raw.fetchall()
 
 class BrowserConnection(Connection):
+    def __init__(self,path):super().__init__(path);LIVE[id(self)]=self.raw
+    def thread_id(self):return id(self)
+    def cancel(self):self.raw.interrupt()  # PostgreSQL cancel boundary double.
     def cursor(self):return BrowserCursor(self.raw.cursor())
 
 with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
@@ -58,7 +64,7 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         conn.raw.create_function('CONCAT',-1,lambda *args:None if None in args else ''.join(str(a) for a in args))
         if readonly:conn.raw.execute('PRAGMA query_only=ON')
         try:yield conn
-        finally:conn.raw.rollback();conn.raw.close()
+        finally:LIVE.pop(id(conn),None);conn.raw.rollback();conn.raw.close()
     count=[0];knowledge_call=[None]
     def propose(provider,question,context,history,engine,**kwargs):
         if '--no-model' in sys.argv:raise ValueError(providers.NO_MODEL)

@@ -340,6 +340,7 @@ class App:
         sql='' if action in ('cell-preview','grid-preview') else data.get('sql','')
         try:
             if action=='query':result=self.db.query(cid,sql,**{key:data[key] for key in ('offset','sort') if key in data})
+            elif action=='explain':result=self.db.explain(cid,sql)
             elif action=='preview':result=self.db.preview(cid,sql)
             elif action=='grid-preview':
                 result=self.db.grid_preview(cid,data);sql=result['sql']
@@ -440,6 +441,10 @@ class Handler(BaseHTTPRequestHandler):
                         # Progress reads must not wait behind the executing request's connection lock.
                         a.store.connection(cid)
                         self.respond(200,a.progress.status(cid,data.get('progressId')));return
+                    if len(parts)==4 and parts[3]=='cancel-query' and self.command=='POST':
+                        # Cancel must not wait behind the running query's connection lock.
+                        a.store.connection(cid)
+                        self.respond(200,a.db.cancel(cid));return
                     with a.connection_lock(cid):
                         a.store.connection(cid)
                         if len(parts)==3 and self.command=='GET':result=a.detail(cid)

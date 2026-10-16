@@ -145,7 +145,41 @@ MAX_SCRIPT_ROWS=1000
 WRITE_LABELS={'insert':'INSERT','update':'UPDATE','delete':'DELETE'}
 
 class Database:
-    def __init__(self,store): self.store=store; self.pending=PendingChanges(); self.cell_edits=CellEdits()
+    def __init__(self,store): self.store=store; self.pending=PendingChanges(); self.cell_edits=CellEdits(); self.running={}; self.running_lock=threading.Lock()
+    @contextlib.contextmanager
+    def _cancellable(self,cid,c,conn):
+        # Registered only while the read runs; the entry lock keeps the connection open (and its
+        # MariaDB thread id unreused) until an in-flight cancel finishes.
+        thread_id=getattr(conn,'thread_id',None)
+        item={'engine':c['engine'],'conn':conn,'threadId':thread_id() if c['engine']=='mariadb' and callable(thread_id) else None,'lock':threading.Lock(),'done':False,'cancelled':False}
+        with self.running_lock:self.running.setdefault(cid,[]).append(item)
+        try:yield
+        except Exception as e:
+            if item['cancelled']:raise ValueError('사용자가 조회를 취소했습니다.') from e
+            raise
+        finally:
+            with item['lock']:item['done']=True
+            with self.running_lock:self.running[cid].remove(item)
+    def cancel(self,cid):
+        c=self.config(cid)
+        with self.running_lock:items=list(self.running.get(cid,()))
+        cancelled=0
+        for item in items:
+            with item['lock']:
+                if item['done']:continue
+                # Flag first: the driver error can surface before this call returns.
+                item['cancelled']=True
+                try:
+                    if item['engine']=='postgres':
+                        conn=item['conn'];(getattr(conn,'cancel_safe',None) or conn.cancel)()
+                    else:
+                        if item['threadId'] is None:raise ValueError('취소할 조회의 세션을 확인하지 못했습니다.')
+                        # KILL QUERY stops only the statement; the read-only session then rolls back as usual.
+                        with session(c,self.store.password(cid)) as killer,killer.cursor() as cur:cur.execute('KILL QUERY %s',(item['threadId'],))
+                except Exception:
+                    item['cancelled']=False;raise
+                cancelled+=1
+        return {'cancelled':cancelled}
     def config(self,cid): return self.store.connection(cid)
     def _runtime(self,cid,config,conn,check=True):
         facts=runtime_info(conn,config['engine'])
@@ -205,11 +239,24 @@ class Database:
         if sort:p['tree'].set('order',exp.Order(expressions=[exp.Ordered(this=exp.Literal.number(sort['column']),desc=sort['desc'],nulls_first=not sort['desc'])]))
         with session(c,self.store.password(cid)) as conn:
             self._runtime(cid,c,conn)
-            qualified=qualify_read(conn,c,p);r=fetch(conn,qualified,offset=offset)
+            with self._cancellable(cid,c,conn):qualified=qualify_read(conn,c,p);r=fetch(conn,qualified,offset=offset)
         r['rows']=r['rows'][:500]
         # Editing is optional: absent/stale metadata must never break a successful read.
         with contextlib.suppress(Exception):
             self.cell_edits.attach(c,qualified,r,self.store.read(cid,'schema',{}))
+        return r
+    def explain(self,cid,sql):
+        # Plain EXPLAIN (never ANALYZE) shows the optimizer's plan without running the read; it still uses the
+        # validated SQL, the read-only session, and the statement timeout.
+        c=self.config(cid);dialect='mysql' if c['engine']=='mariadb' else 'postgres'
+        p=self.policy(cid,sql)
+        if p['kind']!='read':raise ValueError('실행 계획은 조회 SQL만 볼 수 있습니다.')
+        if sqlglot.parse_one(sql,read=dialect).args.get('limit') is None:p['tree'].set('limit',None)  # drop the automatic row cap
+        with session(c,self.store.password(cid)) as conn:
+            self._runtime(cid,c,conn)
+            with self._cancellable(cid,c,conn):
+                qualified=qualify_read(conn,c,p);r=fetch(conn,'EXPLAIN '+qualified)
+        r['rows']=r['rows'][:500];r['explain']=True;r['sql']=qualified
         return r
     def schema(self,cid):
         c=self.config(cid); schemas=c.get('allowedSchemas',[])

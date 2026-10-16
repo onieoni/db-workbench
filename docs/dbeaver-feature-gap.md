@@ -44,8 +44,8 @@
 | 자동완성 | ✅ | 테이블·컬럼·키워드·함수, 스키마와 별칭으로 범위 좁히기 |
 | SQL 포맷 | 🟡 | 실행 SQL 확인에서만 정렬해 표시. 입력창 포맷 명령은 없음 |
 | 주석 토글, 괄호 이동 | ❌ | 우선순위 낮음 |
-| 실행 계획(Explain Execution Plan) | ❌ | `EXPLAIN`(ANALYZE 제외)은 읽기 전용이므로 정책 위반 없이 추가 가능 |
-| 실행 중 쿼리 취소(Cancel active query) | ❌ | 현재는 statement timeout 15초에 의존. 분석 작업만 중단 가능 |
+| 실행 계획(Explain Execution Plan) | ✅ | 입력창 실행 계획 버튼, `EXPLAIN`(ANALYZE 없음) 결과를 새 탭으로 |
+| 실행 중 쿼리 취소(Cancel active query) | ✅ | 처리 중 조회 취소 버튼(MariaDB `KILL QUERY`, PostgreSQL cancel). AI 단계는 취소하지 않음 |
 | Select row count(행 수 조회) | ✅ | 탐색기 우클릭 → 행 수 조회(`COUNT(*)`, 읽기 전용 경로) |
 | 실행 기록 | ✅ | 요청 히스토리 500건과 감사 기록 |
 | SQL 변수·파라미터(`:name`, `${var}`) | ❌ | 우선순위 낮음 |
@@ -111,8 +111,8 @@ Analyze, Vacuum, Optimize, Check/Repair table, 세션 관리자, 스키마 비�
 1. ~~결과 그리드 컬럼 정렬~~ (2026-10-16 완료)
 2. ~~결과 → CSV / XLSX / JSON 다운로드~~ (2026-10-16 완료). 남은 것: 헤더 포함 복사(TSV/CSV/Markdown).
 3. ~~탐색기 우클릭 메뉴 확장: 이름 복사, SQL 템플릿, 행 수 조회~~ (2026-10-16 완료)
-4. 실행 중 쿼리 취소(DB 세션 cancel / `pg_cancel_backend`, `KILL QUERY`).
-5. 실행 계획(`EXPLAIN`, ANALYZE 제외) 결과 탭.
+4. ~~실행 중 쿼리 취소~~ (2026-10-16 완료)
+5. ~~실행 계획(`EXPLAIN`) 결과 탭~~ (2026-10-16 완료)
 
 **P2: 읽기 전용 확장, 쓰기는 기존 승인 경로 안에서**
 6. 결과 필터: WHERE 입력, 값으로 필터. 검증기를 다시 통과시킨다.
