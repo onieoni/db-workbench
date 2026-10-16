@@ -28,6 +28,15 @@ await page.keyboard.press('ControlOrMeta+b');assert.equal(await page.locator('#t
 // Both states survive a reload (app preferences, not browser storage).
 await page.click('#rail-history');await page.reload();await page.waitForFunction(()=>document.documentElement.dataset.loaded==='true');await page.selectOption('#connection-select',{index:1});await idle();
 assert.equal(await page.locator('#explorer-expand').isVisible(),true);assert.equal(await page.locator('#request-history-panel').isVisible(),true);
+// Typing stays cheap with a result open: no grid repaint per keystroke; the box still grows and shrinks.
+await page.fill('#request-input','SELECT * FROM main.orders');await page.click('#run-request');await idle();
+await page.evaluate(()=>{const r=document.getElementById('results'),paint=r.gridUpdate;window.paints=0;r.gridUpdate=()=>{window.paints++;paint();};});
+await page.fill('#request-input','');await page.locator('#request-input').focus();await page.keyboard.type('SELECT id');
+assert.equal(await page.evaluate(()=>window.paints),0,'typing must not repaint the result grid');
+const boxHeight=()=>page.locator('#request-input').evaluate(e=>e.getBoundingClientRect().height);const small=await boxHeight();
+for(let i=0;i<5;i++){await page.keyboard.press('Shift+Enter');await page.keyboard.type('line '+i);}
+const tall=await boxHeight();assert(tall>small+60,'grows with lines: '+small+' → '+tall);
+await page.keyboard.press('ControlOrMeta+a');await page.keyboard.press('Backspace');assert(Math.abs(await boxHeight()-small)<2,'shrinks back when cleared');
 // Narrow windows keep the old stacked layout: no rails, panel visible.
 await page.setViewportSize({width:820,height:900});await page.click('#explorer-expand').catch(()=>{});
 assert.equal(await page.locator('#side-rail').isVisible(),false);

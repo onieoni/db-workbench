@@ -5,11 +5,14 @@ const expandedBranches=new Map();
 const explorerCache=new Map(),explorerLoads=new Map(),explorerErrors=new Map();
 const completion=EditorCompletion.attach($('request-input'),$('sql-completion'),$('sql-suggestions'));
 let completionSchema=null,completionConnection=null,completionDialect=null;
+// Runs on every keystroke: resetting the height to 'auto' relayouts the whole page (slow with a large result grid),
+// so do it only when text got shorter; growing just reads scrollHeight. Unchanged heights write nothing.
+let requestInputLength=0;
 function resizeRequestInput(){
   const editor=$('request-input');if(!editor.getClientRects().length)return;
-  editor.style.height='auto';
-  const height=Math.min(280,Math.max(52,editor.scrollHeight));  // two lines when empty; grows with the SQL
-  editor.style.height=height+'px';editor.style.overflowY=editor.scrollHeight>height?'auto':'hidden';
+  if(editor.value.length<requestInputLength||!editor.style.height)editor.style.height='auto';requestInputLength=editor.value.length;
+  const height=Math.min(280,Math.max(52,editor.scrollHeight)),px=height+'px';  // two lines when empty; grows with the SQL
+  if(editor.style.height!==px)editor.style.height=px;const overflow=editor.scrollHeight>height?'auto':'hidden';if(editor.style.overflowY!==overflow)editor.style.overflowY=overflow;
 }
 const memoryPanel=MemoryPanel.attach({api,onNotice:notice,thread:requestId=>knowledgeThread(requestId),threadOpened:()=>refreshDetail(),onClarify:async requestId=>{const cid=state.active,version=selectionVersion,revision=state.detail?.connection.revision;await refreshDetail();if(cid!==state.active||version!==selectionVersion||revision!==state.detail?.connection.revision)return;switchToQuery();conversation.follow({contextRequestId:requestId,viewContext:null});notice('오른쪽 대화에서 확인 질문에 답해주세요. 답변으로 정리된 기억은 다시 승인한 뒤 사용합니다.');document.querySelectorAll('[data-memory-request]').forEach(el=>memoryPanel.renderRequest(el.dataset.memoryRequest,el));},isBlocked:()=>state.busy||state.loadingConnection,onSnapshot:(cid,snapshot)=>{if(state.detail?.connection.id===cid)state.detail.memory=snapshot;}});
 // Collapsible side areas: the explorer folds to a thin rail on the left; conversation/history open from a rail on the
@@ -332,7 +335,13 @@ function renderSchema(){
     branch.dataset.connection=c.id;branch.classList.toggle('query-target',c.id===state.active);
     const summary=branch.querySelector('summary');summary.title=c.name+' · '+(c.engine==='postgres'?'PostgreSQL':'MariaDB')+' · '+(c.company||'개인')+' / '+(c.project||'기본 프로젝트');
     summary.append(node('small',c.id===state.active?'조회 대상':c.engine==='postgres'?'PG':'MY','connection-target-badge'));
-    summary.addEventListener('click',()=>{if(branch.open&&!explorerCache.has(c.id))loadExplorer(c.id);});
+    // Expanding a connection also makes it the query target (like the top dropdown); folding never switches, and a
+    // running request keeps its target. Selecting loads the tree; otherwise only the explorer cache is filled.
+    summary.addEventListener('click',()=>{
+      if(!branch.open)return;
+      if(c.id!==state.active&&!state.busy&&!state.loadingConnection)selectConnection(c.id);
+      else if(!explorerCache.has(c.id))loadExplorer(c.id);
+    });
     summary.draggable=true;summary.setAttribute('aria-keyshortcuts','Alt+ArrowUp Alt+ArrowDown');summary.title+=' · 드래그 또는 Alt+↑/↓로 순서 변경';
     summary.ondragstart=e=>{e.dataTransfer.setData('application/x-dbw-connection',c.id);e.dataTransfer.effectAllowed='move';};
     branch.ondragover=e=>{if(!e.dataTransfer.types.includes('application/x-dbw-connection'))return;e.preventDefault();const r=summary.getBoundingClientRect();branch.dataset.drop=e.clientY<r.top+r.height/2?'before':'after';};
@@ -930,7 +939,8 @@ $('conversation-form').onsubmit=event=>{event.preventDefault();submitRequest('na
 $('conversation-input').addEventListener('keydown',event=>{if(!event.isComposing&&event.keyCode!==229&&event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();submitRequest('natural',true);}});
 $('request-form').onsubmit=event=>{event.preventDefault();submitRequest();};
 $('request-input').addEventListener('keydown',event=>{const input=$('request-input'),ghost=input.dataset.ghost;if(event.defaultPrevented||event.isComposing||!ghost||input.value||!((event.key==='Tab'&&!event.shiftKey)||event.key==='ArrowRight'))return;event.preventDefault();input.value=ghost;input.setSelectionRange(ghost.length,ghost.length);input.dispatchEvent(new Event('input'));});
-$('request-input').addEventListener('input',()=>{resizeRequestInput();state.preview=null;$('input-choice').hidden=true;applyPermissions();});
+// Typing only invalidates an old preview; the full applyPermissions() (which repaints the result grid) is not needed.
+$('request-input').addEventListener('input',()=>{resizeRequestInput();if(state.preview){state.preview=null;$('confirm-write').disabled=true;}$('input-choice').hidden=true;});
 $('request-input').addEventListener('keydown',event=>{if(!completion.composing&&!event.isComposing&&event.keyCode!==229&&!event.defaultPrevented&&event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();submitRequest();}});
 $('choose-sql').onclick=()=>submitRequest('sql');$('choose-natural').onclick=()=>submitRequest('natural');
 $('edit-generated').onclick=()=>loadEditor(state.generatedSql);

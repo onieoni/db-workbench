@@ -23,10 +23,15 @@ const path=require('node:path');
   assert.equal(await page.locator('#schema > .connection-branch').count(),2);
   await expandTables(maria);await root(maria).locator('.column-toggle').first().click();
   await page.fill('#request-input','입력 중인 질문을 유지합니다');
-  await root(pg).locator(':scope > summary').click();
+  // Expanding another connection selects it as the query target (no query runs).
+  await root(pg).locator(':scope > summary').click();await idle();
   await root(pg).locator('.table-select').first().waitFor({state:'attached'});await expandTables(pg);
-  assert.equal(await page.inputValue('#connection-select'),maria);
-  assert.equal(await page.inputValue('#request-input'),'입력 중인 질문을 유지합니다');assert.equal(executions.length,0);
+  assert.equal(await page.inputValue('#connection-select'),pg);assert.equal(await root(pg).evaluate(e=>e.classList.contains('query-target')),true);
+  // Folding does not switch back.
+  await root(maria).locator(':scope > summary').click();assert.equal(await page.inputValue('#connection-select'),pg);await root(maria).locator(':scope > summary').click();await idle();
+  assert.equal(await page.inputValue('#connection-select'),maria,'expanding again selects it');await expandTables(maria);
+  // Switching the target clears the input exactly like the top dropdown; nothing is executed.
+  assert.equal(await page.inputValue('#request-input'),'');assert.equal(executions.length,0);
   assert.equal(await root(maria).locator('.table-select').first().isVisible(),true);
   assert.equal(await root(pg).locator('.table-select').first().isVisible(),true);
   await page.selectOption('#connection-select',pg);await idle();
@@ -107,6 +112,6 @@ const path=require('node:path');
   assert.equal(await page.locator('#table-sidebar').evaluate(e=>e.scrollTop),400);await page.evaluate(()=>document.querySelector('#tall').remove());
   await page.reload();await require('./browser_start.cjs')(page);assert.deepEqual(await order(),[maria,pg]);assert.equal(await sidebarWidth(),saved,'width restored after reload (new origin in the desktop app)');
   assert.deepEqual(errors,[]);
-  console.log('Persistent explorer checks passed: all DB roots, independent expansion/columns/filter, no query target/editor changes on expansion, dropdown preservation, failed switch prevents wrong-target browse, successful table click targets owner.');
+  console.log('Persistent explorer checks passed: all DB roots, expanding selects the query target (folding does not), independent expansion/columns/filter, dropdown preservation, failed switch prevents wrong-target browse, successful table click targets owner.');
  }finally{if(browser)await browser.close();child.kill();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
