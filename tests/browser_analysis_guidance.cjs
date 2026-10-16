@@ -1,4 +1,5 @@
 const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{once}=require('node:events');
+const C=require('./connections.cjs');
 const assert=require('node:assert/strict'),path=require('node:path');
 (async()=>{
  const child=spawn(process.env.DBW_TEST_PYTHON||path.resolve(__dirname,'../.venv/bin/python'),[path.join(__dirname,'workspace_fixture.py')]);let browser;child.stderr.on('data',b=>process.stderr.write(b));
@@ -26,7 +27,7 @@ const assert=require('node:assert/strict'),path=require('node:path');
   const card=page.locator('#conversation-messages .memory-card').first();await card.getByRole('button',{name:'직접 검토',exact:true}).click();await card.getByRole('button',{name:'기억하기',exact:true}).click();
   await page.click('[data-tab="knowledge"]');assert.match(await page.locator('#memory-list').innerText(),/주문 금액 단위/);assert.match(await page.locator('#analysis-interviews').innerText(),/답변 있음/);
   await page.screenshot({path:'/private/tmp/dbw-analysis-interview.png',fullPage:true,animations:'disabled'});
-  await page.selectOption('#connection-select',{index:2});await idle();assert.equal(await page.locator('#analysis-guidance').isVisible(),true);assert.equal(await page.locator('#analysis-interviews button').count(),0);
+  await C.pick(page,{index:2});await idle();assert.equal(await page.locator('#analysis-guidance').isVisible(),true);assert.equal(await page.locator('#analysis-interviews button').count(),0);
   assert.deepEqual(errors,[]);console.log('Analysis guidance/interview/approved-memory browser checks passed');
  }finally{if(browser)await browser.close();child.kill();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

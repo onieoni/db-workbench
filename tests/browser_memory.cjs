@@ -1,4 +1,5 @@
 const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{once}=require('node:events');
+const C=require('./connections.cjs');
 const assert=require('node:assert/strict'),path=require('node:path');
 (async()=>{
  const child=spawn(process.env.DBW_TEST_PYTHON||path.resolve(__dirname,'../.venv/bin/python'),[path.join(__dirname,'workspace_fixture.py')]);let browser;child.stderr.on('data',b=>process.stderr.write(b));
@@ -37,7 +38,7 @@ const assert=require('node:assert/strict'),path=require('node:path');
   await page.locator('#memory-list button').click();
   assert.match(await page.locator('dialog[open]').innerText(),/customer 컬럼/);await page.getByRole('button',{name:'닫기',exact:true}).click();
   await page.screenshot({path:'/private/tmp/db-workbench-memory.png',fullPage:true});
-  await page.selectOption('#connection-select',{index:2});await idle();assert.equal(await page.locator('#memory-list button').count(),0,'No cross-DB memory');assert.equal(await page.locator('#memory-feedback-list .memory-card').count(),0,'No cross-DB feedback');
+  await C.pick(page,{index:2});await idle();assert.equal(await page.locator('#memory-list button').count(),0,'No cross-DB memory');assert.equal(await page.locator('#memory-feedback-list .memory-card').count(),0,'No cross-DB feedback');
   assert.deepEqual(errors,[]);
   // Controlled transport: reversed version responses cannot change what is approved.
   const race=await browser.newPage();await race.setContent('<div id="memory-list"></div><div id="memory-candidates"></div>');

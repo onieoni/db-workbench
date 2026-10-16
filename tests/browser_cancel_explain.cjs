@@ -1,13 +1,14 @@
 // Cancel a running read and show an EXPLAIN plan; SQLite fixture with vendor cancel doubles.
 const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{once}=require('node:events'),assert=require('node:assert/strict'),path=require('node:path');
+const C=require('./connections.cjs');
 (async()=>{const child=spawn(process.env.DBW_TEST_PYTHON||path.resolve(__dirname,'../.venv/bin/python'),[path.join(__dirname,'workspace_fixture.py')]);let browser;child.stderr.on('data',b=>process.stderr.write(b));
 try{const [data]=await Promise.race([once(child.stdout,'data'),once(child,'exit').then(([code])=>{throw new Error('Fixture exited before ready: '+code);})]);browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
 await page.goto('http://127.0.0.1:'+Number(String(data).trim()));await require('./browser_start.cjs')(page);const idle=()=>page.waitForFunction(()=>document.querySelector('#workspace').getAttribute('aria-busy')==='false');await idle();
-const pg=await page.locator('#connection-select option').filter({hasText:'PostgreSQL'}).getAttribute('value'),maria=await page.inputValue('#connection-select');
+const pg=await C.idByName(page,'PostgreSQL'),maria=await C.active(page);
 assert.equal(await page.locator('#cancel-query').isVisible(),false,'cancel only appears while busy');
 // Both engines: the slow cross join stops on 조회 취소 and the tab shows the cancellation.
 for(const cid of [maria,pg]){
-  await page.selectOption('#connection-select',cid);await idle();
+  await C.pick(page,cid);await idle();
   await page.fill('#request-input','SELECT COUNT(*) FROM main.orders a, main.orders b, main.orders c, main.orders d');await page.click('#run-request');
   await page.locator('#cancel-query').waitFor({state:'visible'});await page.waitForTimeout(300);const started=Date.now();await page.click('#cancel-query');
   await idle();assert(Date.now()-started<10000,'cancel must stop the read promptly');

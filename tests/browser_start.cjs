@@ -1,12 +1,13 @@
 // Shared browser-test start: the app must open with no DB selected, then the test picks the first registered DB.
 const assert=require('node:assert/strict');
+const C=require('./connections.cjs');
 module.exports=async page=>{
   await page.waitForFunction(()=>document.documentElement.dataset.loaded==='true');
-  assert.equal(await page.inputValue('#connection-select'),'','no DB may be auto-selected at startup');
+  assert.equal(await C.active(page),'','no DB may be auto-selected at startup');
   assert.equal(await page.locator('#workspace').isHidden(),true,'workspace stays closed until a DB is selected');
-  if(await page.locator('#connection-select optgroup option').count()===0)return;
+  if(await C.ids(page).then(a=>a.length)===0)return;
   assert.equal(await page.locator('#welcome-pick').isVisible(),true);
-  await page.selectOption('#connection-select',{index:1});
+  await C.pick(page,{index:1});
   await page.waitForFunction(()=>document.querySelector('#workspace').hidden===false&&document.querySelector('#workspace').getAttribute('aria-busy')==='false');
   // The side panel starts closed for users; most tests drive history/conversation, so open it as before
   // (browser_panels.cjs covers the closed default and the rails).

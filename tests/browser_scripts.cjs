@@ -1,10 +1,11 @@
 // Multi-statement input and local .sql files: synthetic SQLite fixture, one preview for all writes.
 const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{once}=require('node:events'),assert=require('node:assert/strict'),path=require('node:path');
+const C=require('./connections.cjs');
 (async()=>{const child=spawn(process.env.DBW_TEST_PYTHON||path.resolve(__dirname,'../.venv/bin/python'),[path.join(__dirname,'workspace_fixture.py')]);let browser;child.stderr.on('data',b=>process.stderr.write(b));
 try{const [data]=await once(child.stdout,'data');browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
 await page.goto('http://127.0.0.1:'+Number(String(data).trim()));await require('./browser_start.cjs')(page);
 const idle=()=>page.waitForFunction(()=>document.querySelector('#workspace').getAttribute('aria-busy')==='false');
-const cid=await page.inputValue('#connection-select');
+const cid=await C.active(page);
 const call=async(action,body)=>{const r=await page.request.post(new URL('/api/connections/'+cid+'/'+action,page.url()).href,{headers:{'X-DB-Workbench':'1'},data:body});assert(r.ok(),await r.text());return r.json();};
 const submit=async text=>{await page.fill('#request-input',text);await page.click('#run-request');await idle();};
 const tabTitles=()=>page.locator('#result-tabs [role="tab"]').allInnerTexts();

@@ -3,6 +3,7 @@
 // Run: node tests/browser_cross_connection_tabs.cjs
 'use strict';
 const {chromium}=require('playwright');
+const C=require('./connections.cjs');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const assert=require('node:assert/strict');
@@ -29,18 +30,18 @@ const path=require('node:path');
       if(!await folder.evaluate(el=>el.open))await folder.locator(':scope > summary').click();
     };
 
-    const mariadbId=await page.locator('#connection-select option').filter({hasText:'테스트 MariaDB'}).getAttribute('value');
-    const postgresId=await page.locator('#connection-select option').filter({hasText:'테스트 PostgreSQL'}).getAttribute('value');
+    const mariadbId=await C.idByName(page,'테스트 MariaDB');
+    const postgresId=await C.idByName(page,'테스트 PostgreSQL');
 
     // 1. Browse orders on MariaDB -> first tab
-    await page.selectOption('#connection-select',mariadbId);await idle();
+    await C.pick(page,mariadbId);await idle();
     await openScope('main');
     await page.locator('#schema > .connection-branch.query-target .table-select[data-schema="main"][data-table="orders"]').click();await idle();
     assert.equal(await page.locator('#result-tabs [role="tab"]').count(),1,'MariaDB orders tab created');
     assert.equal(await page.locator('#results tbody tr').count(),100,'MariaDB orders shows 100 rows');
 
     // 2. Switch to PostgreSQL -> MariaDB tab must survive
-    await page.selectOption('#connection-select',postgresId);await idle();
+    await C.pick(page,postgresId);await idle();
     // === KEY REGRESSION: this fails before fix (tab is cleared on connection switch) ===
     assert.equal(await page.locator('#result-tabs [role="tab"]').count(),1,'MariaDB tab preserved after switching to PG');
 
@@ -67,7 +68,7 @@ const path=require('node:path');
     assert.equal(await page.locator('#refresh-table svg').count(),1);
     await require('./route_once.cjs')(page,'**/api/connections/'+mariadbId,route=>route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:'switch failed'})}));
     await page.locator('#result-tabs [role="tab"]').first().click();await idle();
-    assert.equal(await page.inputValue('#connection-select'),postgresId);
+    assert.equal(await C.active(page),postgresId);
     assert.equal(await page.locator('#result-tabs [aria-selected="true"]').getAttribute('id'),'result-2');
 
     // 7. Click MariaDB tab -> should switch active connection to MariaDB

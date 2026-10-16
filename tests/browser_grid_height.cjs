@@ -21,7 +21,11 @@ const results=page.locator('#results');await results.hover();await page.mouse.wh
 const layers=await results.evaluate(root=>{const head=root.querySelector('thead th:nth-child(2)'),row=root.querySelector('tbody th'),r=head.getBoundingClientRect();return {top:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('th')===head,rowTop:getComputedStyle(row).top,resize:getComputedStyle(root).resize};});
 assert.equal(layers.top,true,'column header must cover scrolling cells');
 {const box=await results.boundingBox(),bar=await page.locator('.grid-toolbar').boundingBox(),head=await page.locator('.result-grid thead th').nth(1).boundingBox();assert(await results.evaluate(e=>e.scrollTop)>0,'rows scrolled');assert(Math.abs(bar.y-box.y)<=2,'toolbar stays pinned at the top while rows scroll');assert(Math.abs(head.y-(bar.y+bar.height))<=2,'headers sit right below the toolbar');}
-assert.equal(layers.rowTop,'auto','row numbers must scroll vertically');assert.equal(layers.resize,'vertical');
-await results.evaluate(el=>el.scrollTop=0);const box=await results.boundingBox();await page.mouse.move(box.x+box.width-3,box.y+box.height-3);await page.mouse.down();await page.mouse.move(box.x+box.width-3,box.y+box.height+117,{steps:12});await page.mouse.up();assert((await results.boundingBox()).height>box.height+80,'result viewport should resize by dragging');await check();
+assert.equal(layers.rowTop,'auto','row numbers must scroll vertically');assert.equal(layers.resize,'none','one-screen layout sizes the grid itself');
+await results.evaluate(el=>el.scrollTop=0);const box=await results.boundingBox(),view=page.viewportSize();
+// One screen: the page never scrolls and a taller window gives the grid the extra height.
+assert(await page.evaluate(()=>document.scrollingElement.scrollHeight<=innerHeight+1),'the page itself does not scroll');
+await page.setViewportSize({width:view.width,height:view.height+200});assert((await results.boundingBox()).height>box.height+150,'the grid takes the extra window height');
+assert(await page.evaluate(()=>document.scrollingElement.scrollHeight<=innerHeight+1));await page.setViewportSize(view);await check();
 console.log('Fixed grid height passed: 32px, multiline, editing, exact copy, sticky layers and viewport resizing');
 }finally{if(browser)await browser.close();child.kill();}})().catch(e=>{console.error(e);process.exitCode=1;});

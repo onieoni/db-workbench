@@ -1,4 +1,5 @@
 const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{once}=require('node:events');
+const C=require('./connections.cjs');
 const assert=require('node:assert/strict'),path=require('node:path');
 (async()=>{
  const child=spawn(process.env.DBW_TEST_PYTHON||path.resolve(__dirname,'../.venv/bin/python'),[path.join(__dirname,'workspace_fixture.py')]);let browser;child.stderr.on('data',b=>process.stderr.write(b));
@@ -18,6 +19,6 @@ const assert=require('node:assert/strict'),path=require('node:path');
  const download=page.waitForEvent('download');await page.getByRole('button',{name:'Markdown 저장',exact:true}).click();assert.equal((await download).suggestedFilename(),'schema-knowledge.md');await page.locator('dialog[open]').getByRole('button',{name:'닫기'}).click();
  await page.screenshot({path:'/private/tmp/dbw-documents.png',fullPage:true});
  await page.getByRole('button',{name:'사용 중지',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('#documents-list button:last-child').textContent.includes('사용 중지'));
- await page.selectOption('#connection-select',{index:2});await idle();assert.equal(await page.locator('#documents-list article').count(),0);assert.deepEqual(errors,[]);console.log('Document import/review/approval/download/disable/scope browser checks passed');
+ await C.pick(page,{index:2});await idle();assert.equal(await page.locator('#documents-list article').count(),0);assert.deepEqual(errors,[]);console.log('Document import/review/approval/download/disable/scope browser checks passed');
  }finally{if(browser)await browser.close();child.kill();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -18,10 +18,10 @@ const memoryPanel=MemoryPanel.attach({api,onNotice:notice,thread:requestId=>know
 // Collapsible side areas: the explorer folds to a thin rail on the left; conversation/history open from a rail on the
 // right and stay closed until wanted (an AI follow-up question opens them). Both states are saved in app preferences.
 const panels=(()=>{
-  let side=null;const grid=()=>$('query-work-grid');
+  let side=null,last='history';const grid=()=>$('query-work-grid');
   const save=value=>api('/preferences',value).catch(err=>notice('화면 설정을 저장하지 못했습니다: '+err.message,true));
   function setSide(mode,persist=true){
-    side=mode;grid().classList.toggle('side-closed',!mode);
+    side=mode;if(mode)last=mode;grid().classList.toggle('side-closed',!mode);$('rail-toggle').setAttribute('aria-pressed',String(Boolean(mode)));
     for(const name of ['conversation','history']){const b=$('rail-'+name);b.setAttribute('aria-pressed',String(mode===name));b.classList.toggle('active',mode===name);}
     if(persist)save({sidePanel:mode});fitResults();
   }
@@ -30,7 +30,7 @@ const panels=(()=>{
     $('explorer-expand').hidden=!collapsed;$('explorer-collapse').setAttribute('aria-expanded',String(!collapsed));$('explorer-expand').setAttribute('aria-expanded',String(!collapsed));
     if(persist)save({explorerCollapsed:collapsed});fitResults();
   }
-  return {setSide,setExplorer,side:()=>side,
+  return {setSide,setExplorer,side:()=>side,last:()=>last,
     restore(prefs){setExplorer(prefs?.explorerCollapsed===true,false);setSide(prefs?.sidePanel||null,false);}};
 })();
 const conversation=ConversationPanel.attach({
@@ -64,7 +64,10 @@ let composerWidth=0;
 new ResizeObserver(entries=>{const width=entries[0].contentRect.width;if(width&&width!==composerWidth){composerWidth=width;resizeRequestInput();}}).observe($('request-form'));
 // Sticky only pins when content is taller than the screen, so the query column is stretched to the viewport and the composer sits at its bottom.
 // Default result height ends just above the composer so its resize grip stays reachable; a user drag sets an inline height and wins.
+// One-screen layout (desktop): CSS flex sizes the grid, so clear the measured heights used by the scrolling layout.
+const oneScreen=matchMedia('(min-width: 901px) and (min-height: 560px)');oneScreen.addEventListener('change',()=>fitResults());
 function fitResults(){const column=document.querySelector('.query-column'),results=$('results'),composer=$('composer-home');if(!column.offsetParent)return;
+  if(oneScreen.matches){column.style.minHeight='';results.style.removeProperty('--results-fit');return;}
   const minHeight=Math.max(0,Math.floor(window.innerHeight-(column.getBoundingClientRect().top+window.scrollY)))+'px';if(column.style.minHeight!==minHeight)column.style.minHeight=minHeight;
   if(results.style.height||!results.offsetParent)return;const fit=Math.max(160,Math.floor(window.innerHeight-composer.offsetHeight-(results.getBoundingClientRect().top+window.scrollY)-12))+'px';if(results.style.getPropertyValue('--results-fit')!==fit)results.style.setProperty('--results-fit',fit);}
 new ResizeObserver(()=>fitResults()).observe(document.querySelector('main'));window.addEventListener('resize',fitResults);
@@ -91,29 +94,31 @@ function notice(text,error=false){$('notice').textContent=text;$('notice').class
 async function api(path,body,method){const opts={headers:{'X-DB-Workbench':'1'}};if(body!==undefined){opts.method=method||'POST';opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(body);}else if(method)opts.method=method;const response=await fetch('/api'+path,opts);let value;try{value=await response.json();}catch{throw new Error('서버 응답을 읽지 못했습니다. 앱 실행 상태를 확인하세요.');}if(!response.ok)throw new Error(value.error||'요청을 처리하지 못했습니다.');return value;}
 const route = suffix => '/connections/'+encodeURIComponent(state.active)+(suffix||'');
 async function busy(button,message,action){if(state.busy||state.loadingConnection)return;state.busy=true;applyPermissions();const old=button.textContent,iconButton=['run-request','refresh-table','open-sql-file'].includes(button.id);button.disabled=true;if(!iconButton)button.textContent='처리 중…';notice(message);try{await action();}catch(err){notice(err.message,true);}finally{state.busy=false;button.disabled=false;if(!iconButton)button.textContent=old;applyPermissions();}}
-function applyPermissions(){$('results').gridUpdate?.();const c=state.detail?.connection,blocked=state.busy||state.loadingConnection;conversation.setBlocked(blocked);$('main-new-question').disabled=blocked;$('main-use-result').disabled=blocked;for(const button of document.querySelectorAll('#analysis-interviews button,#analysis-guidance button'))button.disabled=blocked;if(blocked)completion.close();$('workspace').inert=state.loadingConnection;$('connection-form').inert=blocked;for(const button of document.querySelectorAll('[data-close="preview-dialog"]'))button.disabled=blocked;$('result-tabs').inert=blocked;$('workspace').setAttribute('aria-busy',String(blocked));$('run-request').disabled=!c||blocked||!hasScopes();for(const id of ['result-filter-input','result-filter-apply','result-filter-clear'])$(id).disabled=blocked;$('explain-request').disabled=!c||blocked||!hasScopes();$('format-request').disabled=!c||blocked;$('save-sql').disabled=blocked;$('cancel-query').hidden=!state.busy||state.loadingConnection;$('run-request').setAttribute('aria-busy',String(state.busy));$('run-request').setAttribute('aria-label',state.busy?'요청 처리 중':'쿼리 실행');$('request-input').disabled=blocked;$('choose-sql').disabled=blocked;$('choose-natural').disabled=blocked;$('table-sidebar').inert=blocked;$('request-history').inert=blocked;$('provider').disabled=blocked;$('connection-select').disabled=blocked||!state.connections.length;$('start-analysis').disabled=!hasScopes()||blocked||state.detail?.analysis?.job?.state==='running';$('confirm-write').disabled=!state.preview||blocked;$('edit-connection').disabled=!c||blocked;$('add-connection').disabled=blocked;$('welcome-add').disabled=blocked;$('scope-form').inert=blocked;$('refresh-schema').disabled=blocked||!hasScopes();applyNoModel();}
+function applyPermissions(){$('results').gridUpdate?.();const c=state.detail?.connection,blocked=state.busy||state.loadingConnection;conversation.setBlocked(blocked);$('main-new-question').disabled=blocked;$('main-use-result').disabled=blocked;for(const button of document.querySelectorAll('#analysis-interviews button,#analysis-guidance button'))button.disabled=blocked;if(blocked)completion.close();$('workspace').inert=state.loadingConnection;$('connection-form').inert=blocked;for(const button of document.querySelectorAll('[data-close="preview-dialog"]'))button.disabled=blocked;$('result-tabs').inert=blocked;$('workspace').setAttribute('aria-busy',String(blocked));$('run-request').disabled=!c||blocked||!hasScopes();for(const id of ['result-filter-input','result-filter-apply','result-filter-clear'])$(id).disabled=blocked;$('explain-request').disabled=!c||blocked||!hasScopes();$('format-request').disabled=!c||blocked;$('save-sql').disabled=blocked;$('cancel-query').hidden=!state.busy||state.loadingConnection;$('run-request').setAttribute('aria-busy',String(state.busy));$('run-request').setAttribute('aria-label',state.busy?'요청 처리 중':'쿼리 실행');$('request-input').disabled=blocked;$('choose-sql').disabled=blocked;$('choose-natural').disabled=blocked;$('table-sidebar').inert=blocked;$('request-history').inert=blocked;$('provider').disabled=blocked;$('start-analysis').disabled=!hasScopes()||blocked||state.detail?.analysis?.job?.state==='running';$('confirm-write').disabled=!state.preview||blocked;$('add-connection').disabled=blocked;$('welcome-add').disabled=blocked;$('scope-form').inert=blocked;$('refresh-schema').disabled=blocked||!hasScopes();applyNoModel();}
+// Connections are chosen and managed in the explorer tree (connect/disconnect, refresh, settings, duplicate).
 function renderConnections(){
-  const select=$('connection-select');select.replaceChildren();
-  const placeholder=node('option',state.connections.length?'연결을 선택하세요':'등록된 연결이 없습니다');placeholder.value='';placeholder.disabled=true;select.append(placeholder);
-  const groups=new Map();
-  for(const c of state.connections){const key=(c.company||'개인')+' / '+(c.project||'기본 프로젝트');if(!groups.has(key))groups.set(key,[]);groups.get(key).push(c);}
-  for(const [name,connections] of groups){
-    const group=node('optgroup');group.label=name;
-    for(const c of connections){const option=node('option',c.name+' · '+(c.engine==='postgres'?'PostgreSQL':'MariaDB')+' · '+(envNames[c.environment]||c.environment));option.value=c.id;group.append(option);}
-    select.append(group);
-  }
-  select.value=state.active||'';
   $('welcome-first').hidden=Boolean(state.connections.length);$('welcome-pick').hidden=!state.connections.length;
-  select.disabled=state.busy||state.loadingConnection||!state.connections.length;
   $('table-sidebar').hidden=!state.connections.length;$('explorer-empty').hidden=Boolean(state.connections.length);
   for(const [id,cached] of explorerCache){if(!state.connections.some(c=>c.id===id&&c.revision===cached.connection.revision)){explorerCache.delete(id);explorerLoads.delete(id);explorerErrors.delete(id);}}
   renderSchema();
 }
-$('connection-select').onchange=async()=>{
-  if(state.busy||state.loadingConnection){$('connection-select').value=state.active||'';return;}
-  const id=$('connection-select').value;
-  if(id&&id!==state.active)await selectConnection(id);
-};
+// Back to "no DB selected": the workspace closes, result tabs and saved passwords stay. Selecting again reopens it.
+function disconnectConnection(){
+  if(state.busy||state.loadingConnection||!state.active)return;
+  for(const tab of state.resultTabs)if(tab.connectionId===state.active&&!discardGridPrompt(tab))return;
+  selectionVersion++;const name=state.detail?.connection?.name||'';
+  state.active=null;state.detail=null;state.preview=null;state.selectedTable=null;
+  $('workspace').hidden=true;$('welcome').hidden=false;$('connection-title').textContent='데이터와 대화를 시작하세요';$('connection-meta').textContent='회사와 프로젝트별로 연결을 관리합니다.';
+  renderConnections();applyPermissions();notice(name+' 연결을 해제했습니다. 저장한 비밀번호와 열린 결과 탭은 유지됩니다.');
+}
+async function connectionAction(c,action){
+  if(state.busy||state.loadingConnection)return;
+  if(action==='connect'){expandedBranches.set(c.id+':connection-root',true);return selectConnection(c.id);}
+  if(action==='disconnect')return disconnectConnection();
+  if(action==='refresh'){if(c.id===state.active)return $('refresh-schema').click();explorerCache.delete(c.id);explorerLoads.delete(c.id);return loadExplorer(c.id);}
+  if(action==='settings'){if(c.id!==state.active){await selectConnection(c.id);if(state.active!==c.id)return;}return openConnection(true);}
+  if(action==='duplicate')return openConnection(false,c);
+}
 async function loadState(){const data=await api('/state');Object.assign(state,data);renderConnections();renderProviders();}
 // Model choices come from the server catalog; with none available the app runs in "SQL only" mode.
 const NO_MODEL_HINT='AI 모델이 연결되지 않았습니다. SQL은 그대로 실행되고, 자연어 요청·자동 분석·대화는 Codex CLI 또는 Claude Code CLI를 설치하고 로그인한 뒤 사용할 수 있습니다.';
@@ -335,6 +340,12 @@ function renderSchema(){
     branch.dataset.connection=c.id;branch.classList.toggle('query-target',c.id===state.active);
     const summary=branch.querySelector('summary');summary.title=c.name+' · '+(c.engine==='postgres'?'PostgreSQL':'MariaDB')+' · '+(c.company||'개인')+' / '+(c.project||'기본 프로젝트');
     summary.append(node('small',c.id===state.active?'조회 대상':c.engine==='postgres'?'PG':'MY','connection-target-badge'));
+    summary.append(connectionTools(c));
+    const connectionMenu=e=>treeMenu(e,[
+      c.id===state.active?['연결 해제',()=>connectionAction(c,'disconnect')]:['연결 (조회 대상으로)',()=>connectionAction(c,'connect')],
+      ['테이블 목록 새로고침',()=>connectionAction(c,'refresh')],['연결 설정',()=>connectionAction(c,'settings')],['연결 복제',()=>connectionAction(c,'duplicate')]]);
+    summary.addEventListener('contextmenu',e=>{e.preventDefault();connectionMenu(e);});
+    summary.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();const r=summary.getBoundingClientRect();connectionMenu({clientX:r.left+20,clientY:r.bottom});}});
     // Expanding a connection also makes it the query target (like the top dropdown); folding never switches, and a
     // running request keeps its target. Selecting loads the tree; otherwise only the explorer cache is filled.
     summary.addEventListener('click',()=>{
@@ -481,6 +492,21 @@ $('er-save').onclick=()=>{const model=erView?.model;if(!model?.nodes?.length)ret
   const url=URL.createObjectURL(new Blob([ErDiagram.svg(model)],{type:'image/svg+xml'})),link=document.createElement('a'),stamp=new Date().toISOString().slice(0,19).replace(/[-:T]/g,'');
   link.href=url;link.download='er-'+(erView.hops?erView.selected:erView.scope).replace(/[^\w.-]+/g,'_')+'-'+stamp+'.svg';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 $('er-dialog').addEventListener('close',()=>{erView=null;$('er-canvas').replaceChildren();});
+// Icon buttons on a connection row; clicks must not toggle the <summary> they sit in.
+const CONNECTION_ICONS={
+  connect:'<path d="M9 7V4m6 3V4M7 7h10v4a5 5 0 0 1-10 0zM12 16v4"/>',
+  disconnect:'<path d="M9 7V4m6 3V4M7 7h10v4a5 5 0 0 1-10 0zM12 16v4M4 4l16 16"/>',
+  refresh:'<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
+  settings:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1M5.6 18.4l2.1-2.1m8.6-8.6 2.1-2.1"/>'};
+function connectionTools(c){
+  const box=node('span',undefined,'connection-tools'),active=c.id===state.active;
+  for(const [action,label] of [[active?'disconnect':'connect',active?'연결 해제':'연결 (조회 대상으로)'],['refresh','테이블 목록 새로고침'],['settings','연결 설정']]){
+    const b=node('button',undefined,'connection-tool connection-'+action);b.type='button';b.title=label;b.setAttribute('aria-label',c.name+' '+label);
+    b.innerHTML='<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+CONNECTION_ICONS[action]+'</svg>';
+    b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();connectionAction(c,action);});box.append(b);
+  }
+  return box;
+}
 let treeMenuEl=null;
 function treeMenu(e,items){treeMenuEl?.remove();const menu=node('div',undefined,'grid-context-menu');menu.setAttribute('role','menu');menu.style.left=e.clientX+'px';menu.style.top=e.clientY+'px';
   for(const [label,fn] of items){const item=node('button',label);item.type='button';item.setAttribute('role','menuitem');item.onclick=()=>{menu.remove();treeMenuEl=null;fn();};menu.append(item);}
@@ -521,7 +547,8 @@ function renderSources(){const d=state.detail,s=d.sources||{};$('source-root').t
 function renderNotes(){const root=$('notes-list');root.replaceChildren();for(const note of state.detail.notes||[]){const b=node('button',note.title);b.onclick=()=>{$('note-id').value=note.id;$('note-title').value=note.title;$('note-body').value=note.body;};root.append(b);}$('note-form').reset();}
 function renderHistory(){const root=$('history');root.replaceChildren();const history=state.detail.history||[];if(!history.length){empty(root,'아직 실행 기록이 없습니다.');return;}for(const entry of [...history].reverse()){const item=node('div',undefined,'history-item');item.append(node('small',[entry.at||entry.createdAt||entry.timestamp||'',entry.kind||entry.action||'',entry.status||''].filter(Boolean).join(' · ')),node('pre',entry.sql||JSON.stringify(entry,null,2)));if(entry.error)item.append(node('p',entry.error,'error'));root.append(item);}}
 async function refreshDetail(){const connection=state.active,version=selectionVersion,epoch=analysisEpoch;const detail=await api('/connections/'+encodeURIComponent(connection));if(connection!==state.active||version!==selectionVersion)return;if(epoch!==analysisEpoch)detail.analysis=state.detail.analysis;const revised=state.detail?.connection.revision!==detail.connection.revision;state.detail=detail;if(revised)invalidateGridEdits();renderSchema();renderHistory();renderRequestHistory();renderAnalysis();syncConversation();}
-function openConnection(edit=false){if(state.busy||state.loadingConnection)return;const form=$('connection-form');form.reset();$('knowledge-lookup-setting').hidden=!(edit&&state.detail?.knowledgeLookup?.always);$('form-error').textContent='';$('form-test-status').textContent='';const c=edit?state.detail.connection:null;$('form-title').textContent=edit?'연결 설정':'새 연결';$('delete-connection').hidden=!edit;if(c){for(const key of ['id','name','company','project','environment','engine','host','port','database','user','tls','caFile','sourceRoot'])if(form.elements[key])form.elements[key].value=c[key]??'';for(const key of ['savePassword','allowWrites'])form.elements[key].checked=!!c[key];form.elements.sourcePaths.value=(c.sourcePaths||[]).join('\n');form.elements.allowedSchemas.value=(c.allowedSchemas||[]).join('\n');form.elements.sshEnabled.checked=!!c.ssh?.enabled;for(const [field,key] of [['sshHost','host'],['sshPort','port'],['sshUser','user'],['sshKeyFile','keyFile']])form.elements[field].value=c.ssh?.[key]??(key==='port'?22:'');}else form.elements.id.value='';updateEngineFields();$('connection-dialog').showModal();}
+// source: duplicate an existing connection's settings into a new one (never its password).
+function openConnection(edit=false,source=null){if(state.busy||state.loadingConnection)return;const form=$('connection-form');form.reset();$('knowledge-lookup-setting').hidden=!(edit&&state.detail?.knowledgeLookup?.always);$('form-error').textContent='';$('form-test-status').textContent='';const c=edit?state.detail.connection:source;$('form-title').textContent=edit?'연결 설정':source?'연결 복제':'새 연결';$('delete-connection').hidden=!edit;if(c){for(const key of ['id','name','company','project','environment','engine','host','port','database','user','tls','caFile','sourceRoot'])if(form.elements[key])form.elements[key].value=c[key]??'';for(const key of ['savePassword','allowWrites'])form.elements[key].checked=!!c[key];form.elements.sourcePaths.value=(c.sourcePaths||[]).join('\n');form.elements.allowedSchemas.value=(c.allowedSchemas||[]).join('\n');form.elements.sshEnabled.checked=!!c.ssh?.enabled;for(const [field,key] of [['sshHost','host'],['sshPort','port'],['sshUser','user'],['sshKeyFile','keyFile']])form.elements[field].value=c.ssh?.[key]??(key==='port'?22:'');}else form.elements.id.value='';if(source&&!edit){form.elements.id.value='';form.elements.name.value=(source.name||'')+' (복사본)';form.elements.savePassword.checked=false;}updateEngineFields();$('connection-dialog').showModal();}
 function resetOutput(){
   state.preview=null;$('input-choice').hidden=true;
   renderActiveResult();
@@ -947,7 +974,7 @@ $('edit-generated').onclick=()=>loadEditor(state.generatedSql);
 $('refresh-table').onclick=async()=>{const tab=activeResult();if(!tab?.table||state.busy||state.loadingConnection)return;if(!discardGridPrompt(tab))return;if(tab.connectionId!==state.active){await selectConnection(tab.connectionId);if(state.active!==tab.connectionId||state.activeResultId!==tab.id)return;}tab.connectionRevision=state.detail.connection.revision;tab.connectionName=state.detail.connection.name;tab.editStale=false;tab.grid?.discard();state.preview=null;state.previewCell=null;if(tab.response?.result?.edit)delete tab.response.result.edit;state.selectedTable=tab.table;renderSchema();await busy($('refresh-table'),'테이블의 처음 100행을 읽는 중…',async()=>{tab.status='loading';renderResultTabs();try{const response=await api(route('/browse'),{schema:tab.table.schema,table:tab.table.name});$('request-input').value=response.sql;resizeRequestInput();tab.input=response.sql;displayResponse(response,tab);conversation.received(response);}catch(error){tab.status='error';tab.error=error.message;renderResultTabs();throw error;}finally{try{await refreshDetail();}catch(error){notice('히스토리를 갱신하지 못했습니다: '+error.message,true);}}});};
 $('refresh-requests').onclick=()=>busy($('refresh-requests'),'히스토리를 가져오는 중…',async()=>{await refreshDetail();notice('히스토리를 갱신했습니다.');});
 $('revoke-knowledge-lookup').onclick=async()=>{await revokeKnowledgeLookup();$('knowledge-lookup-setting').hidden=Boolean(!state.detail?.knowledgeLookup?.always);};
-$('add-connection').onclick=$('welcome-add').onclick=()=>openConnection();$('edit-connection').onclick=()=>openConnection(true);
+$('add-connection').onclick=$('welcome-add').onclick=()=>openConnection();
 for(const button of document.querySelectorAll('[data-close]'))button.onclick=()=>{$(button.dataset.close).close();if(button.dataset.close==='preview-dialog'){state.preview=null;applyPermissions();}};
 for(const button of document.querySelectorAll('[data-tab]'))button.onclick=()=>{for(const b of document.querySelectorAll('[data-tab]'))b.classList.toggle('active',b===button);for(const panel of document.querySelectorAll('.tab-panel'))panel.hidden=panel.id!=='tab-'+button.dataset.tab;resizeRequestInput();};
 function updateEngineFields(){
@@ -1069,6 +1096,7 @@ const sidebarWidth=(()=>{const handle=$('sidebar-resize'),min=220,max=()=>Math.m
   handle.onkeydown=e=>{if(!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();apply(handle.parentElement.getBoundingClientRect().width+(e.key==='ArrowRight'?16:-16),true);};
   return {restore(prefs){if(prefs?.sidebarWidth)apply(prefs.sidebarWidth,false);else handle.setAttribute('aria-valuenow',String(Math.round(handle.parentElement.getBoundingClientRect().width)));}};})();
 // Start with no DB selected; the user picks one from the explorer or the connection dropdown.
+$('rail-toggle').onclick=()=>{if(panels.side())panels.setSide(null);else conversation.show(panels.last());};
 for(const name of ['conversation','history'])$('rail-'+name).onclick=()=>{if(panels.side()===name)panels.setSide(null);else conversation.show(name);};
 $('explorer-collapse').onclick=()=>{panels.setExplorer(true);$('explorer-expand').focus();};
 $('explorer-expand').onclick=()=>{panels.setExplorer(false);$('explorer-collapse').focus();};

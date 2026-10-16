@@ -427,3 +427,53 @@ main>header .eyebrow{display:none}
 .update-notes h3{font-size:14px;margin:0 0 8px}.update-notes h4{font-size:12px;margin:12px 0 4px;color:#c8d3de}.update-notes p{margin:0 0 8px}
 .update-notes ul,.update-notes ol{margin:0 0 8px;padding-left:20px}.update-notes li{margin:2px 0}.update-notes code{font-family:'SFMono-Regular',Consolas,monospace;font-size:11px;background:#30363d;padding:1px 4px;border-radius:4px}
 .update-notes .note-link{text-decoration:underline dotted;color:#9cc4e8}
+/* Panel toggles (Claude/Codex-style icon) and connection tools in the explorer. */
+.brand-row{display:flex;align-items:flex-start;justify-content:space-between;gap:6px}.brand-row .brand{min-width:0}
+.panel-toggle{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--muted);flex-shrink:0}
+.panel-toggle:hover{color:#e6e9ee;background:#343a41}.panel-toggle[aria-pressed=true]{color:#fff}
+.explorer-expand{display:flex;margin:4px auto 10px}
+.side-rail .panel-toggle{margin-bottom:6px}
+.sidebar-heading{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.icon-button{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted)}
+.icon-button:hover{color:#e6e9ee;background:#343a41}
+#schema .connection-branch>summary{position:relative}
+.connection-tools{display:inline-flex;gap:1px;margin-left:auto;opacity:0;transition:opacity .12s}
+#schema .connection-branch>summary:hover .connection-tools,#schema .connection-branch>summary:focus-within .connection-tools,#schema .connection-branch.query-target>summary .connection-tools{opacity:1}
+.connection-tool{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--muted)}
+.connection-tool:hover{color:#fff;background:#3a424b}.connection-tool:focus-visible{opacity:1;outline:2px solid #5a9edb}
+#schema .connection-branch>summary .connection-target-badge{margin-left:6px}
+/* One screen: on desktop-sized windows the page never scrolls; the grid, explorer and side panel scroll inside. */
+@media (min-width:901px) and (min-height:560px){
+  html,body{height:100%;overflow:hidden}
+  .shell{height:100vh;min-height:0}
+  main{height:100vh;display:flex;flex-direction:column;overflow:hidden;min-height:0;padding-bottom:8px}
+  main>header,#notice,#analysis-guidance{flex:none}
+  #welcome:not([hidden]){flex:1;overflow:auto}
+  #workspace:not([hidden]){flex:1;min-height:0;display:flex;flex-direction:column}
+  #workspace>.tabs{flex:none}
+  #workspace>.tab-panel:not([hidden]){flex:1;min-height:0;overflow:auto}
+  #tab-query:not([hidden]){overflow:hidden;display:flex;flex-direction:column}
+  #query-work-grid{flex:1;min-height:0;align-items:stretch}
+  .query-column{min-height:0!important;overflow:hidden}
+  .result-card{flex:1;min-height:0;display:flex;flex-direction:column}
+  #result-panel{flex:1;min-height:0;display:flex;flex-direction:column}
+  .result-card #results{flex:1 1 auto;height:auto!important;min-height:96px;resize:none}
+  #request-feedback{flex:none}
+  #composer-home{position:static;flex:none}
+  .request-side-panel,.request-side-panel.chat-docked{position:static;align-self:stretch;height:auto;max-height:none;min-height:0;overflow:auto}
+}
+.sidebar-heading .icon-button{padding:0;font-size:inherit}
+/* Run info on one line under the grid; the SQL opens below it with its own scroll limit. */
+.result-card #request-feedback{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-top:6px;padding-top:6px}
+.result-card #answer-text{margin:0}.result-card #generated-details{margin:0;padding:0;border:0;flex:1 1 auto;min-width:0}
+.result-card #generated-details summary{margin:0}.result-card #generated-details[open]{flex-basis:100%}
+.result-card #generated-sql{max-height:28vh;overflow:auto}
+#add-connection{padding:0;width:26px;height:26px;font-size:inherit}#add-connection svg{flex-shrink:0}
+/* Nothing selected yet: show the explorer even when folded, so a connection can be picked. */
+@media(min-width:701px){
+  .shell.explorer-collapsed:has(#welcome:not([hidden])){grid-template-columns:var(--sidebar-width,282px) minmax(0,1fr)}
+  .shell.explorer-collapsed:has(#welcome:not([hidden])) .sidebar{padding:20px 10px 18px}
+  .shell.explorer-collapsed:has(#welcome:not([hidden])) .sidebar>*:not(#explorer-expand){display:revert}
+  .shell.explorer-collapsed:has(#welcome:not([hidden])) .sidebar>#table-sidebar[hidden],.shell.explorer-collapsed:has(#welcome:not([hidden])) .sidebar>#explorer-empty[hidden]{display:none}
+  .shell.explorer-collapsed:has(#welcome:not([hidden])) #explorer-expand{display:none}
+}

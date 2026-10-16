@@ -1,4 +1,5 @@
 const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{once}=require('node:events');
+const C=require('./connections.cjs');
 const assert=require('node:assert/strict'),path=require('node:path');
 (async()=>{
  const child=spawn(process.env.DBW_TEST_PYTHON||path.resolve(__dirname,'../.venv/bin/python'),[path.join(__dirname,'workspace_fixture.py')]);let browser;child.stderr.on('data',b=>process.stderr.write(b));
@@ -34,7 +35,7 @@ const assert=require('node:assert/strict'),path=require('node:path');
   // An old clarification response must not clear another DB's draft or anchor.
   let release;const gate=new Promise(resolve=>release=resolve);
   await require('./route_once.cjs')(page,'**/memory-question',async route=>{await gate;await route.continue();});
-  await answer().click();await page.selectOption('#connection-select',{index:2});await idle();
+  await answer().click();await C.pick(page,{index:2});await idle();
   await page.fill('#request-input','다른 DB의 보내지 않은 질문');release();
   await page.waitForResponse(response=>response.url().endsWith('/memory-question'));
   assert.equal(await page.inputValue('#request-input'),'다른 DB의 보내지 않은 질문');

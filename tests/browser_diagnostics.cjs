@@ -1,4 +1,5 @@
 const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{once}=require('node:events');
+const C=require('./connections.cjs');
 const assert=require('node:assert/strict'),path=require('node:path');
 (async()=>{
  const child=spawn(process.env.DBW_TEST_PYTHON||path.resolve(__dirname,'../.venv/bin/python'),[path.join(__dirname,'workspace_fixture.py')]);let browser;child.stderr.on('data',b=>process.stderr.write(b));
@@ -20,7 +21,7 @@ const assert=require('node:assert/strict'),path=require('node:path');
   await page.getByLabel('개선 원인',{exact:true}).selectOption('knowledge');await page.getByLabel('처리 내용',{exact:true}).fill('당시 문서에 이력 제외 기준이 없었음');await page.getByRole('button',{name:'처리 기록 저장',exact:true}).click();
   await page.reload();await require('./browser_start.cjs')(page);await idle();await page.click('[data-tab="knowledge"]');await page.locator('#memory-feedback-list').getByRole('button',{name:'처리 상태 기록'}).click();
   assert.equal(await page.getByLabel('개선 원인',{exact:true}).inputValue(),'knowledge');assert.match(await page.locator('dialog[open]').innerText(),/이력 제외 기준이 없었음/);
-  await page.getByRole('button',{name:'닫기',exact:true}).click();await page.selectOption('#connection-select',{index:2});await idle();
+  await page.getByRole('button',{name:'닫기',exact:true}).click();await C.pick(page,{index:2});await idle();
   assert.equal(await page.locator('#request-history .request-diagnostics').count(),0);assert.equal(await page.locator('#memory-feedback-list .memory-card').count(),0);assert.deepEqual(errors,[]);
   console.log('Request diagnostics, safe metadata, feedback snapshot/cause and connection isolation passed');
  }finally{if(browser)await browser.close();child.kill();}

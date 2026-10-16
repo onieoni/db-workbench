@@ -1,5 +1,6 @@
 // Synthetic local DB only; run with the same environment as browser_workspace.cjs.
 const {chromium}=require('playwright');
+const C=require('./connections.cjs');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const assert=require('node:assert/strict');
@@ -13,8 +14,8 @@ const path=require('node:path');
   const errors=[],executions=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/\/(browse|execute|replay)$/.test(r.url()))executions.push(r.url());});
   await page.goto('http://127.0.0.1:'+Number(String(data).trim()));await require('./browser_start.cjs')(page);
   const idle=()=>page.waitForFunction(()=>!document.querySelector('#workspace').hidden&&document.querySelector('#workspace').getAttribute('aria-busy')==='false');await idle();
-  const maria=await page.inputValue('#connection-select');
-  const pg=await page.locator('#connection-select option').filter({hasText:'테스트 PostgreSQL'}).getAttribute('value');
+  const maria=await C.active(page);
+  const pg=await C.idByName(page,'테스트 PostgreSQL');
   const root=id=>page.locator('#schema > .connection-branch[data-connection="'+id+'"]');
   async function expandTables(id){
     const scope=root(id).locator('[data-scope="main"]');if(!await scope.evaluate(e=>e.open))await scope.locator(':scope > summary').click();
@@ -26,39 +27,39 @@ const path=require('node:path');
   // Expanding another connection selects it as the query target (no query runs).
   await root(pg).locator(':scope > summary').click();await idle();
   await root(pg).locator('.table-select').first().waitFor({state:'attached'});await expandTables(pg);
-  assert.equal(await page.inputValue('#connection-select'),pg);assert.equal(await root(pg).evaluate(e=>e.classList.contains('query-target')),true);
+  assert.equal(await C.active(page),pg);assert.equal(await root(pg).evaluate(e=>e.classList.contains('query-target')),true);
   // Folding does not switch back.
-  await root(maria).locator(':scope > summary').click();assert.equal(await page.inputValue('#connection-select'),pg);await root(maria).locator(':scope > summary').click();await idle();
-  assert.equal(await page.inputValue('#connection-select'),maria,'expanding again selects it');await expandTables(maria);
+  await root(maria).locator(':scope > summary').click();assert.equal(await C.active(page),pg);await root(maria).locator(':scope > summary').click();await idle();
+  assert.equal(await C.active(page),maria,'expanding again selects it');await expandTables(maria);
   // Switching the target clears the input exactly like the top dropdown; nothing is executed.
   assert.equal(await page.inputValue('#request-input'),'');assert.equal(executions.length,0);
   assert.equal(await root(maria).locator('.table-select').first().isVisible(),true);
   assert.equal(await root(pg).locator('.table-select').first().isVisible(),true);
-  await page.selectOption('#connection-select',pg);await idle();
+  await C.pick(page,pg);await idle();
   assert.equal(await root(maria).locator('.table-select').first().isVisible(),true);
   assert.equal(await root(maria).locator('.table-columns').first().isVisible(),true);
   assert.equal(await root(pg).locator('.table-select').first().isVisible(),true);
   assert.equal(await page.locator('#schema > .connection-branch').count(),2);
   await page.fill('#schema-filter','does_not_exist');assert.equal(await page.locator('#schema > .connection-branch > summary').count(),2);
-  await page.selectOption('#connection-select',maria);await idle();
+  await C.pick(page,maria);await idle();
   assert.equal(await page.inputValue('#schema-filter'),'does_not_exist');
   await page.fill('#schema-filter','');
   assert.equal(await root(maria).locator('.table-columns').first().isVisible(),true);
   // Inactive-table selection must stop if loading its connection fails.
   await require('./route_once.cjs')(page,'**/api/connections/'+pg,route=>route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:'선택 실패'})}));
   await root(pg).locator('.table-select[data-table="orders"]').click();await idle();
-  assert.equal(await page.inputValue('#connection-select'),maria);assert.equal(executions.length,0);
+  assert.equal(await C.active(page),maria);assert.equal(executions.length,0);
   await root(pg).locator('.table-select[data-table="orders"]').click();await idle();
   await page.waitForFunction(()=>document.querySelectorAll('#results tbody tr').length===100);
-  assert.equal(await page.inputValue('#connection-select'),pg);
+  assert.equal(await C.active(page),pg);
   assert.equal(executions.length,1);assert(executions[0].endsWith('/connections/'+pg+'/browse'));
   assert.equal(await root(maria).locator('.table-columns').first().isVisible(),true);
   // Explicitly folded connection roots stay folded across dropdown changes.
+  // Connecting with the row's button opens a folded connection too.
   await root(maria).locator(':scope > summary').click();
-  await page.selectOption('#connection-select',maria);await idle();
-  assert.equal(await root(maria).evaluate(e=>e.open),false);
+  await C.pick(page,maria);await idle();
+  assert.equal(await root(maria).evaluate(e=>e.open),true);
   assert.equal(await root(pg).locator('.table-select').first().isVisible(),true);
-  await root(maria).locator(':scope > summary').click();
   await page.screenshot({path:'/private/tmp/db-workbench-persistent-tree.png',fullPage:true});
   // Browsing a table offers its SELECT as ghost text; typing covers it, → makes it real text.
   await page.fill('#request-input','');await root(maria).locator('.table-select').first().click();await idle();
@@ -98,7 +99,7 @@ const path=require('node:path');
   assert.deepEqual(await order(),[maria,pg]);
   await root(pg).locator(':scope > summary').dragTo(root(maria).locator(':scope > summary'),{targetPosition:{x:20,y:3}});
   await page.waitForFunction(m=>document.querySelector('#schema > .connection-branch').dataset.connection!==m,maria);assert.deepEqual(await order(),[pg,maria]);
-  assert.equal(await page.locator('#connection-select optgroup option').first().getAttribute('value'),pg,'dropdown follows the explorer order');
+  assert.equal(await C.ids(page).then(a=>a[0]),pg,'dropdown follows the explorer order');
   await root(maria).locator(':scope > summary').focus();await page.keyboard.press('Alt+ArrowUp');
   await page.waitForFunction(m=>document.querySelector('#schema > .connection-branch').dataset.connection===m,maria);assert.equal(await page.evaluate(()=>document.activeElement.closest('.connection-branch')?.dataset.connection),maria);
   await root(pg).locator(':scope > summary').focus();await page.keyboard.press('Alt+ArrowDown');await page.waitForTimeout(150);assert.deepEqual(await order(),[maria,pg],'cannot move past the end');

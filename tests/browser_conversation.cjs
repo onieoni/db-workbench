@@ -1,5 +1,6 @@
 // Real HTTP/SQLite fixture; synthetic provider responses, no live DB or CLI.
 const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{once}=require('node:events');
+const C=require('./connections.cjs');
 const assert=require('node:assert/strict'),path=require('node:path');
 (async()=>{
  const child=spawn(process.env.DBW_TEST_PYTHON||path.resolve(__dirname,'../.venv/bin/python'),[path.join(__dirname,'workspace_fixture.py')]);
@@ -73,7 +74,7 @@ const assert=require('node:assert/strict'),path=require('node:path');
   assert.match(await page.locator('#conversation-messages').innerText(),/SELECT missing FROM main.orders/);assert.equal(await tabs(),preserved);
   await require('./route_once.cjs')(page,'**/execute',route=>route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:'AI 연결 실패'})}));
   await submit('실패를 확인해줘');assert.equal(await tabs(),preserved);assert.match(await page.locator('#conversation-messages').innerText(),/AI 연결 실패/);
-  const cid=await page.inputValue('#connection-select');
+  const cid=await C.active(page);
   await require('./route_once.cjs')(page,'**/api/connections/'+cid,route=>route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:'갱신 실패'})}));
   await page.click('#continue-result');await reply('이 결과 설명해줘');assert.equal(await tabs(),preserved);assert.match(await page.locator('#conversation-messages').innerText(),/테이블을 조회하는 SQL/);
   assert.match(await page.locator('#notice').innerText(),/갱신하지 못했습니다/);
@@ -84,13 +85,13 @@ const assert=require('node:assert/strict'),path=require('node:path');
   const stale=await page.request.post(new URL('/api/connections/'+cid+'/execute',page.url()).href,{headers:{'X-DB-Workbench':'1'},data:{input:'지금 화면 설명해줘',inputType:'natural',provider:'codex',viewContext:{connectionId:cid,revision:oldRevision,sql:'SELECT * FROM main.orders'}}});
   assert.equal(stale.status(),400);assert.match(await stale.text(),/연결 설정이 일치하지 않습니다/);
   assert.equal(await tabs(),preserved);
-  const other=await page.locator('#connection-select option').filter({hasText:'테스트 PostgreSQL'}).getAttribute('value');
-  await page.selectOption('#connection-select',other);await idle();
+  const other=await C.idByName(page,'테스트 PostgreSQL');
+  await C.pick(page,other);await idle();
   assert.equal(await page.locator('#conversation-messages .conversation-message').count(),0);
   assert.equal(await page.locator('#composer-home #request-input').count(),1);
-  await page.selectOption('#connection-select',cid);await idle();await page.click('#side-conversation-tab');
+  await C.pick(page,cid);await idle();await page.click('#side-conversation-tab');
   assert.match(await page.locator('#conversation-messages').innerText(),/어떤 사용자/);
-  await page.reload();await require('./browser_start.cjs')(page);await idle();await page.selectOption('#connection-select',cid);await idle();await page.click('#side-conversation-tab');
+  await page.reload();await require('./browser_start.cjs')(page);await idle();await C.pick(page,cid);await idle();await page.click('#side-conversation-tab');
   assert.match(await page.locator('#conversation-messages').innerText(),/테이블을 조회하는 SQL/);
   assert.equal(await page.locator('.conversation-result-link').count(),0);assert.equal(await tabs(),0);
   await page.setViewportSize({width:390,height:844});await page.emulateMedia({reducedMotion:'reduce'});

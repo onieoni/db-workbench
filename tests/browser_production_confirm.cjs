@@ -1,11 +1,12 @@
 // Production connections: every change preview (cell edit, grid row ops, import) asks for the connection name.
 const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{once}=require('node:events'),assert=require('node:assert/strict'),path=require('node:path');
+const C=require('./connections.cjs');
 (async()=>{const child=spawn(process.env.DBW_TEST_PYTHON||path.resolve(__dirname,'../.venv/bin/python'),[path.join(__dirname,'workspace_fixture.py')]);let browser;child.stderr.on('data',b=>process.stderr.write(b));
 try{const [data]=await Promise.race([once(child.stdout,'data'),once(child,'exit').then(([code])=>{throw new Error('Fixture exited before ready: '+code);})]);browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
 await page.goto('http://127.0.0.1:'+Number(String(data).trim()));await require('./browser_start.cjs')(page);const idle=()=>page.waitForFunction(()=>document.querySelector('#workspace').getAttribute('aria-busy')==='false');await idle();
-const maria=await page.inputValue('#connection-select');
+const maria=await C.active(page);
 await page.evaluate(async id=>{const c=state.connections.find(x=>x.id===id);await api('/connections',{...c,environment:'production'});},maria);await page.reload();await require('./browser_start.cjs')(page);await idle();
-await page.selectOption('#connection-select',maria);await idle();
+await C.pick(page,maria);await idle();
 const name=await page.evaluate(()=>state.detail.connection.name);
 const submit=async text=>{await page.fill('#request-input',text);await page.click('#run-request');await idle();};
 const amount=async id=>{await submit('SELECT amount FROM main.orders WHERE id = '+id);return page.locator('#results tbody td').first().innerText();};
