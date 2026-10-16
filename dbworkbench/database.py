@@ -1,5 +1,6 @@
 """Drivers, metadata and explicit preview/apply transaction boundary."""
 import contextlib
+import os
 import csv
 import io
 import math
@@ -16,6 +17,7 @@ from . import ddl
 from sqlglot import exp
 from sqlglot.optimizer.scope import traverse_scope
 from .sql_policy import analyze, ddl_nodes
+from . import dumps
 from .dialects import profile, normalize_runtime, validate_runtime
 from .cell_edits import CellEdits, row_fingerprint
 from .tunnel import target
@@ -613,6 +615,25 @@ class Database:
                 'rows':rows,'rowCount':len(rows),'requiresConfirmName':self._confirm_name(c) is not None,
                 'expiresAt':(datetime.now(timezone.utc)+timedelta(seconds=300)).isoformat(),
                 'notice':'아직 실행하지 않았습니다. 구조 변경(DDL)은 확인하면 그대로 실행합니다.'+lost+auto}
+    def dump_password(self,cid,password):
+        # The dialog value wins; an empty one falls back to the saved/in-memory password.
+        if password is not None and not isinstance(password,str):raise ValueError('비밀번호를 확인하세요.')
+        return password or self.store.password(cid) or ''
+    def dump(self,cid,schema,password):
+        c=self.config(cid);password=self.dump_password(cid,password);dumps.check_scope(c,schema)
+        self.test_config(c,password)
+        return dumps.dump(c,password,schema)
+    def restore_preview(self,cid,schema,path,name,password):
+        c=self.config(cid)
+        if not c.get('allowWrites'):raise ValueError('연결 설정에서 데이터 변경을 허용해야 복원할 수 있습니다.')
+        dumps.tool(c['engine'],'restore');password=self.dump_password(cid,password);info=dumps.summary(c,schema,path);self.test_config(c,password)
+        # The password stays in this in-memory approval only (5 minutes), never in history.
+        token=self.pending.add(cid,c['revision'],{'sql':'[덤프 복원] '+name+' → '+schema,'restore':{'schema':schema,'path':path,'password':password},'requireName':self._confirm_name(c)})
+        replace=' 덤프에 들어 있는 같은 이름의 테이블은 지우고 다시 만듭니다(기존 데이터 삭제).' if c['engine']=='mariadb' else ' 같은 이름의 객체가 이미 있으면 중단하고 전체를 롤백합니다.'
+        return {'token':token,'sql':'-- '+name+' ('+format(info['size'],',')+' bytes) → '+schema,'kind':'restore','action':'덤프 복원','destructive':c['engine']=='mariadb',
+                'columns':['항목','개수'],'rows':info['rows'],'rowCount':len(info['rows']),'requiresConfirmName':self._confirm_name(c) is not None,
+                'expiresAt':(datetime.now(timezone.utc)+timedelta(seconds=300)).isoformat(),
+                'notice':'아직 복원하지 않았습니다. 확인하면 '+schema+'에 덤프를 실행합니다.'+replace+(' MariaDB는 실행한 문장을 롤백할 수 없습니다.' if c['engine']=='mariadb' else '')}
     def confirm(self,cid,token,confirm_name=None):
         c=self.config(cid)
         with self.pending.lock:item=self.pending.items.get(token)
@@ -623,6 +644,11 @@ class Database:
         if not c.get('allowWrites'):raise ValueError('이 연결은 변경이 비활성화되어 있습니다.')
         if 'gridPlans' in payload:return self._confirm_grid(cid,c,payload)
         if 'scriptPlans' in payload:return self._confirm_script(cid,c,payload)
+        if 'restore' in payload:
+            r=payload['restore']
+            try:return dumps.restore(c,r['password'],r['schema'],r['path'])
+            finally:
+                with contextlib.suppress(OSError):os.unlink(r['path'])
         p=self.policy(cid,payload['sql'])
         if payload.get('ddl'):
             if p['kind']!='ddl':raise ValueError('미리보기와 다른 SQL입니다. 다시 미리보기 하세요.')

@@ -383,7 +383,7 @@ function renderSchemaTree(root,c,schema,filter){
   for(const scope of c.allowedSchemas){
     const scoped=tables.filter(t=>t.schema===scope);if(filter&&!scoped.length)continue;
     const branch=treeBranch(scope,'scope:'+scope,postgres?'schema-branch':'database-branch',undefined,!!filter,c.id);branch.dataset.scope=scope;databaseRoot.append(branch);
-    const scopeSummary=branch.querySelector('summary'),scopeMenu=e=>treeMenu(e,[['ER 다이어그램 (스키마 전체)',()=>showEr(c,schema,{scope})]]);
+    const scopeSummary=branch.querySelector('summary'),scopeMenu=e=>treeMenu(e,[['ER 다이어그램 (스키마 전체)',()=>showEr(c,schema,{scope})],['덤프 백업…',()=>startDump(c.id,scope,false)],...(c.allowWrites?[['덤프로 복원…',()=>startDump(c.id,scope,true)]]:[])]);
     scopeSummary.oncontextmenu=e=>{e.preventDefault();scopeMenu(e);};
     scopeSummary.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();const r=scopeSummary.getBoundingClientRect();scopeMenu({clientX:r.left+20,clientY:r.bottom});}});
     const folder=treeBranch('Tables','tables:'+scope,'tables-branch',scoped.length,!!filter,c.id);branch.append(folder);
@@ -429,6 +429,34 @@ $('import-file-input').onchange=()=>{
     const data=await new Promise((ok,fail)=>{const reader=new FileReader();reader.onload=()=>ok(String(reader.result).split(',')[1]||'');reader.onerror=()=>fail(new Error('파일을 읽지 못했습니다.'));reader.readAsDataURL(file);});
     const preview=await api(route('/import-preview'),{schema:target.table.schema,table:target.table.name,filename:file.name,data});
     showPreview(preview);notice(name+'에 '+preview.rowCount+'행을 추가하는 미리보기입니다. 아직 적용하지 않았습니다.');
+  });
+};
+// Backup/restore run the vendor dump tools on this PC; the password is asked each time and only sent for this job.
+let dumpJob=null;
+async function startDump(connectionId,scope,restore){
+  if(!await useTableConnection(connectionId))return;dumpJob={connectionId,scope,restore};const postgres=state.detail.connection.engine==='postgres';
+  $('dump-title').textContent=(restore?'덤프로 복원 · ':'덤프 백업 · ')+scope;$('dump-file-row').hidden=!restore;$('dump-file').value='';$('dump-password').value='';$('dump-error').textContent='';
+  $('dump-run').textContent=restore?'복원 미리보기':'백업 파일 만들기';
+  $('dump-description').textContent=restore?(postgres?'pg_restore로 이 앱에서 만든 .dump 파일을 '+scope+' 스키마에 복원합니다. 다음 단계에서 내용을 확인한 뒤 적용합니다.':'mariadb 클라이언트로 SQL 덤프를 '+scope+' DB에 실행합니다. 다음 단계에서 내용을 확인한 뒤 적용합니다.')
+    :(postgres?'pg_dump(사용자 지정 형식)로 '+scope+' 스키마 전체를 .dump 파일로 저장합니다.':'mariadb-dump(mysqldump)로 '+scope+' DB 전체를 .sql 파일로 저장합니다. 트리거는 포함하지 않습니다.');
+  $('dump-dialog').showModal();
+}
+$('dump-form').onsubmit=e=>{e.preventDefault();const job=dumpJob,password=$('dump-password').value,file=$('dump-file').files[0];
+  if(!job||state.active!==job.connectionId){$('dump-error').textContent='연결이 바뀌었습니다. 다시 선택하세요.';return;}
+  if(job.restore&&!file){$('dump-error').textContent='복원할 덤프 파일을 선택하세요.';return;}
+  $('dump-password').value='';$('dump-dialog').close();
+  return busy(document.createElement('button'),job.restore?file.name+'을 올리고 내용을 확인하는 중… 아직 DB에 쓰지 않습니다.':job.scope+' 덤프를 만드는 중…',async()=>{
+    if(job.restore){
+      const upload=await fetch('/api'+route('/restore-upload')+'?schema='+encodeURIComponent(job.scope)+'&name='+encodeURIComponent(file.name),{method:'POST',headers:{'X-DB-Workbench':'1','Content-Type':'application/octet-stream'},body:file});
+      const body=await upload.json().catch(()=>({}));if(!upload.ok)throw new Error(body.error||'덤프 파일을 올리지 못했습니다.');
+      showPreview(await api(route('/restore-preview'),{upload:body.upload,password}));notice(job.scope+' 복원 미리보기입니다. 아직 적용하지 않았습니다.');return;
+    }
+    const response=await fetch('/api'+route('/dump-stream'),{method:'POST',headers:{'X-DB-Workbench':'1','Content-Type':'application/json'},body:JSON.stringify({schema:job.scope,password})});
+    if(!response.ok){let message='덤프를 시작하지 못했습니다.';try{message=(await response.json()).error||message;}catch{}throw new Error(message);}
+    let blob;try{blob=await response.blob();}catch{throw new Error('덤프가 중간에 실패해 파일을 저장하지 않았습니다. 원인은 실행 기록에서 확인하세요.');}
+    const url=URL.createObjectURL(blob),link=document.createElement('a'),stamp=new Date().toISOString().slice(0,19).replace(/[-:T]/g,'');
+    link.href=url;link.download=(state.detail.connection.name+'-'+job.scope).replace(/[^\w.-]+/g,'_')+'-'+stamp+(state.detail.connection.engine==='postgres'?'.dump':'.sql');link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    notice(job.scope+' 덤프를 저장했습니다 ('+blob.size.toLocaleString()+' bytes).');
   });
 };
 async function copyText(text,label){try{await navigator.clipboard.writeText(text);notice(label+'을 복사했습니다: '+text);}catch{notice(label+': '+text+' (클립보드를 쓸 수 없어 직접 복사하세요)');}}
@@ -660,7 +688,7 @@ function showPreview(p,cell=null){
   $('preview-confirm-name-row').hidden=!p.requiresConfirmName;$('preview-confirm-name').value='';$('preview-confirm-name-label').textContent='운영 DB입니다. 적용하려면 연결 이름 “'+state.detail.connection.name+'”을 입력하세요.';
   $('cell-preview-change').hidden=!cell||Boolean(cell.grid);
   if(cell&&!cell.grid){$('cell-preview-column').textContent=cell.column;$('cell-before').textContent=cell.original===null?'NULL':cell.original===''?'(빈 문자열)':cell.original;$('cell-after').textContent=cell.value===null?'NULL':cell.value===''?'(빈 문자열)':cell.value;}
-  $('preview-context').textContent=state.detail.connection.name+' · '+(envNames[state.detail.connection.environment]||'')+' · '+(p.kind==='script'?'스크립트 '+p.statementCount+'문장 · 대상 '+p.rowCount+'행':p.kind==='ddl'?'구조 변경 '+p.action+(p.destructive?' · 데이터 삭제':''):p.kind+' · 대상 '+p.rowCount+'행');
+  $('preview-context').textContent=state.detail.connection.name+' · '+(envNames[state.detail.connection.environment]||'')+' · '+(p.kind==='script'?'스크립트 '+p.statementCount+'문장 · 대상 '+p.rowCount+'행':p.kind==='ddl'||p.kind==='restore'?(p.kind==='ddl'?'구조 변경 ':'')+p.action+(p.destructive?' · 데이터 삭제':''):p.kind+' · 대상 '+p.rowCount+'행');
   $('preview-sql').textContent=p.sql;$('preview-notice').textContent=p.notice||'표시된 변경 대상을 확인하세요. 적용 시 대상을 다시 검증합니다.';
   renderTable($('preview-rows'),p);$('preview-expiry').textContent='승인 유효 기한: '+formatDate(p.expiresAt);$('preview-error').textContent='';$('preview-dialog').showModal();
 }
@@ -1018,10 +1046,11 @@ $('confirm-write').onclick=()=>{
       }
     }
     // A structure change refreshes the collected schema so the explorer and completion see it.
-    if(result.ddl){try{state.detail.schema=await api(route('/schema'),{});renderSchema();}catch(err){warning+=(warning?' ':'')+'구조 변경은 실행했지만 스키마를 다시 수집하지 못했습니다: '+err.message;}}
+    if(result.ddl||result.restored){try{state.detail.schema=await api(route('/schema'),{});renderSchema();}catch(err){warning+=(warning?' ':'')+'구조 변경은 실행했지만 스키마를 다시 수집하지 못했습니다: '+err.message;}}
     try{await refreshDetail();}catch(err){warning+=(warning?' ':'')+'변경은 적용되었지만 화면 정보를 갱신하지 못했습니다: '+err.message;}
     // Reads in an applied script run afterwards so their results show the new state.
     if(script?.reads?.length){const results=[];for(const sql of script.reads){try{results.push({sql,result:await api(route('/query'),{sql})});}catch(err){warning+=(warning?' ':'')+'적용 후 조회 실패: '+err.message;}}showScriptResults({results},script.label,'적용 후 조회');}
+    if(result.restored){notice('덤프를 복원했습니다.'+(warning?' · '+warning:''),Boolean(warning));return;}
     if(result.ddl){notice('구조 변경('+result.action+')을 실행했습니다.'+(warning?' · '+warning:''),Boolean(warning));return;}
     notice('변경을 적용했습니다. '+(result.statements?result.statements+'개 문장 · ':'')+'영향받은 행: '+result.affectedRows+(warning?' · '+warning:''),Boolean(warning));
   });

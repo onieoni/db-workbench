@@ -30,7 +30,7 @@
 | 이름 복사(Copy, Advanced Copy: 정규화 이름) | ✅ | 이름 복사 / 전체 이름 복사(인용된 `스키마.테이블`) |
 | Read data in SQL console(조회 SQL을 편집기로) | 🟡 | 테이블을 열면 입력창에 안내 텍스트로 표시 |
 | 뷰·프로시저·시퀀스 등 Tables 외 객체 | ❌ | Tables만 표시 |
-| 객체 생성·삭제·이름 변경(Create/Delete Object) | ⛔ | DDL 실행 정책 필요(5장) |
+| 객체 생성·삭제·이름 변경(Create/Delete Object) | 🟡 | DDL을 입력하면 구조 변경 미리보기 → 한 번 확인 후 실행. 전용 편집기는 없음 |
 | 우클릭 → Export Data / Import Data | 🟡 | Import는 우클릭 가져오기. Export는 결과 탭 다운로드(테이블 우클릭 직접 내보내기는 없음) |
 
 ## 3. SQL 편집기
@@ -99,7 +99,7 @@ DBeaver는 테이블이나 쿼리 결과를 CSV, Excel(XLSX), JSON, SQL INSERT, 
 | 대용량 export(전체 행 스트리밍) | ✅ | 전체 CSV/JSON 스트리밍(5분·1,000,000행 한도, 전체 XLSX 미지원) |
 | CSV/XLSX → 테이블 Import | ✅ | 탐색기 우클릭 → 가져오기. 헤더=컬럼 이름 매핑, 기존 변경 한도(단일 테이블·100행·미리보기 후 적용) |
 | Database → Database 전송 | ⛔ | 현재는 SQL 파일 생성까지만. 다른 DB 적용은 사용자가 직접 실행 |
-| 백업·복원(mysqldump, pg_dump/restore) | ⛔ | 외부 CLI 실행과 자격 증명 전달 방식 결정 필요 |
+| 백업·복원(mysqldump, pg_dump/restore) | ✅ | DB·스키마 우클릭 → 덤프 백업/복원. 이 PC의 도구 사용, 비밀번호는 창에서 입력 |
 
 ## 7. 유지보수 도구
 
@@ -137,7 +137,9 @@ P1·P2 기능은 SQLite fixture와 브라우저 테스트로 검증했습니다.
 - **내보내기 한도:** 화면 결과는 500행 페이지를 유지하고, 다운로드 전용 경로(전체 CSV/JSON)만 스트리밍으로 최대 1,000,000행·5분까지 허용한다.
 - **운영 연결:** 운영 환경에서는 스크립트뿐 아니라 모든 변경 미리보기(셀 편집·행 추가/삭제/복제·입력 SQL·가져오기)에 연결 이름 입력을 요구한다.
 
+- **DDL 실행:** 앱에서 실행하되 한 번 되묻는다. 테이블·인덱스·뷰의 CREATE/ALTER/DROP, TRUNCATE, COMMENT만 허용하고 DB·스키마·함수·트리거·RENAME은 거절한다. DROP/TRUNCATE는 미리보기에 현재 행 수를 보여 준다.
+- **백업·복원:** 각 DB의 덤프 도구(mariadb-dump/mariadb, pg_dump/pg_restore)를 쓴다. DB 비밀번호는 창에서 묻고 명령줄에 넣지 않는다. 복원은 변경과 같은 미리보기·확인을 거친다.
+
 ## 정책 결정이 필요한 질문
 
-- DDL(CREATE·ALTER·RENAME, DROP·TRUNCATE)을 앱에서 실행할지, 아니면 계속 "SQL 생성·복사까지만" 둘지.
-- 백업·복원과 DB 간 직접 전송을 위해 외부 CLI(mysqldump·pg_dump)를 실행할지, 그 경우 자격 증명을 어떻게 넘길지.
+- DB 간 직접 전송(Database → Database)을 할지. 현재는 마이그레이션 SQL 파일 생성과 덤프 백업·복원까지만 지원한다.

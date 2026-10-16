@@ -5,13 +5,14 @@ import mimetypes
 import os
 from pathlib import Path
 import threading
+import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from .store import Store
 from .knowledge import Knowledge, redact
 from .database import Database, now
-from . import providers, requests, location, exports, imports
+from . import providers, requests, location, exports, imports, dumps
 from .analysis import Analysis
 from .updates import Updates
 from .dialects import connection_profile
@@ -29,7 +30,7 @@ DEFAULT_SOURCE='/Users/selee/dev/davinci-ragllm-documents/src_docs'
 
 class App:
     def __init__(self,root):
-        self.store=Store(root); self.db=Database(self.store); self.analysis=Analysis(self); self.knowledge=Knowledge(self.store,self.analysis)
+        self.store=Store(root); self.db=Database(self.store); self.uploads={}; self.analysis=Analysis(self); self.knowledge=Knowledge(self.store,self.analysis)
         self.locks={}; self.lock=threading.Lock(); self.updates=Updates(); self.progress=Progress(); self.lookups=Lookups(self); self.knowledge_lookups=KnowledgeLookups(self)
         self.jev=JevClient()
         def secrets():
@@ -155,6 +156,13 @@ class App:
             if document is None:raise ValueError('분석 문서를 찾을 수 없습니다.')
             return {'title':document['title'],'body':document['body']}
         if action=='test':return self.db.test(cid)
+        if action=='restore-preview':
+            item=self.uploads.pop(data.get('upload',''),None)
+            if not item or item[0]!=cid:raise ValueError('업로드한 덤프 파일을 찾지 못했습니다. 다시 선택하세요.')
+            try:return self.db.restore_preview(cid,item[3],item[1],item[2],data.get('password'))
+            except Exception:
+                with contextlib.suppress(OSError):os.unlink(item[1])
+                raise
         if action=='schema':return self.db.schema(cid)
         if action=='ddl':
             schema,table=data.get('schema'),data.get('table')
@@ -397,6 +405,40 @@ class App:
                 raise
             finally:chunks.close()
         return audited()
+    def dump_stream(self,cid,data):
+        schema=data.get('schema')
+        if not isinstance(schema,str):raise ValueError('백업할 DB/스키마를 확인하세요.')
+        chunks=self.db.dump(cid,schema,data.get('password'))
+        try:first=next(chunks,b'')
+        except Exception as e:
+            with contextlib.suppress(Exception):self.audit(cid,'dump',schema,'error',error=self.safe_error(cid,e))
+            raise
+        def audited():
+            try:
+                yield first;yield from chunks
+                with contextlib.suppress(Exception):self.audit(cid,'dump',schema,'success')
+            except Exception as e:
+                with contextlib.suppress(Exception):self.audit(cid,'dump',schema,'error',error=self.safe_error(cid,e))
+                raise
+            finally:chunks.close()
+        return audited()
+    def restore_upload(self,cid,schema,name,size,read):
+        """Store an uploaded dump in the app data folder (0600); stale uploads are removed."""
+        if not isinstance(name,str) or not name or len(name)>200:raise ValueError('덤프 파일 이름을 확인하세요.')
+        if not 0<size<=dumps.MAX_RESTORE_BYTES:raise ValueError('복원할 덤프 파일은 1GB 이하여야 합니다.')
+        folder=self.store.root/'restore-uploads';folder.mkdir(mode=0o700,exist_ok=True)
+        for old in folder.iterdir():
+            with contextlib.suppress(OSError):
+                if old.stat().st_mtime<time.time()-3600:old.unlink()
+        upload=uuid.uuid4().hex;path=folder/upload
+        with open(os.open(str(path),os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'wb') as f:
+            left=size
+            while left:
+                chunk=read(min(left,dumps.CHUNK))
+                if not chunk:raise ValueError('파일 전송이 중간에 끊겼습니다.')
+                f.write(chunk);left-=len(chunk)
+        self.uploads[upload]=(cid,str(path),name,schema)
+        return {'upload':upload}
     def safe_text(self,cid,text):
         text=str(text)
         # Drivers do not normally include passwords, but do not rely on that.
@@ -448,6 +490,14 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith('/api/'):
                 if self.headers.get('X-DB-Workbench')!='1':self.respond(403,{'error':'앱 화면에서 요청하세요.'});return
                 data={}
+                upload=path.endswith('/restore-upload') and self.command=='POST'
+                if upload:
+                    # Raw file body (up to 1GB); the custom header above already proves it came from the app page.
+                    if self.headers.get('Content-Type')!='application/octet-stream':raise ValueError('파일 요청 형식을 확인하세요.')
+                    query=parse_qs(urlsplit(self.path).query);parts=path.strip('/').split('/');a=self.server.app
+                    if len(parts)!=4 or parts[:2]!=['api','connections']:raise LookupError('API를 찾지 못했습니다.')
+                    cid=parts[2];a.store.connection(cid)
+                    self.respond(200,a.restore_upload(cid,query.get('schema',[''])[0],query.get('name',[''])[0],int(self.headers.get('Content-Length','0')),self.rfile.read));return
                 if self.command=='POST':
                     if not self.headers.get('Content-Type','').startswith('application/json'):raise ValueError('JSON 요청이 필요합니다.')
                     n=int(self.headers.get('Content-Length','0'))
@@ -485,6 +535,10 @@ class Handler(BaseHTTPRequestHandler):
                         # Cancel must not wait behind the running query's connection lock.
                         a.store.connection(cid)
                         self.respond(200,a.db.cancel(cid));return
+                    if len(parts)==4 and parts[3]=='dump-stream' and self.command=='POST':
+                        with a.connection_lock(cid):
+                            a.store.connection(cid);self.stream(a.dump_stream(cid,data),'application/octet-stream')
+                        return
                     if len(parts)==4 and parts[3]=='export-stream' and self.command=='POST':
                         with a.connection_lock(cid):
                             a.store.connection(cid)
