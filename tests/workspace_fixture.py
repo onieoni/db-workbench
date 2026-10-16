@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from dbworkbench import providers
+from dbworkbench import providers, dumps
 from dbworkbench.server import make_server
 from test_transactions import Connection, Cursor
 
@@ -118,7 +118,7 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         result={'schemas':['main','archive'],'collectedAt':schema['collectedAt']}
         app.store.write(cid,'catalog',result)
         return result
-    with patch.object(app.updates,'check',return_value={'currentVersion':'0.1.0','status':'current','latestVersion':'0.1.0'}), patch('dbworkbench.providers.describe_tables',describe), patch('dbworkbench.database.session',session), patch('dbworkbench.providers.available',return_value={'codex':'--no-model' not in sys.argv,'claude':'--no-model' not in sys.argv}), patch('dbworkbench.providers.propose',propose), patch.object(app.db,'_safe_write',return_value=None), patch.object(app.db,'schema',side_effect=collect_schema), patch.object(app.db,'discover_scopes',side_effect=discover_scopes):
+    with patch.object(app.updates,'check',return_value={'currentVersion':'0.1.0','status':'current','latestVersion':'0.1.0'}), patch('dbworkbench.providers.describe_tables',describe), patch('dbworkbench.database.session',session), patch('dbworkbench.providers.available',return_value={'codex':'--no-model' not in sys.argv,'claude':'--no-model' not in sys.argv}), patch('dbworkbench.providers.propose',propose), patch.object(app.db,'_safe_write',return_value=None), patch.object(app.db,'schema',side_effect=collect_schema), patch.object(app.db,'discover_scopes',side_effect=discover_scopes), patch.object(dumps,'SEARCH_DIRS',[]):
         print(server.server_port,flush=True)
         try:server.serve_forever()
         finally:server.server_close()

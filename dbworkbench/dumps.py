@@ -17,7 +17,7 @@ SEARCH_DIRS=['/opt/homebrew/bin','/usr/local/bin','/opt/homebrew/opt/mariadb/bin
              '/usr/local/opt/mysql-client/bin','/opt/homebrew/opt/libpq/bin','/usr/local/opt/libpq/bin',
              '/Applications/Postgres.app/Contents/Versions/latest/bin','/usr/local/mysql/bin']
 TOOLS={('mariadb','dump'):['mariadb-dump','mysqldump'],('mariadb','restore'):['mariadb','mysql'],
-       ('postgres','dump'):['pg_dump'],('postgres','restore'):['pg_restore']}
+       ('postgres','dump'):['pg_dump'],('postgres','restore'):['pg_restore'],('postgres','psql'):['psql']}
 INSTALL={'mariadb':'brew install mariadb (또는 mysql-client)','postgres':'brew install libpq (또는 Postgres.app)'}
 CHUNK=65536
 MULTIWORD=['MATERIALIZED VIEW DATA','TEXT SEARCH CONFIGURATION','TEXT SEARCH DICTIONARY','TABLE DATA','SEQUENCE SET','SEQUENCE OWNED BY',
@@ -49,6 +49,9 @@ def connection_args(config,password):
             if config.get('tls')=='verify':
                 lines.append('ssl-verify-server-cert')
                 if config.get('caFile'):lines.append('ssl-ca='+_option(config['caFile']))
+            else:
+                # MariaDB clients 11.4+ require TLS by default; MySQL clients ignore this group.
+                lines+=['[client-mariadb]','skip-ssl']
             with tempfile.TemporaryDirectory(prefix='dbw-dump-') as folder:
                 path=os.path.join(folder,'client.cnf')
                 with open(os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'w',encoding='utf-8') as f:f.write('\n'.join(lines)+'\n')
@@ -121,15 +124,46 @@ def summary(config,schema,path):
         rows=[[k,v] for k,v in sorted(counts.items())]
     return {'size':size,'rows':rows}
 
-def restore(config,password,schema,path):
+def tool_major(binary):
+    out=subprocess.run([binary,'--version'],stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=10).stdout
+    m=re.search(r'(\d+)\.\d',out);return int(m[1]) if m else None
+
+def _restore_via_psql(config,password,schema,path,binary):
+    """pg_restore 17+ always sends SET transaction_timeout, which servers before 17 reject: render the script with
+    pg_restore, drop exactly that line and run it with psql. The script must carry pg_restore's \\restrict guard so
+    psql meta-commands (shell, file access) in a crafted archive cannot run."""
+    psql=tool('postgres','psql')
+    with connection_args(config,password) as (lead,env),tempfile.TemporaryFile() as err,tempfile.TemporaryFile() as err2:
+        render=subprocess.Popen([binary,'--no-owner','--no-privileges','--clean','--if-exists','--schema='+schema,'--file=-',path],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=err,env=env)
+        try:
+            head=[render.stdout.readline() for _ in range(40)]
+            if not any(line.startswith(b'\\restrict ') for line in head):
+                raise ValueError('이 pg_restore는 psql 명령 차단(\\restrict)을 지원하지 않아 복원하지 않았습니다. PostgreSQL 클라이언트(libpq)를 최신 버전으로 업데이트하거나 서버와 같은 버전의 도구를 쓰세요.')
+            run=subprocess.Popen([psql,'-X','-q','-v','ON_ERROR_STOP=1','--single-transaction','--dbname='+env['PGDATABASE']],stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=err2,env=env)
+            try:
+                for line in head+list(iter(render.stdout.readline,b'')):
+                    if line.strip()!=b'SET transaction_timeout = 0;':run.stdin.write(line)
+                run.stdin.close()
+            except BrokenPipeError:pass
+            if run.wait()!=0:raise _failure(run,err2,password)
+            if render.wait()!=0:raise _failure(render,err,password)
+        finally:
+            for proc in (render,):
+                if proc.poll() is None:proc.kill();proc.wait()
+            render.stdout.close()
+    return {'affectedRows':0,'restored':True}
+
+def restore(config,password,schema,path,server_major=None):
     check_scope(config,schema);binary=tool(config['engine'],'restore')
+    if config['engine']=='postgres' and server_major and server_major<17 and (tool_major(binary) or 0)>=17:
+        return _restore_via_psql(config,password,schema,path,binary)
     with connection_args(config,password) as (lead,env),tempfile.TemporaryFile() as err,open(path,'rb') as source:
         if config['engine']=='mariadb':
             # --sandbox (MariaDB client) disables shell/file client commands as a second guard.
             argv=[binary,*lead,'--batch','--sandbox','--local-infile=0','--default-character-set=utf8mb4','--database='+schema]
             proc=subprocess.run(argv,stdin=source,stdout=subprocess.DEVNULL,stderr=err,env=env)
         else:
-            argv=[binary,*lead,'--no-owner','--no-privileges','--single-transaction','--exit-on-error','--schema='+schema,'--dbname='+env['PGDATABASE'],path]
+            argv=[binary,*lead,'--no-owner','--no-privileges','--clean','--if-exists','--single-transaction','--exit-on-error','--schema='+schema,'--dbname='+env['PGDATABASE'],path]
             proc=subprocess.run(argv,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=err,env=env)
         if proc.returncode!=0:raise _failure(proc,err,password)
     return {'affectedRows':0,'restored':True}

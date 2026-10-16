@@ -176,7 +176,8 @@ stores.lat=위도, stores.lon=경도; WGS84 도 단위.
   - 백업: MariaDB는 `.sql`(트리거 제외, `--single-transaction`), PostgreSQL은 스키마 단위 사용자 지정 형식 `.dump`입니다.
   - 복원: 데이터 변경 허용 연결에서만 됩니다. 파일 요약(테이블 생성·삭제·INSERT 수 또는 pg_restore 목록) 미리보기 → 확인(운영은 연결 이름) 후 실행합니다. 파일은 1GB까지입니다.
   - MariaDB 덤프에 다른 DB로 전환하거나 서버 파일·셸에 접근하는 문장(`USE`, `CREATE DATABASE`, `LOAD DATA`, `SOURCE`, `\!` 등)이 있으면 복원하지 않고, 클라이언트는 `--sandbox`로 실행합니다(MariaDB 클라이언트 필요). 덤프의 `DROP TABLE IF EXISTS`는 같은 이름 테이블을 지우고 다시 만듭니다.
-  - PostgreSQL은 psql 메타 명령을 피하려고 일반 `.sql`이 아닌 `.dump`만 복원하며, 같은 이름의 스키마에만 한 트랜잭션으로 복원합니다.
+  - PostgreSQL은 psql 메타 명령을 피하려고 일반 `.sql`이 아닌 `.dump`만 복원하며, 같은 이름의 스키마에 한 트랜잭션으로 복원합니다. 덤프에 있는 같은 이름 객체는 지우고 다시 만듭니다. pg_restore가 17 이상이고 서버가 16 이하이면(Homebrew libpq는 최신), 서버가 모르는 `SET transaction_timeout` 한 줄만 빼고 psql로 실행합니다. 이때 pg_restore 출력에 psql 명령 차단(`\restrict`)이 있어야 하며 없으면 복원하지 않습니다.
+  - MariaDB 클라이언트 11.4 이상은 기본으로 TLS를 요구하므로, TLS를 끈 연결에서는 `skip-ssl`을 옵션 파일에 넣어 접속합니다.
 - 커밋 응답이 불명확하면 실제 DB를 확인하기 전 재실행하지 마세요. 적용 후 기록 저장 실패는 적용 성공과 구분해 표시합니다.
 - HTTP 서버는 127.0.0.1에만 열리며 Host/Origin 및 전용 요청 헤더를 확인합니다. 여러 사람이 접속하는 공유 서버로 공개하는 기능은 없습니다.
 

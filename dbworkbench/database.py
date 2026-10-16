@@ -1,6 +1,7 @@
 """Drivers, metadata and explicit preview/apply transaction boundary."""
 import contextlib
 import os
+import re
 import csv
 import io
 import math
@@ -658,11 +659,13 @@ class Database:
     def restore_preview(self,cid,schema,path,name,password):
         c=self.config(cid)
         if not c.get('allowWrites'):raise ValueError('연결 설정에서 데이터 변경을 허용해야 복원할 수 있습니다.')
-        dumps.tool(c['engine'],'restore');password=self.dump_password(cid,password);info=dumps.summary(c,schema,path);self.test_config(c,password)
+        dumps.tool(c['engine'],'restore');password=self.dump_password(cid,password);info=dumps.summary(c,schema,path)
+        version=str(self.test_config(c,password).get('version') or '');major=re.match(r'\D*(\d+)',version)
         # The password stays in this in-memory approval only (5 minutes), never in history.
-        token=self.pending.add(cid,c['revision'],{'sql':'[덤프 복원] '+name+' → '+schema,'restore':{'schema':schema,'path':path,'password':password},'requireName':self._confirm_name(c)})
-        replace=' 덤프에 들어 있는 같은 이름의 테이블은 지우고 다시 만듭니다(기존 데이터 삭제).' if c['engine']=='mariadb' else ' 같은 이름의 객체가 이미 있으면 중단하고 전체를 롤백합니다.'
-        return {'token':token,'sql':'-- '+name+' ('+format(info['size'],',')+' bytes) → '+schema,'kind':'restore','action':'덤프 복원','destructive':c['engine']=='mariadb',
+        token=self.pending.add(cid,c['revision'],{'sql':'[덤프 복원] '+name+' → '+schema,'restore':{'schema':schema,'path':path,'password':password,'serverMajor':int(major[1]) if major else None},'requireName':self._confirm_name(c)})
+        replace=(' 덤프에 들어 있는 같은 이름의 테이블은 지우고 다시 만듭니다(기존 데이터 삭제).' if c['engine']=='mariadb'
+                 else ' 덤프에 들어 있는 같은 이름의 객체는 지우고 다시 만듭니다(기존 데이터 삭제). 한 트랜잭션으로 실행해 실패하면 전체를 롤백합니다.')
+        return {'token':token,'sql':'-- '+name+' ('+format(info['size'],',')+' bytes) → '+schema,'kind':'restore','action':'덤프 복원','destructive':True,
                 'columns':['항목','개수'],'rows':info['rows'],'rowCount':len(info['rows']),'requiresConfirmName':self._confirm_name(c) is not None,
                 'expiresAt':(datetime.now(timezone.utc)+timedelta(seconds=300)).isoformat(),
                 'notice':'아직 복원하지 않았습니다. 확인하면 '+schema+'에 덤프를 실행합니다.'+replace+(' MariaDB는 실행한 문장을 롤백할 수 없습니다.' if c['engine']=='mariadb' else '')}
@@ -678,7 +681,7 @@ class Database:
         if 'scriptPlans' in payload:return self._confirm_script(cid,c,payload)
         if 'restore' in payload:
             r=payload['restore']
-            try:return dumps.restore(c,r['password'],r['schema'],r['path'])
+            try:return dumps.restore(c,r['password'],r['schema'],r['path'],r.get('serverMajor'))
             finally:
                 with contextlib.suppress(OSError):os.unlink(r['path'])
         if payload.get('ddl'):
@@ -692,6 +695,7 @@ class Database:
                     except Exception as e:
                         if len(policies)>1 and c['engine']=='mariadb' and index>1:
                             raise ValueError(str(index)+'번째 문장에서 실패했습니다. 앞의 '+str(index-1)+'개 문장은 이미 적용되었습니다(MariaDB DDL은 되돌릴 수 없음). 스키마를 새로고침해 상태를 확인하세요: '+str(e)) from e
+                        if len(policies)>1:raise ValueError(str(index)+'번째 문장에서 실패해 전체를 롤백했습니다: '+str(e)) from e
                         raise
                 try:conn.commit()
                 except Exception as e:raise ValueError('커밋 결과를 확인하지 못했습니다. 자동 재실행하지 말고 실제 DB 상태를 먼저 확인하세요.') from e

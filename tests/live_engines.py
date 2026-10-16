@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -375,7 +376,124 @@ def run_engine(app, server, engine, port, password):
         finally:
             app.store.save_connection({'id': cid, 'environment': 'development'})
     check(E, '10-8 운영 연결 이름 확인', production_confirm)
+    run_changes(app, server, engine, cid, admin, password)
     admin.close()
+
+
+def run_changes(app, server, engine, cid, admin, password):
+    """0.5.0+ items: DDL with one confirmation, structure editor SQL, schema compare, dump backup/restore."""
+    E = engine
+    q = lambda sql: app.action(cid, 'query', {'sql': sql})
+    execute = lambda sql: app.action(cid, 'execute', {'input': sql, 'inputType': 'sql'})
+    confirm = lambda preview: app.action(cid, 'confirm', {'token': preview['token']})
+    ident = lambda name: js('(h,e,n)=>h.quoteIdent(e,n)', engine, name)
+    T = lambda name: ident(S) + '.' + ident(name)
+    def columns(name):
+        with admin.cursor() as cur:
+            cur.execute("SELECT column_name FROM information_schema.columns WHERE table_schema = %s AND table_name = %s ORDER BY ordinal_position", (S, name))
+            return [r[0] for r in cur.fetchall()]
+    def tables():
+        with admin.cursor() as cur:
+            cur.execute("SELECT table_name FROM information_schema.tables WHERE table_schema = %s", (S,)); return sorted(r[0] for r in cur.fetchall())
+
+    def ddl_single():
+        p = execute('CREATE TABLE %s (id INT PRIMARY KEY, title VARCHAR(20) NOT NULL, at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP)' % T('ddl_items'))['preview']
+        assert p['kind'] == 'ddl' and 'ddl_items' not in tables(), p['kind']
+        r = confirm(p); assert r['ddl'] and 'ddl_items' in tables(), r
+        with admin.cursor() as cur:cur.execute("INSERT INTO %s (id, title) VALUES (1,'a'),(2,'b')" % T('ddl_items'))
+        p = execute('TRUNCATE TABLE %s' % T('ddl_items'))['preview']
+        assert p['rows'][0][2] == 2 and '되돌릴 수 없습니다' in p['notice'], p['rows']
+        confirm(p); assert scalar(admin, 'SELECT COUNT(*) FROM %s' % T('ddl_items')) == 0
+        refused = []
+        for sql in ('DROP DATABASE %s' % ident(S), 'CREATE TABLE %s (a INT DEFAULT SLEEP(1))' % T('bad'), 'CREATE TABLE %s (a INT)' % ('mysql.bad' if engine == 'mariadb' else 'pg_catalog.bad')):
+            try: execute(sql); refused.append('NOT REFUSED ' + sql)
+            except ValueError as e: refused.append(str(e)[:25])
+        assert not any(x.startswith('NOT') for x in refused), refused
+        return 'CREATE·TRUNCATE(현재 2행 표시) / 거절 3건'
+    check(E, '11-1 DDL 단일 문장', ddl_single)
+
+    def ddl_rename_modify():
+        p = execute('ALTER TABLE %s RENAME TO %s' % (T('ddl_items'), ident('ddl_items2') if engine == 'mariadb' else ident('ddl_items2')))['preview']
+        confirm(p); assert 'ddl_items2' in tables() and 'ddl_items' not in tables(), tables()
+        execute_sql = ('ALTER TABLE %s MODIFY COLUMN title VARCHAR(40) NULL' if engine == 'mariadb' else 'ALTER TABLE %s ALTER COLUMN title TYPE varchar(40)') % T('ddl_items2')
+        confirm(execute(execute_sql)['preview'])
+        size = scalar(admin, "SELECT character_maximum_length FROM information_schema.columns WHERE table_schema=%s AND table_name='ddl_items2' AND column_name='title'", (S,))
+        assert size == 40, size
+        return '이름 없는 RENAME TO가 같은 DB/스키마에 남음, 길이 40'
+    check(E, '11-2 RENAME·컬럼 변경', ddl_rename_modify)
+
+    def ddl_script():
+        good = execute('ALTER TABLE %s ADD COLUMN note VARCHAR(10) NULL;\nCREATE INDEX ix_ddl_note ON %s (note);\nALTER TABLE %s ADD COLUMN qty INT NULL' % (T('ddl_items2'), T('ddl_items2'), T('ddl_items2')))['preview']
+        assert good['statementCount'] == 3 and len(good['rows']) == 3, good
+        r = confirm(good); assert r['statements'] == 3 and columns('ddl_items2')[-2:] == ['note', 'qty'], columns('ddl_items2')
+        bad = execute('ALTER TABLE %s ADD COLUMN extra INT NULL;\nALTER TABLE %s ADD COLUMN note INT NULL' % (T('ddl_items2'), T('ddl_items2')))['preview']
+        try: confirm(bad); raise AssertionError('duplicate column applied')
+        except ValueError as e: message = str(e)
+        has_extra = 'extra' in columns('ddl_items2')
+        if engine == 'postgres':assert not has_extra and '전체를 롤백' in message, (has_extra, message)
+        else:assert has_extra and '앞의 1개 문장은 이미 적용' in message, (has_extra, message)
+        return ('PG 전체 롤백' if engine == 'postgres' else 'MariaDB 부분 적용 안내') + ': ' + message[:50]
+    check(E, '11-3 DDL 여러 문장', ddl_script)
+
+    def editor():
+        schema = app.action(cid, 'schema', {})
+        memo = next(t for t in schema['tables'] if t['name'] == 'memo')
+        draft = js('''(h,e,t)=>({name:t.name,columns:t.columns.map(c=>({original:c.name,name:c.name,type:c.columnType||c.type,nullable:c.nullable,default:h.editableDefault(e,c.default),comment:c.comment||'',drop:false}))
+            .map(c=>c.name==='title'?{...c,comment:'제목 설명'}:c.name==='body'?{...c,name:'content'}:c.name==='price'?{...c,type:e==='mariadb'?'decimal(12,2)':'numeric(12,2)'}:c)
+            .concat([{original:null,name:'tag',type:'varchar(30)',nullable:true,default:"'x'",comment:'태그',drop:false}]),
+            indexes:[{original:null,name:'ix_memo_tag',columns:['tag'],unique:false,drop:false}]})''', engine, memo)
+        r = js('(h,e,t,d)=>h.alterSql(e,t,d)', engine, memo, draft)
+        assert not r['errors'] and r['statements'], r
+        p = execute(';\n'.join(r['statements']))['preview']; confirm(p)
+        after = columns('memo'); assert 'content' in after and 'tag' in after and 'body' not in after, after
+        if engine == 'mariadb':
+            ddl_text = scalar(admin, 'SHOW CREATE TABLE %s' % T('memo')) if False else None
+            with admin.cursor() as cur:cur.execute('SHOW CREATE TABLE %s' % T('memo')); ddl_text = cur.fetchone()[1]
+            assert 'AUTO_INCREMENT' in ddl_text and "COMMENT '제목 설명'" in ddl_text and 'decimal(12,2)' in ddl_text, ddl_text
+        else:
+            note = scalar(admin, "SELECT col_description('%s.memo'::regclass, 2)" % S)
+            assert note == '제목 설명', note
+        with admin.cursor() as cur:cur.execute("INSERT INTO %s (title) VALUES ('편집 후')" % T('memo'))
+        assert scalar(admin, "SELECT tag FROM %s WHERE title = '편집 후'" % T('memo')) == 'x'
+        return '%d개 문장: 이름 변경·타입·주석·컬럼/인덱스 추가, AUTO_INCREMENT/IDENTITY 유지' % len(r['statements'])
+    check(E, '12-1 구조 편집기 SQL 실제 적용', editor)
+
+    def compare_previous():
+        app.action(cid, 'schema', {})
+        r = app.action(cid, 'schema-compare', {'scope': S, 'target': {'previous': True}})
+        changed = {c['table'] for c in r['changed']}
+        assert 'memo' in changed, (changed, r['onlyLeft'], r['onlyRight'])
+        return '지난 수집 대비 변경: ' + ', '.join(sorted(changed)) + ' / 새 테이블: ' + ', '.join(r['onlyRight'])
+    check(E, '13-1 지난 수집과 비교', compare_previous)
+
+    def http(path, body, content_type='application/json'):
+        request = urllib.request.Request('http://127.0.0.1:%d/api/connections/%s/%s' % (server.server_port, cid, path), data=body,
+                                         headers={'X-DB-Workbench': '1', 'Content-Type': content_type})
+        return urllib.request.urlopen(request, timeout=300)
+
+    def dump_restore():
+        with http('dump-stream', json.dumps({'schema': S, 'password': password}).encode()) as response:dump = response.read()
+        assert len(dump) > 100000, len(dump)
+        if engine == 'mariadb':assert b'CREATE TABLE `memo`' in dump and password.encode() not in dump
+        else:assert dump.startswith(b'PGDMP')
+        before = scalar(admin, 'SELECT COUNT(*) FROM %s' % T('memo'))
+        with admin.cursor() as cur:cur.execute("DELETE FROM %s WHERE title = '편집 후'" % T('memo'))
+        with http('restore-upload?schema=%s&name=backup' % S, dump, 'application/octet-stream') as response:upload = json.loads(response.read())['upload']
+        p = app.action(cid, 'restore-preview', {'upload': upload, 'password': ''})
+        assert p['kind'] == 'restore' and p['rows'], p
+        started = time.time(); confirm(p)
+        assert scalar(admin, 'SELECT COUNT(*) FROM %s' % T('memo')) == before, 'restored row count'
+        assert scalar(admin, 'SELECT COUNT(*) FROM %s' % T('big_rows')) == 300000
+        return '덤프 %.1fMB, 복원 %.1fs, 요약 %s' % (len(dump) / 1e6, time.time() - started, p['rows'][:3])
+    check(E, '14-1 덤프 백업 → 복원', dump_restore)
+
+    def dump_wrong_password():
+        try:
+            with http('dump-stream', json.dumps({'schema': S, 'password': 'wrong-' + password[:3]}).encode()) as response:response.read()
+            raise AssertionError('wrong password accepted')
+        except urllib.error.HTTPError as e:
+            body = e.read().decode(); assert password not in body; return 'HTTP %d: %s' % (e.code, json.loads(body)['error'][:60])
+    check(E, '14-2 잘못된 비밀번호', dump_wrong_password)
 
 
 def main():

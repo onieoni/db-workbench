@@ -17,6 +17,9 @@ args=sys.argv[1:];info={'argv':args,'pgpassword':os.environ.get('PGPASSWORD')}
 for a in args:
     if a.startswith('--defaults-extra-file='):
         p=a.split('=',1)[1];info['mode']=oct(stat.S_IMODE(os.stat(p).st_mode));info['options']=open(p).read()
+if '--version' in args:print(os.path.basename(sys.argv[0])+' (PostgreSQL) '+os.environ.get('STUB_VERSION','16.4'));sys.exit(0)
+if '--file=-' in args:
+    print('' if os.environ.get('STUB_NORESTRICT') else '\\\\restrict abc');print('SET transaction_timeout = 0;');print('CREATE TABLE app.t (id int);');sys.exit(0)
 if os.environ.get('STUB_FAIL'):sys.stderr.write('denied for '+os.environ.get('STUB_FAIL'));sys.exit(2)
 if '--list' in args:print('1; 1259 16390 TABLE app items owner\\n4; 2606 1 CONSTRAINT app items items_pkey owner\\n2; 0 0 TABLE DATA app items owner\\n3; 1259 1 TABLE other x owner');sys.exit(0)
 if not sys.stdin.isatty():
@@ -28,7 +31,7 @@ sys.stdout.write('-- dump\\n'*5)
 class DumpTools(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.bin=Path(self.tmp.name)/'bin';self.bin.mkdir();self.log=Path(self.tmp.name)/'log'
-        for name in ('mariadb-dump','mariadb','pg_dump','pg_restore'):
+        for name in ('mariadb-dump','mariadb','pg_dump','pg_restore','psql'):
             p=self.bin/name;p.write_text(STUB%sys.executable);p.chmod(0o700)
         self.env=patch.dict(os.environ,{'PATH':'/nonexistent','STUB_LOG':str(self.log)});self.env.start()
         self.dirs=patch.object(dumps,'SEARCH_DIRS',[str(self.bin)]);self.dirs.start()
@@ -43,6 +46,7 @@ class DumpTools(unittest.TestCase):
         self.assertNotIn('p"w\\x',' '.join(call['argv']));self.assertEqual(call['mode'],'0o600')
         self.assertIn('password="p\\"w\\\\x"',call['options']);self.assertIn('host="db.local"',call['options'])
         self.assertEqual(call['argv'][-1],'app');self.assertIn('--single-transaction',call['argv'])
+        self.assertIn('[client-mariadb]\nskip-ssl',call['options'],'TLS-off connections must not hit the MariaDB 11.4+ TLS default')
         self.assertFalse(Path(call['argv'][0].split('=',1)[1]).exists(),'option file is removed afterwards')
 
     def test_postgres_dump_uses_env_password_and_custom_format(self):
@@ -75,18 +79,29 @@ class DumpTools(unittest.TestCase):
         dumps.restore(self.config('postgres'),'pw','app',str(archive));call=self.calls()[0]
         self.assertEqual(call['argv'][-1],str(archive));self.assertIn('--single-transaction',call['argv']);self.assertEqual(call['pgpassword'],'pw')
 
+    def test_new_pg_restore_against_old_server_goes_through_psql_without_transaction_timeout(self):
+        archive=Path(self.tmp.name)/'d.dump';archive.write_bytes(b'PGDMP rest')
+        with patch.dict(os.environ,{'STUB_VERSION':'18.6'}):
+            dumps.restore(self.config('postgres'),'pw','app',str(archive),server_major=16)
+            [call]=self.calls();self.assertEqual(call['argv'][-2:],['--single-transaction','--dbname=app'])
+            self.assertEqual(call['stdin'],len(b'\\restrict abc\nCREATE TABLE app.t (id int);\n'),'only the transaction_timeout line is dropped')
+            with patch.dict(os.environ,{'STUB_NORESTRICT':'1'}),self.assertRaisesRegex(ValueError,'restrict'):
+                dumps.restore(self.config('postgres'),'pw','app',str(archive),server_major=16)
+            dumps.restore(self.config('postgres'),'pw','app',str(archive),server_major=17)
+            self.assertIn('--clean',self.calls()[-1]['argv'],'same-or-newer servers use pg_restore directly')
+
 class RestoreFlow(unittest.TestCase):
     def test_preview_holds_password_and_confirm_needs_production_name_then_removes_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             store=Store(Path(tmp)/'state');db=Database(store)
             cid=store.save_connection({'host':'localhost','engine':'mariadb','database':'app','name':'운영','environment':'production','allowWrites':True})['id']
             f=Path(tmp)/'up';f.write_bytes(b'CREATE TABLE a (id int);\n')
-            with patch.object(db,'test_config'),patch.object(dumps,'tool'),patch.object(dumps,'restore',return_value={'affectedRows':0,'restored':True}) as run:
+            with patch.object(db,'test_config',return_value={'version':'10.11.9-MariaDB'}),patch.object(dumps,'tool'),patch.object(dumps,'restore',return_value={'affectedRows':0,'restored':True}) as run:
                 p=db.restore_preview(cid,'app',str(f),'d.sql','pw')
                 self.assertEqual((p['kind'],p['requiresConfirmName']),('restore',True));self.assertNotIn('pw',json.dumps(p))
                 with self.assertRaisesRegex(ValueError,'연결 이름'):db.confirm(cid,p['token'],'x')
                 self.assertEqual(db.confirm(cid,p['token'],'운영'),{'affectedRows':0,'restored':True})
-                self.assertEqual(run.call_args.args[1:],('pw','app',str(f)));self.assertFalse(f.exists())
+                self.assertEqual(run.call_args.args[1:],('pw','app',str(f),10));self.assertFalse(f.exists())
             readonly=store.save_connection({'host':'localhost','engine':'mariadb','database':'app','allowWrites':False})['id']
             with self.assertRaisesRegex(ValueError,'변경을 허용'):db.restore_preview(readonly,'app',str(f),'d.sql','pw')
 
