@@ -344,6 +344,9 @@ function renderSchemaTree(root,c,schema,filter){
   for(const scope of c.allowedSchemas){
     const scoped=tables.filter(t=>t.schema===scope);if(filter&&!scoped.length)continue;
     const branch=treeBranch(scope,'scope:'+scope,postgres?'schema-branch':'database-branch',undefined,!!filter,c.id);branch.dataset.scope=scope;databaseRoot.append(branch);
+    const scopeSummary=branch.querySelector('summary'),scopeMenu=e=>treeMenu(e,[['ER 다이어그램 (스키마 전체)',()=>showEr(c,schema,{scope})]]);
+    scopeSummary.oncontextmenu=e=>{e.preventDefault();scopeMenu(e);};
+    scopeSummary.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();const r=scopeSummary.getBoundingClientRect();scopeMenu({clientX:r.left+20,clientY:r.bottom});}});
     const folder=treeBranch('Tables','tables:'+scope,'tables-branch',scoped.length,!!filter,c.id);branch.append(folder);
     if(!scoped.length){folder.append(node('div',schema.collectedAt?'테이블이 없습니다.':'↻ 버튼으로 테이블을 불러오세요.','tree-empty'));}
     for(const t of scoped){
@@ -360,6 +363,7 @@ function renderSchemaTree(root,c,schema,filter){
         ['이름 복사',()=>copyText(t.name,'테이블 이름')],['전체 이름 복사',()=>copyText(sql.qualified,'전체 이름')],
         ...[['SELECT',sql.select],['INSERT',sql.insert],['UPDATE',sql.update],['DELETE',sql.delete]].filter(([,text])=>text).map(([kind,text])=>[kind+' 문 만들기',()=>fillTableSql(c.id,kind,text)]),
         ...(c.allowWrites?[['CSV / XLSX 가져오기…',()=>startImport(c.id,t)]]:[]),
+        ['ER 다이어그램 (주변 테이블)',()=>showEr(c,schema,{scope:t.schema,focus:t.schema+'.'+t.name})],
         ['DDL 보기 · 복사',()=>showDdl(c.id,t)]]);};
       line.oncontextmenu=e=>{e.preventDefault();tableMenu(e);};
       button.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();const r=button.getBoundingClientRect();tableMenu({clientX:r.left+20,clientY:r.bottom});}});button.title+=' · 우클릭: 행 수·이름 복사·SQL 만들기·DDL';
@@ -425,6 +429,30 @@ function showTableProperties(c,table,schema){
   $('table-dialog-ddl').onclick=()=>{$('table-dialog').close();showDdl(c.id,table);};
   open(0);$('table-dialog').showModal();tabs.children[0].focus();
 }
+// ER diagram from the collected snapshot (no DB call): around a table (1–2 FK steps) or a whole schema.
+let erView=null;
+function showEr(c,schema,{scope,focus=null}){
+  erView={c,schema,scope,focus,selected:focus,hops:focus?1:0};$('er-hops').value=String(erView.hops);
+  $('er-dialog').showModal();renderEr();
+}
+function renderEr(){
+  const {c,schema,scope,hops}=erView,tables=schema.tables||[],focus=hops?erView.selected:null;
+  const source=hops?tables:tables.filter(t=>t.schema===scope),model=ErDiagram.layout(source,{focus,hops:hops||1});erView.model=model;
+  $('er-title').textContent=hops?focus+' 주변':scope+' 전체';
+  if(model.tooMany){erView.view=null;$('er-canvas').replaceChildren(node('div','테이블이 '+model.tooMany+'개라 한 화면에 그리지 않습니다(최대 '+model.limit+'개). 테이블 우클릭의 주변 보기를 사용하세요.','empty'));$('er-meta').textContent='';return;}
+  $('er-meta').textContent='테이블 '+model.nodes.length+'개 · 관계 '+model.edges.length+'개'+(model.external?' · 범위 밖 참조 '+model.external+'개 생략':'')+' · 수집 '+(schema.collectedAt?formatDate(schema.collectedAt):'시각 없음')+' · 수집한 FK만 표시';
+  if(!model.nodes.length){erView.view=null;$('er-canvas').replaceChildren(node('div','표시할 테이블이 없습니다. 탐색기 ↻로 구조를 수집하세요.','empty'));return;}
+  const byKey=new Map(tables.map(t=>[t.schema+'.'+t.name,t]));
+  erView.view=ErDiagram.mount($('er-canvas'),model,{onSelect:k=>{erView.selected=k;},onOpen:k=>{const t=byKey.get(k);if(t)showTableProperties(c,t,schema);}});
+}
+$('er-hops').onchange=()=>{if(!erView)return;const hops=Number($('er-hops').value);
+  if(hops&&!erView.selected){$('er-hops').value='0';notice('주변 보기는 기준 테이블이 필요합니다. 다이어그램에서 테이블을 먼저 클릭하세요.',true);return;}
+  erView.hops=hops;renderEr();};
+$('er-zoom-in').onclick=()=>erView?.view?.zoomIn();$('er-zoom-out').onclick=()=>erView?.view?.zoomOut();$('er-fit').onclick=()=>erView?.view?.fit();
+$('er-save').onclick=()=>{const model=erView?.model;if(!model?.nodes?.length)return;
+  const url=URL.createObjectURL(new Blob([ErDiagram.svg(model)],{type:'image/svg+xml'})),link=document.createElement('a'),stamp=new Date().toISOString().slice(0,19).replace(/[-:T]/g,'');
+  link.href=url;link.download='er-'+(erView.hops?erView.selected:erView.scope).replace(/[^\w.-]+/g,'_')+'-'+stamp+'.svg';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+$('er-dialog').addEventListener('close',()=>{erView=null;$('er-canvas').replaceChildren();});
 let treeMenuEl=null;
 function treeMenu(e,items){treeMenuEl?.remove();const menu=node('div',undefined,'grid-context-menu');menu.setAttribute('role','menu');menu.style.left=e.clientX+'px';menu.style.top=e.clientY+'px';
   for(const [label,fn] of items){const item=node('button',label);item.type='button';item.setAttribute('role','menuitem');item.onclick=()=>{menu.remove();treeMenuEl=null;fn();};menu.append(item);}

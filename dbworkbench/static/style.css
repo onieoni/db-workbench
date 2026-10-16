@@ -359,7 +359,9 @@ main:has(#workspace:not([hidden]) #tab-query:not([hidden])){padding-bottom:0}mai
 .result-pager{display:flex;align-items:center;justify-content:center;gap:12px;padding:8px 0 2px}.result-pager small{color:var(--muted);font-size:11px}.result-pager button{font-size:12px;padding:5px 12px}
 /* Grid toolbar pinned while scrolling result rows */
 .grid-toolbar{top:0;z-index:4}
-.result-grid thead th{top:var(--grid-toolbar-h,0px)}
+.result-grid thead th{top:var(--grid-toolbar-h,0px);
+  /* Cover any sub-pixel gap above (under the toolbar) and separate the header from rows scrolling beneath it. */
+  box-shadow:0 -3px 0 #25292e,inset 0 -1px 0 #4a525b,0 3px 6px -3px rgba(0,0,0,.55)}
 #side-composer .compose-footer{display:flex;align-items:center;gap:8px}#side-composer .side-model{margin-right:auto;border:1px solid var(--line);border-radius:14px;padding:0 6px}
 #side-composer .side-model select{font-size:11px;padding:4px 2px;background:transparent;border:0;color:#d6dde6;max-width:150px}
 .request-card .sql-editor.ghost-sql::placeholder{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;color:#7f8994}
@@ -386,3 +388,6 @@ main:has(#workspace:not([hidden]) #tab-query:not([hidden])){padding-bottom:0}mai
 #record-dialog{width:min(820px,92vw)}.record-body{max-height:60vh;overflow:auto}.record-body table{white-space:normal}
 .record-body th{position:static;width:30%;text-align:right;color:var(--muted);vertical-align:top;font-weight:600}.record-body td{max-width:none;white-space:pre-wrap;overflow-wrap:anywhere;font-family:'SFMono-Regular',Consolas,monospace}
 .record-body td.record-edited{background:#3a3524}
+#er-dialog{width:min(1280px,96vw);max-width:none}.er-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}.er-toolbar .er-scope{flex-direction:row;align-items:center;gap:6px;font-weight:400}.er-toolbar select{padding:5px 8px;font-size:12px}
+.er-canvas{height:min(68vh,760px);border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#202326;cursor:grab}.er-canvas:active{cursor:grabbing}.er-canvas svg{width:100%;height:100%;display:block;user-select:none}
+.er-table{cursor:pointer}.er-table:focus{outline:none}.er-table:focus .er-box,.er-table.er-selected .er-box{stroke:#5ca4e3;stroke-width:2}

@@ -27,13 +27,13 @@ Load command 2
             static = root / 'dbworkbench/static'
             static.mkdir(parents=True)
             for name in ('index.html', 'app.js', 'style.css', 'sql-completion.js', 'editor-completion.js',
-                         'conversation.js', 'result-grid.js', 'updates.js', 'memory.js', 'documents.js', 'diagnostics.js', 'dialects.json'):
+                         'conversation.js', 'result-grid.js', 'updates.js', 'memory.js', 'documents.js', 'diagnostics.js', 'er-diagram.js', 'dialects.json'):
                 (static / name).write_text('synthetic asset')
             for name in ('credentials.json', 'notes.md', '.env', 'connections.json'):
                 (static / name).write_text('private data')
             output = Path(directory) / 'staged'
             stage_assets(root, output)
-            self.assertEqual(len(list(output.iterdir())), 12)
+            self.assertEqual(len(list(output.iterdir())), 13)
             self.assertEqual((output / 'dialects.json').read_text(), 'synthetic asset')
             self.assertTrue((output / 'result-grid.js').is_file())
             self.assertFalse(any(p.read_text() == 'private data' for p in output.iterdir()))

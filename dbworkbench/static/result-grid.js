@@ -87,7 +87,8 @@ const ResultGrid=(()=>{
     buttons['grid-preview'].className='primary grid-icon';
     const count=el('small');count.id='grid-change-count';count.setAttribute('aria-live','polite');toolbar.append(count);root.append(toolbar);
     // The toolbar stays on top while rows scroll; column headers stick just below it.
-    const pin=()=>root.style.setProperty('--grid-toolbar-h',toolbar.offsetHeight+'px');root.gridToolbarObserver?.disconnect();root.gridToolbarObserver=new ResizeObserver(pin);root.gridToolbarObserver.observe(toolbar);pin();
+    // Exact (fractional) height: offsetHeight rounds, which leaves a sliver above the sticky header at non-100% zoom.
+    const pin=()=>root.style.setProperty('--grid-toolbar-h',toolbar.getBoundingClientRect().height/(parseFloat(getComputedStyle(document.documentElement).zoom)||1)+'px');root.gridToolbarObserver?.disconnect();root.gridToolbarObserver=new ResizeObserver(pin);root.gridToolbarObserver.observe(toolbar);pin();
     const table=el('table');table.className='result-grid';table.setAttribute('role','grid');table.setAttribute('aria-label','조회 결과. 방향키 이동, F2 편집, Shift로 범위 선택');
     const wrap=value=>el('span',value,'grid-cell-value');
     const header=(text,cls)=>{const th=el('th',undefined,cls);th.append(wrap(text));th.title=text;return th;};
