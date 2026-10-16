@@ -359,6 +359,7 @@ function renderSchemaTree(root,c,schema,filter){
         ['처음 100행 조회',()=>browseExplorerTable(c.id,t,button)],['속성 보기',()=>showTableProperties(c,t,schema)],['행 수 조회',()=>countTableRows(c.id,t,sql.count)],
         ['이름 복사',()=>copyText(t.name,'테이블 이름')],['전체 이름 복사',()=>copyText(sql.qualified,'전체 이름')],
         ...[['SELECT',sql.select],['INSERT',sql.insert],['UPDATE',sql.update],['DELETE',sql.delete]].filter(([,text])=>text).map(([kind,text])=>[kind+' 문 만들기',()=>fillTableSql(c.id,kind,text)]),
+        ...(c.allowWrites?[['CSV / XLSX 가져오기…',()=>startImport(c.id,t)]]:[]),
         ['DDL 보기 · 복사',()=>showDdl(c.id,t)]]);};
       line.oncontextmenu=e=>{e.preventDefault();tableMenu(e);};
       button.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();const r=button.getBoundingClientRect();tableMenu({clientX:r.left+20,clientY:r.bottom});}});button.title+=' · 우클릭: 행 수·이름 복사·SQL 만들기·DDL';
@@ -368,6 +369,25 @@ function renderSchemaTree(root,c,schema,filter){
   }
   if(filter&&!tables.length)root.append(node('div','일치하는 테이블이 없습니다.','tree-empty'));
 }
+// Import: the file becomes one literal INSERT (header = column names, ≤100 rows) shown in the ordinary change
+// preview; nothing is written until 확인하고 적용.
+let importTarget=null;
+async function startImport(connectionId,table){
+  if(!await useTableConnection(connectionId))return;
+  if(!state.detail.connection.allowWrites){notice('연결 설정에서 데이터 변경을 허용해야 가져올 수 있습니다.',true);return;}
+  importTarget={connectionId,table};$('import-file-input').value='';$('import-file-input').click();
+}
+$('import-file-input').onchange=()=>{
+  const file=$('import-file-input').files[0],target=importTarget;importTarget=null;if(!file||!target)return;
+  if(state.active!==target.connectionId){notice('연결이 바뀌어 가져오지 않았습니다. 다시 선택하세요.',true);return;}
+  if(file.size>700*1024){notice('가져올 파일은 700KB 이하여야 합니다. 한 번에 최대 100행까지 가져올 수 있습니다.',true);return;}
+  const name=target.table.schema+'.'+target.table.name;
+  return busy(document.createElement('button'),file.name+'을 읽어 '+name+' 변경 미리보기를 만드는 중… 아직 DB에 쓰지 않습니다.',async()=>{
+    const data=await new Promise((ok,fail)=>{const reader=new FileReader();reader.onload=()=>ok(String(reader.result).split(',')[1]||'');reader.onerror=()=>fail(new Error('파일을 읽지 못했습니다.'));reader.readAsDataURL(file);});
+    const preview=await api(route('/import-preview'),{schema:target.table.schema,table:target.table.name,filename:file.name,data});
+    showPreview(preview);notice(name+'에 '+preview.rowCount+'행을 추가하는 미리보기입니다. 아직 적용하지 않았습니다.');
+  });
+};
 async function copyText(text,label){try{await navigator.clipboard.writeText(text);notice(label+'을 복사했습니다: '+text);}catch{notice(label+': '+text+' (클립보드를 쓸 수 없어 직접 복사하세요)');}}
 // Explorer actions that target a table switch to its connection first, like a table click does.
 async function useTableConnection(connectionId){if(state.busy||state.loadingConnection)return false;if(state.active!==connectionId)await selectConnection(connectionId);return state.active===connectionId&&!state.busy&&!state.loadingConnection;}

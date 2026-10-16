@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from .store import Store
 from .knowledge import Knowledge, redact
 from .database import Database, now
-from . import providers, requests, location, exports
+from . import providers, requests, location, exports, imports
 from .analysis import Analysis
 from .updates import Updates
 from .dialects import connection_profile
@@ -345,6 +345,9 @@ class App:
             elif action=='explain':result=self.db.explain(cid,sql)
             elif action=='count':result=self.db.count(cid,sql,data.get('filter'))
             elif action=='preview':result=self.db.preview(cid,sql)
+            elif action=='import-preview':
+                # The file becomes one literal INSERT that takes the ordinary preview → confirm path (≤100 rows).
+                sql=imports.insert_sql(s,cid,data);result=self.db.preview(cid,sql)
             elif action=='grid-preview':
                 result=self.db.grid_preview(cid,data);sql=result['sql']
             elif action=='script-preview':

@@ -31,7 +31,7 @@
 | Read data in SQL console(조회 SQL을 편집기로) | 🟡 | 테이블을 열면 입력창에 안내 텍스트로 표시 |
 | 뷰·프로시저·시퀀스 등 Tables 외 객체 | ❌ | Tables만 표시 |
 | 객체 생성·삭제·이름 변경(Create/Delete Object) | ⛔ | DDL 실행 정책 필요(5장) |
-| 우클릭 → Export Data / Import Data | ❌ | 6장 참고 |
+| 우클릭 → Export Data / Import Data | 🟡 | Import는 우클릭 가져오기. Export는 결과 탭 다운로드(테이블 우클릭 직접 내보내기는 없음) |
 
 ## 3. SQL 편집기
 
@@ -97,7 +97,7 @@ DBeaver는 테이블이나 쿼리 결과를 CSV, Excel(XLSX), JSON, SQL INSERT, 
 | 결과 → CSV / XLSX / JSON | ✅ | 결과 제목 옆 다운로드, 불러온 페이지(최대 500행)만 저장 |
 | 결과 → Markdown, 테이블 우클릭 → 바로 내보내기 | ❌ | |
 | 대용량 export(전체 행 스트리밍) | ✅ | 전체 CSV/JSON 스트리밍(5분·1,000,000행 한도, 전체 XLSX 미지원) |
-| CSV/XLSX → 테이블 Import(컬럼 매핑) | ❌ | 쓰기 작업이므로 기존 미리보기·승인 경로를 거쳐야 함. 현재 변경 한도(100행·단일 테이블)를 어떻게 바꿀지 결정 필요 |
+| CSV/XLSX → 테이블 Import | ✅ | 탐색기 우클릭 → 가져오기. 헤더=컬럼 이름 매핑, 기존 변경 한도(단일 테이블·100행·미리보기 후 적용) |
 | Database → Database 전송 | ⛔ | 현재는 SQL 파일 생성까지만. 다른 DB 적용은 사용자가 직접 실행 |
 | 백업·복원(mysqldump, pg_dump/restore) | ⛔ | 외부 CLI 실행과 자격 증명 전달 방식 결정 필요 |
 
@@ -120,7 +120,7 @@ Analyze, Vacuum, Optimize, Check/Repair table, 세션 관리자, 스키마 비�
 8. ~~행 수 / 전체 export(500행 한도 밖, 스트리밍 다운로드)~~ (2026-10-16 완료)
 9. ~~FK 참조 따라가기, 행 복제, 레코드 보기~~ (2026-10-16 완료)
 10. ~~입력창 SQL 포맷, .sql 저장~~ (2026-10-16 완료)
-11. CSV/XLSX import: 미리보기·승인 경로. 행 수 한도 결정 필요.
+11. ~~CSV/XLSX import~~ (2026-10-16 완료, 기존 변경 한도 적용)
 
 **P3 / 정책 결정 후**
 12. DDL 편집기(CREATE / ALTER / RENAME), DROP / TRUNCATE.
