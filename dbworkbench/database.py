@@ -1,5 +1,8 @@
 """Drivers, metadata and explicit preview/apply transaction boundary."""
 import contextlib
+import csv
+import io
+import math
 import hashlib
 import json
 import secrets
@@ -47,7 +50,7 @@ class TunnelTLSContext(ssl.SSLContext):
         return super().wrap_socket(*args,**kwargs)
 
 @contextlib.contextmanager
-def session(config,password,readonly=True,consistent=False):
+def session(config,password,readonly=True,consistent=False,timeout=15):
     profile(config['engine'])
     with target(config) as (host,port):
         if config['engine']=='mariadb':
@@ -58,10 +61,10 @@ def session(config,password,readonly=True,consistent=False):
                 tls.load_verify_locations(config['caFile']) if config.get('caFile') else tls.load_default_certs()
             driver=VerifiedTLSConnection if tls else pymysql.connect
             conn=driver(host=host,port=port,user=config['user'],password=password,database=config['database'] or None,
-                charset='utf8mb4',connect_timeout=10,read_timeout=20,write_timeout=20,autocommit=False,ssl=tls,local_infile=False)
+                charset='utf8mb4',connect_timeout=10,read_timeout=timeout+5,write_timeout=20,autocommit=False,ssl=tls,local_infile=False)
             try:
                 with conn.cursor() as cur:
-                    cur.execute('SET SESSION max_statement_time=15')
+                    cur.execute('SET SESSION max_statement_time=%d'%int(timeout))
                     cur.execute('SET SESSION innodb_lock_wait_timeout=3')
                     if not readonly: cur.execute('SET SESSION TRANSACTION ISOLATION LEVEL SERIALIZABLE')
                     elif consistent:cur.execute('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ')
@@ -81,7 +84,7 @@ def session(config,password,readonly=True,consistent=False):
                 if consistent:conn.isolation_level=psycopg.IsolationLevel.REPEATABLE_READ
                 conn.read_only=readonly
                 # Transaction-local settings also work with proxies rejecting startup options.
-                conn.execute('SET LOCAL statement_timeout = 15000')
+                conn.execute('SET LOCAL statement_timeout = %d'%(int(timeout)*1000))
                 conn.execute('SET LOCAL lock_timeout = 3000')
                 # Explicit search path avoids accidentally reading an unrelated schema.
                 from psycopg import sql
@@ -93,6 +96,35 @@ def session(config,password,readonly=True,consistent=False):
                 with contextlib.suppress(Exception): conn.close()
 
 MAX_OFFSET=100000
+# Full exports stream with an unbuffered cursor under their own bounds; reads elsewhere keep 15 s / 500 rows.
+EXPORT_TIMEOUT=300
+EXPORT_MAX_ROWS=1000000
+
+def stream_cursor(conn,engine):
+    # Unbuffered (MariaDB) / server-side (PostgreSQL) cursors keep a large export out of app memory.
+    if engine=='mariadb' and isinstance(conn,pymysql.connections.Connection):return conn.cursor(pymysql.cursors.SSCursor)
+    if engine=='postgres' and hasattr(conn,'pgconn'):return conn.cursor(name='dbworkbench_export')
+    return conn.cursor()
+
+def export_value(v):
+    # Same text the grid shows (JSON default=str), plus readable binary and JSON values.
+    if v is None or isinstance(v,(bool,int)):return v
+    if isinstance(v,float):return v if math.isfinite(v) else str(v)
+    if isinstance(v,(bytes,bytearray,memoryview)):return '0x'+bytes(v).hex()
+    if isinstance(v,(dict,list)):return json.dumps(v,ensure_ascii=False)
+    return str(v)
+
+def csv_bytes(rows,header=None):
+    out=io.StringIO();w=csv.writer(out,lineterminator='\r\n')
+    # BOM lets Excel open UTF-8 (Korean) text correctly; matches the in-browser CSV download.
+    if header is not None:out.write('\ufeff');w.writerow(header)
+    for row in rows:w.writerow(['' if v is None else 'true' if v is True else 'false' if v is False else v for v in map(export_value,row)])
+    return out.getvalue().encode()
+
+def json_bytes(columns,rows,first):
+    # One JSON array streamed as "[", objects separated by ",", then "]".
+    items=[json.dumps(dict(zip(columns,map(export_value,row))),ensure_ascii=False) for row in rows]
+    return (('[\n' if first else ',\n')+',\n'.join(items)).encode()
 
 def fetch(conn,sql,params=None,limit=501,offset=0):
     with conn.cursor() as cur:
@@ -245,19 +277,22 @@ class Database:
         else:
             tree=exp.select('*').from_(tree.subquery('dbw_filtered')).where(cond)
         return tree.sql(dialect=dialect)
-    def query(self,cid,sql,offset=0,sort=None,filter=None):
-        if type(offset) is not int or offset<0 or offset%500 or offset>MAX_OFFSET:raise ValueError('다음 행은 500행 단위로 최대 100,000행까지 조회할 수 있습니다.')
+    def _read_plan(self,cid,sql,offset,sort,filter,row_cap):
         if sort is not None and (not isinstance(sort,dict) or set(sort)!={'column','desc'} or type(sort['column']) is not int or not 1<=sort['column']<=4096 or type(sort['desc']) is not bool):
             raise ValueError('정렬 조건을 확인하세요.')
         c=self.config(cid)
         if offset or filter is not None:sql=self._uncap(c,sql)
         if filter is not None:sql=self._filtered(c,sql,filter)
-        p=self.policy(cid,sql,offset+501)
+        p=self.policy(cid,sql,row_cap)
         if p['kind']!='read': raise ValueError('변경 SQL은 미리보기 후 적용하세요.')
         # Grid sort replaces the outer ORDER BY with a result-column position, like DBeaver's server-side ordering:
         # a user LIMIT then keeps the first rows by the new order. Positions avoid quoting result names.
         # NULL sorts as the smallest value on both engines (MariaDB's native rule).
         if sort:p['tree'].set('order',exp.Order(expressions=[exp.Ordered(this=exp.Literal.number(sort['column']),desc=sort['desc'],nulls_first=not sort['desc'])]))
+        return c,p,sql
+    def query(self,cid,sql,offset=0,sort=None,filter=None):
+        if type(offset) is not int or offset<0 or offset%500 or offset>MAX_OFFSET:raise ValueError('다음 행은 500행 단위로 최대 100,000행까지 조회할 수 있습니다.')
+        c,p,sql=self._read_plan(cid,sql,offset,sort,filter,offset+501)
         with session(c,self.store.password(cid)) as conn:
             self._runtime(cid,c,conn)
             with self._cancellable(cid,c,conn):qualified=qualify_read(conn,c,p);r=fetch(conn,qualified,offset=offset)
@@ -268,6 +303,34 @@ class Database:
         with contextlib.suppress(Exception):
             self.cell_edits.attach(c,qualified,r,self.store.read(cid,'schema',{}))
         return r
+    def count(self,cid,sql,filter=None):
+        # Rows of the whole (filtered) result, without the page cap; the COUNT wrapper is validated as a read again.
+        c,p,_=self._read_plan(cid,sql,0,None,filter,None)
+        dialect='mysql' if c['engine']=='mariadb' else 'postgres'
+        p=self.policy(cid,exp.select(exp.Count(this=exp.Star()).as_('row_count')).from_(p['tree'].subquery('dbw_count')).sql(dialect=dialect),None)
+        with session(c,self.store.password(cid)) as conn:
+            self._runtime(cid,c,conn)
+            with self._cancellable(cid,c,conn):r=fetch(conn,qualify_read(conn,c,p),limit=1)
+        return {'rowCount':r['rows'][0][0] if r['rows'] else 0}
+    def export(self,cid,sql,fmt,sort=None,filter=None,stats=None):
+        """Stream the whole (sorted/filtered) read as CSV or JSON bytes. Validation, connection and the first fetch
+        happen before the first yield, so callers can still report those errors normally."""
+        if fmt not in ('csv','json'):raise ValueError('전체 내보내기는 CSV 또는 JSON만 지원합니다.')
+        c,p,_=self._read_plan(cid,sql,0,sort,filter,None)
+        stats=stats if stats is not None else {}
+        with session(c,self.store.password(cid),timeout=EXPORT_TIMEOUT) as conn:
+            self._runtime(cid,c,conn)
+            with self._cancellable(cid,c,conn),stream_cursor(conn,c['engine']) as cur:
+                cur.execute(qualify_read(conn,c,p))
+                columns=[d[0] for d in cur.description];rows=cur.fetchmany(1000);stats['rows']=0
+                yield csv_bytes([],columns) if fmt=='csv' else b''
+                first=True
+                while rows:
+                    stats['rows']+=len(rows)
+                    if stats['rows']>EXPORT_MAX_ROWS:raise ValueError('내보내기는 최대 1,000,000행까지입니다. 필터로 범위를 줄이세요.')
+                    yield csv_bytes(rows) if fmt=='csv' else json_bytes(columns,rows,first)
+                    first=False;rows=cur.fetchmany(1000)
+                if fmt=='json':yield b'[]\n' if first else b'\n]\n'
     def explain(self,cid,sql):
         # Plain EXPLAIN (never ANALYZE) shows the optimizer's plan without running the read; it still uses the
         # validated SQL, the read-only session, and the statement timeout.

@@ -58,7 +58,9 @@ def analyze(sql, engine, schemas=None, row_cap=501):
                         rounding.set('this', exp.Cast(this=value.copy(), to=exp.DataType.build('DECIMAL')))
         limit=tree.args.get('limit')
         # row_cap is 501 for the first page; paging raises it to offset+501 and skips rows while fetching.
-        if limit is None: tree=tree.limit(row_cap)
+        # None (row count, streamed export) leaves the row count to the caller's own bound.
+        if row_cap is None: pass
+        elif limit is None: tree=tree.limit(row_cap)
         else:
             val=limit.expression
             if not isinstance(val,exp.Literal) or val.is_string or not val.this.isdigit(): raise ValueError('LIMIT은 정수여야 합니다.')

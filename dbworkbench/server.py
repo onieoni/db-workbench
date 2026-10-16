@@ -341,6 +341,7 @@ class App:
         try:
             if action=='query':result=self.db.query(cid,sql,**{key:data[key] for key in ('offset','sort','filter') if key in data})
             elif action=='explain':result=self.db.explain(cid,sql)
+            elif action=='count':result=self.db.count(cid,sql,data.get('filter'))
             elif action=='preview':result=self.db.preview(cid,sql)
             elif action=='grid-preview':
                 result=self.db.grid_preview(cid,data);sql=result['sql']
@@ -370,6 +371,27 @@ class App:
         except Exception as e:
             with contextlib.suppress(Exception):self.audit(cid,action,sql,'error',error=self.safe_error(cid,e))
             raise
+    def export_stream(self,cid,data):
+        sql=data.get('sql','');stats={}
+        if not isinstance(sql,str):raise ValueError('내보낼 조회 SQL을 확인하세요.')
+        chunks=self.db.export(cid,sql,data.get('format'),data.get('sort'),data.get('filter'),stats)
+        try:first=next(chunks)
+        except Exception as e:
+            with contextlib.suppress(Exception):self.audit(cid,'export-stream',sql,'error',error=self.safe_error(cid,e))
+            raise
+        def audited():
+            try:
+                yield first;yield from chunks
+                with contextlib.suppress(Exception):self.audit(cid,'export-stream',sql,'success',rowCount=stats.get('rows',0))
+            except Exception as e:
+                with contextlib.suppress(Exception):self.audit(cid,'export-stream',sql,'error',error=self.safe_error(cid,e),rowCount=stats.get('rows',0))
+                raise
+            except GeneratorExit:
+                # The browser stopped reading (closed or navigated away) before the end.
+                with contextlib.suppress(Exception):self.audit(cid,'export-stream',sql,'error',error='다운로드가 중간에 끊겼습니다.',rowCount=stats.get('rows',0))
+                raise
+            finally:chunks.close()
+        return audited()
     def safe_text(self,cid,text):
         text=str(text)
         # Drivers do not normally include passwords, but do not rely on that.
@@ -394,6 +416,19 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         try:self.wfile.write(body)
         except (BrokenPipeError,ConnectionResetError):pass
+    def stream(self,chunks,content_type):
+        # Chunked HTTP/1.1: a failure after the headers ends the connection without the final empty chunk, so the
+        # browser sees an interrupted download instead of a silently truncated file.
+        self.protocol_version='HTTP/1.1';self.close_connection=True
+        self.send_response(200);self.send_header('Content-Type',content_type);self.send_header('Transfer-Encoding','chunked')
+        self.send_header('Connection','close');self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff')
+        self.end_headers()
+        try:
+            for chunk in chunks:
+                if chunk:self.wfile.write(b'%x\r\n%s\r\n'%(len(chunk),chunk))
+            self.wfile.write(b'0\r\n\r\n')
+        except Exception:pass  # Already audited by the export; the response is unfinished on purpose.
+        finally:chunks.close()
     def permitted(self):
         port=self.server.server_port
         allowed={f'127.0.0.1:{port}',f'localhost:{port}'}
@@ -445,6 +480,11 @@ class Handler(BaseHTTPRequestHandler):
                         # Cancel must not wait behind the running query's connection lock.
                         a.store.connection(cid)
                         self.respond(200,a.db.cancel(cid));return
+                    if len(parts)==4 and parts[3]=='export-stream' and self.command=='POST':
+                        with a.connection_lock(cid):
+                            a.store.connection(cid)
+                            self.stream(a.export_stream(cid,data),'text/csv; charset=utf-8' if data.get('format')=='csv' else 'application/json; charset=utf-8')
+                        return
                     with a.connection_lock(cid):
                         a.store.connection(cid)
                         if len(parts)==3 and self.command=='GET':result=a.detail(cid)

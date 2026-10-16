@@ -173,7 +173,7 @@ function requery(tab,{sort,filter},message){
   // busy() rewrites its button's label, so give it a detached one; the grid stays intact.
   return busy(document.createElement('button'),message,async()=>{
     const page=await api(route('/query'),{sql:tab.response.pageSql||tab.sql,offset:0,...(sort?{sort}:{}),...(filter?{filter}:{})});
-    if(!tab.response)return;tab.sort=sort;tab.filter=filter||null;tab.filterDraft=null;tab.response.result=page;tab.grid=null;if(activeResult()===tab){renderActiveResult();$('results').scrollTop=0;}
+    if(!tab.response)return;if((filter||null)!==tab.filter)tab.totalRows=null;tab.sort=sort;tab.filter=filter||null;tab.filterDraft=null;tab.response.result=page;tab.grid=null;if(activeResult()===tab){renderActiveResult();$('results').scrollTop=0;}
     notice(filter?'필터를 적용했습니다: '+page.rowCount+(page.truncated?'행 이상':'행'):'');
   });
 }
@@ -485,7 +485,7 @@ function renderActiveResult(){
   const _cc=state.detail?.connection;$('continue-result').hidden=!tab?.response?.result||tab.response.explain||!_cc||tab.connectionId!==_cc.id||tab.connectionRevision!==_cc.revision;
   $('result-edit-hint').hidden=true;$('result-title').textContent=tab?.title||'조회 결과';$('result-meta').textContent='';
   $('request-feedback').hidden=true;$('refresh-table').hidden=true;$('result-pager').hidden=true;
-  $('export-download').hidden=true;$('result-download').hidden=true;$('result-filter').hidden=true;
+  $('export-download').hidden=true;$('result-download').hidden=true;$('result-filter').hidden=true;$('count-rows').hidden=true;
   $('answer-text').textContent='';$('generated-sql').textContent='';state.generatedSql='';
   $('result-panel').removeAttribute('aria-labelledby');$('result-panel').setAttribute('aria-busy',String(tab?.status==='loading'));
   if(!tab){empty($('results'),'조회할 때마다 새 결과 탭이 열립니다.');return;}
@@ -502,6 +502,9 @@ function renderActiveResult(){
   $('generated-details').hidden=!state.generatedSql;$('generated-details').open=false;
   if(response.result){
     showResult(response.result);
+    const whole=sortable(tab)&&!response.explain;$('download-all').hidden=!whole;for(const o of $('download-all').children)o.disabled=!whole;
+    $('count-rows').hidden=!whole||tab.totalRows!=null||!(response.result.truncated||response.result.offset);
+    if(tab.totalRows!=null)$('result-meta').textContent+=' · 전체 '+BigInt(tab.totalRows).toLocaleString()+'행';
     $('result-filter').hidden=!sortable(tab)||Boolean(response.explain);$('result-filter').classList.toggle('active',Boolean(tab.filter));$('result-filter-input').value=tab.filterDraft??tab.filter??'';$('result-download').hidden=!response.result.columns?.length;$('result-download').value='';
     if(response.export){
       const migration=Boolean(response.export.migration),saveLabel=migration?'마이그레이션 .sql 저장':'INSERT .sql 저장';$('export-download').title=saveLabel;$('export-download').setAttribute('aria-label',saveLabel);
@@ -530,7 +533,7 @@ function displayResponse(response,tab){
   if(response.needsInputType){removeResultTab(tab.id);$('input-choice').hidden=false;notice(response.message);return;}
   // Result edit snapshots stay in memory; write approval tokens never belong to tabs.
   tab.response={inputType:response.inputType,sql:response.sql,pageSql:response.pageSql,formattedSql:response.formattedSql,message:response.message,result:response.result,export:response.export,hasPreview:Boolean(response.preview)};
-  tab.status='success';tab.sort=null;tab.filter=null;tab.filterDraft=null;if(response.sql)tab.sql=response.sql;
+  tab.status='success';tab.sort=null;tab.filter=null;tab.filterDraft=null;tab.totalRows=null;if(response.sql)tab.sql=response.sql;
   if(!tab.table)tab.title=response.export?(response.export.migration?'마이그레이션 SQL ':'INSERT 추출 ')+tab.number:response.inputType==='natural'?'자연어 조회 '+tab.number:'SQL 조회 '+tab.number;
   renderResultTabs();
   if(response.preview)showPreview(response.preview);
@@ -565,7 +568,23 @@ $('result-filter-input').oninput=e=>{const tab=activeResult();if(tab)tab.filterD
 $('result-filter').onsubmit=e=>{e.preventDefault();const tab=activeResult();if(!tab)return;const text=$('result-filter-input').value.trim();
   if(!text&&!tab.filter){notice('필터 조건을 입력하세요.',true);return;}requery(tab,{sort:tab.sort,filter:text||null},text?'필터를 적용하여 다시 조회하는 중…':'필터를 지우고 다시 조회하는 중…');};
 $('result-filter-clear').onclick=()=>{const tab=activeResult();if(!tab)return;$('result-filter-input').value='';tab.filterDraft=null;if(tab.filter)requery(tab,{sort:tab.sort,filter:null},'필터를 지우고 다시 조회하는 중…');};
-$('result-download').onchange=e=>{const format=e.target.value;e.target.value='';if(format)downloadResult(format);};
+$('result-download').onchange=e=>{const format=e.target.value;e.target.value='';if(format.startsWith('all-'))downloadAll(format.slice(4));else if(format)downloadResult(format);};
+const tabQuery=tab=>({sql:tab.response.pageSql||tab.sql,...(tab.filter?{filter:tab.filter}:{})});
+function usableTab(tab){if(!tab||!sortable(tab)||state.busy||state.loadingConnection)return false;if(tab.connectionId!==state.active||tab.connectionRevision!==state.detail?.connection.revision){notice('연결이 바뀌어 다시 조회할 수 없습니다. 다시 실행하세요.',true);return false;}return true;}
+$('count-rows').onclick=()=>{const tab=activeResult();if(!usableTab(tab))return;
+  return busy($('count-rows'),'전체 결과의 행 수를 세는 중…',async()=>{const r=await api(route('/count'),tabQuery(tab));tab.totalRows=r.rowCount;if(activeResult()===tab)renderActiveResult();notice('전체 '+BigInt(r.rowCount).toLocaleString()+'행'+(tab.filter?' (필터 적용)':'')+' · 지금 기준');});};
+// The server streams every row (chunked); an interrupted stream rejects here instead of saving a partial file.
+function downloadAll(format){
+  const tab=activeResult();if(!usableTab(tab))return;
+  return busy(document.createElement('button'),'전체 결과를 '+format.toUpperCase()+'로 내려받는 중… 최대 5분·1,000,000행 · 조회 취소로 멈출 수 있습니다.',async()=>{
+    const response=await fetch('/api'+route('/export-stream'),{method:'POST',headers:{'X-DB-Workbench':'1','Content-Type':'application/json'},body:JSON.stringify({...tabQuery(tab),format,...(tab.sort?{sort:tab.sort}:{})})});
+    if(!response.ok){let message='전체 내보내기를 시작하지 못했습니다.';try{message=(await response.json()).error||message;}catch{}throw new Error(message);}
+    let blob;try{blob=await response.blob();}catch{throw new Error('전체 내보내기가 중간에 멈춰 파일을 저장하지 않았습니다(조회 취소·5분 제한·1,000,000행 초과·연결 오류). 원인은 감사 기록에서 확인하세요.');}
+    const url=URL.createObjectURL(blob),link=document.createElement('a'),stamp=new Date().toISOString().slice(0,19).replace(/[-:T]/g,'');
+    link.href=url;link.download=(tab.table?tab.table.name:'db-workbench-result')+'-all-'+stamp+'.'+format;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    notice('전체 결과를 '+format.toUpperCase()+' 파일로 저장했습니다'+(tab.filter?' (필터 적용)':'')+'.');
+  });
+}
 // Paging re-runs the tab's validated SQL with an offset; rows never go to the AI.
 function pageResult(direction){
   const tab=activeResult(),result=tab?.response?.result,sql=tab?.response?.pageSql||tab?.sql;if(!result||!sql||state.busy||state.loadingConnection)return;

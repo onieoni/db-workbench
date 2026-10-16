@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         c=app.store.save_connection(dict(name=name,engine=engine,host='localhost',database='main',allowedSchemas=['main'],allowWrites=True))
         app.store.write(c['id'],'schema',schema);write_ddl(c['id'],schema)
     @contextlib.contextmanager
-    def session(config,password,readonly=True,consistent=False):
+    def session(config,password,readonly=True,consistent=False,timeout=15):
         conn=BrowserConnection(dbpath)
         conn.raw.create_function('VERSION',0,lambda:'fixture '+config['host'])
         conn.raw.create_function('CONCAT',-1,lambda *args:None if None in args else ''.join(str(a) for a in args))

@@ -382,3 +382,4 @@ main:has(#workspace:not([hidden]) #tab-query:not([hidden])){padding-bottom:0}mai
 #table-dialog{width:min(960px,92vw)}.table-dialog-tabs{display:flex;gap:18px;border-bottom:1px solid var(--line);margin-bottom:12px}
 .table-dialog-tabs button{border:0;border-radius:0;background:none;padding:8px 0 10px;color:var(--muted);font-size:12px}.table-dialog-tabs button.active{border-bottom:2px solid var(--green);color:var(--green);font-weight:700}
 .table-dialog-panel .table-wrap{max-height:55vh}.table-dialog-panel td{max-width:360px}
+.count-rows{font-size:11px;padding:2px 6px;margin-left:4px}

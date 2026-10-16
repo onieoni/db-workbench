@@ -51,7 +51,7 @@ class CancelExplainTests(unittest.TestCase):
         self.state = Path(self.temp.name) / 'state'
         self.app = App(self.state); self.connections = []
         @contextlib.contextmanager
-        def session(config, password, readonly=True, consistent=False):
+        def session(config, password, readonly=True, consistent=False, timeout=15):
             conn = FixtureConnection(self.path); conn.raw.execute('PRAGMA query_only=ON'); self.connections.append(conn)
             try: yield conn
             finally: conn.raw.rollback(); conn.raw.close()
@@ -86,6 +86,18 @@ class CancelExplainTests(unittest.TestCase):
                 self.assertEqual(self.app.db.cancel(cid), {'cancelled': 0})
                 last = self.app.store.read(cid, 'history', [])[-1]
                 self.assertEqual((last['kind'], last['status'], last['sql']), ('query', 'error', SLOW)); self.assertIn('취소', last['error'])
+
+    def test_cancel_stops_a_streaming_export(self):
+        cid = self.connect(self.app, 'postgres'); outcome = {}
+        def target():
+            try: outcome['first'] = next(self.app.export_stream(cid, {'sql': SLOW, 'format': 'csv'}))
+            except Exception as e: outcome['error'] = e
+        worker = threading.Thread(target=target); worker.start()
+        deadline = time.time() + 5
+        while not self.app.db.running.get(cid) and time.time() < deadline: time.sleep(.01)
+        time.sleep(.1); self.assertEqual(self.app.db.cancel(cid), {'cancelled': 1}); worker.join(5)
+        self.assertRegex(str(outcome.get('error')), '사용자가 조회를 취소')
+        self.assertEqual(self.app.store.read(cid, 'history', [])[-1]['kind'], 'export-stream')
 
     def test_finished_read_is_not_cancelled_and_errors_keep_their_message(self):
         cid = self.connect(self.app, 'mariadb')
