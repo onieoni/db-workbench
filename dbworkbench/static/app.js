@@ -314,19 +314,47 @@ function renderSchemaTree(root,c,schema,filter){
       const button=node('button',undefined,'table-select'+(selected?' active':''));button.dataset.connection=c.id;button.dataset.schema=t.schema;button.dataset.table=t.name;
       button.append(node('span','▦','tree-icon'),node('span',t.name,'tree-label'));button.title=t.schema+'.'+t.name+' · 처음 100행 조회';button.setAttribute('aria-label',t.schema+'.'+t.name+' 조회');button.setAttribute('aria-pressed',String(selected));
       button.onclick=()=>browseExplorerTable(c.id,t,button);line.append(toggle,button);row.append(line,columns);
-      const tableMenu=e=>treeMenu(e,[['처음 100행 조회',()=>browseExplorerTable(c.id,t,button)],['DDL 보기 · 복사',()=>showDdl(c.id,t)]]);
+      const tableMenu=e=>{const sql=SqlCompletion.tableSql(c.engine,t);treeMenu(e,[
+        ['처음 100행 조회',()=>browseExplorerTable(c.id,t,button)],['행 수 조회',()=>countTableRows(c.id,t,sql.count)],
+        ['이름 복사',()=>copyText(t.name,'테이블 이름')],['전체 이름 복사',()=>copyText(sql.qualified,'전체 이름')],
+        ...[['SELECT',sql.select],['INSERT',sql.insert],['UPDATE',sql.update],['DELETE',sql.delete]].filter(([,text])=>text).map(([kind,text])=>[kind+' 문 만들기',()=>fillTableSql(c.id,kind,text)]),
+        ['DDL 보기 · 복사',()=>showDdl(c.id,t)]]);};
       line.oncontextmenu=e=>{e.preventDefault();tableMenu(e);};
-      button.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();const r=button.getBoundingClientRect();tableMenu({clientX:r.left+20,clientY:r.bottom});}});button.title+=' · 우클릭: DDL 보기';
+      button.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();const r=button.getBoundingClientRect();tableMenu({clientX:r.left+20,clientY:r.bottom});}});button.title+=' · 우클릭: 행 수·이름 복사·SQL 만들기·DDL';
       for(const col of t.columns||[]){const field=node('div',undefined,'column'),pk=(t.primaryKey||[]).includes(col.name);field.append(node('span',(pk?'⚿ ':'· ')+col.name),node('span',col.type));field.title=col.name+' · '+col.type+(pk?' · PRIMARY KEY':'')+(col.nullable?'':' · NOT NULL');columns.append(field);}
       folder.append(row);
     }
   }
   if(filter&&!tables.length)root.append(node('div','일치하는 테이블이 없습니다.','tree-empty'));
 }
+async function copyText(text,label){try{await navigator.clipboard.writeText(text);notice(label+'을 복사했습니다: '+text);}catch{notice(label+': '+text+' (클립보드를 쓸 수 없어 직접 복사하세요)');}}
+// Explorer actions that target a table switch to its connection first, like a table click does.
+async function useTableConnection(connectionId){if(state.busy||state.loadingConnection)return false;if(state.active!==connectionId)await selectConnection(connectionId);return state.active===connectionId&&!state.busy&&!state.loadingConnection;}
+// Templates only fill the input; nothing runs until the user presses 실행.
+async function fillTableSql(connectionId,kind,sql){
+  if(!await useTableConnection(connectionId))return;const input=$('request-input');
+  if(input.value.trim()&&input.value!==sql&&!window.confirm('입력창의 내용을 생성한 '+kind+' 문으로 바꿀까요?'))return;
+  input.value=sql;resizeRequestInput();input.focus();input.setSelectionRange(sql.length,sql.length);
+  notice(kind+' 문을 입력창에 넣었습니다. 아직 실행하지 않았습니다.'+(kind==='SELECT'?'':' ? 자리를 실제 값으로 바꾼 뒤 실행하세요.'));
+}
+// COUNT(*) goes through the normal validated read path (read-only session, timeout, audit).
+async function countTableRows(connectionId,table,sql){
+  if(!await useTableConnection(connectionId))return;
+  return busy(document.createElement('button'),table.schema+'.'+table.name+' 행 수를 세는 중…',async()=>{
+    const result=await api(route('/query'),{sql}),count=result.rows?.[0]?.[0];
+    notice(table.schema+'.'+table.name+': '+(count===null||count===undefined?'?':BigInt(count).toLocaleString())+'행 (지금 기준)');
+  });
+}
 let treeMenuEl=null;
 function treeMenu(e,items){treeMenuEl?.remove();const menu=node('div',undefined,'grid-context-menu');menu.setAttribute('role','menu');menu.style.left=e.clientX+'px';menu.style.top=e.clientY+'px';
   for(const [label,fn] of items){const item=node('button',label);item.type='button';item.setAttribute('role','menuitem');item.onclick=()=>{menu.remove();treeMenuEl=null;fn();};menu.append(item);}
-  menu.onkeydown=ev=>{if(ev.key==='Escape'){menu.remove();treeMenuEl=null;}};document.body.append(menu);treeMenuEl=menu;menu.firstElementChild.focus();
+  menu.onkeydown=ev=>{if(ev.key==='Escape'){menu.remove();treeMenuEl=null;return;}
+    const items=[...menu.children],i=items.indexOf(document.activeElement),to={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:items.length-1}[ev.key];
+    if(to!==undefined){ev.preventDefault();items[(to+items.length)%items.length].focus();}};
+  document.body.append(menu);treeMenuEl=menu;
+  // Keep a long menu inside the window when opened near the bottom/right edge.
+  const box=menu.getBoundingClientRect();if(box.bottom>innerHeight)menu.style.top=Math.max(0,innerHeight-box.height-4)+'px';if(box.right>innerWidth)menu.style.left=Math.max(0,innerWidth-box.width-4)+'px';
+  menu.firstElementChild.focus();
   setTimeout(()=>document.addEventListener('pointerdown',ev=>{if(treeMenuEl&&!treeMenuEl.contains(ev.target)){treeMenuEl.remove();treeMenuEl=null;}},{once:true}));}
 function renderScopeChoices(selected){
   const c=state.detail.connection,root=$('scope-options');root.replaceChildren();

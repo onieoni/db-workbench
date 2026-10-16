@@ -66,6 +66,19 @@ const path=require('node:path');
   await page.locator('#ddl-dialog').waitFor();assert.match(await page.locator('#ddl-body').innerText(),/^CREATE TABLE `/);assert.match(await page.locator('#ddl-title').innerText(),/^main\./);
   await page.locator('#ddl-dialog [data-close]').click();assert.equal(await page.locator('#ddl-dialog').isVisible(),false);
   await root(maria).locator('.table-select').first().focus();await page.keyboard.press('Shift+F10');assert.equal(await page.getByRole('menuitem',{name:'DDL 보기 · 복사'}).isVisible(),true);await page.keyboard.press('Escape');
+  // Name copy, SQL templates (fill only, never run) and a validated COUNT(*).
+  const ordersRow=root(maria).locator('.table-row').filter({has:page.locator('.table-select[data-table="orders"]')}),menu=async item=>{await ordersRow.click({button:'right'});await page.getByRole('menuitem',{name:item,exact:true}).click();};
+  await page.evaluate(()=>{window.copied=[];navigator.clipboard.writeText=async text=>window.copied.push(text);});
+  await menu('이름 복사');await menu('전체 이름 복사');assert.deepEqual(await page.evaluate(()=>window.copied),['orders','`main`.`orders`']);
+  let runs=0;const countRuns=r=>{if(/\/(execute|query|preview|script-preview)$/.test(new URL(r.url()).pathname))runs++;};page.on('request',countRuns);
+  await menu('SELECT 문 만들기');assert.equal(await page.inputValue('#request-input'),'SELECT `id`, `customer`, `amount`\nFROM `main`.`orders`');assert.equal(await page.evaluate(()=>document.activeElement.id),'request-input');
+  page.once('dialog',d=>d.dismiss());await menu('DELETE 문 만들기');assert.match(await page.inputValue('#request-input'),/^SELECT/,'declining keeps the typed input');
+  page.once('dialog',d=>d.accept());await menu('UPDATE 문 만들기');assert.equal(await page.inputValue('#request-input'),'UPDATE `main`.`orders`\nSET `customer` = ?, `amount` = ?\nWHERE `id` = ?');
+  assert.match(await page.locator('#notice').innerText(),/아직 실행하지 않았습니다/);assert.equal(runs,0,'templates never run');
+  await menu('행 수 조회');await page.waitForFunction(()=>/main\.orders: 150행/.test(document.querySelector('#notice').textContent));assert.equal(runs,1,'row count is one validated query');page.off('request',countRuns);
+  await ordersRow.locator('.table-select').focus();await page.keyboard.press('Shift+F10');await page.keyboard.press('ArrowDown');await page.keyboard.press('End');
+  assert.equal(await page.evaluate(()=>document.activeElement.textContent),'DDL 보기 · 복사');await page.keyboard.press('ArrowDown');assert.equal(await page.evaluate(()=>document.activeElement.textContent),'처음 100행 조회','arrow keys wrap');await page.keyboard.press('Escape');
+  await page.fill('#request-input','');
   // Connection order: drag and Alt+arrow both persist through the API and survive a reload; editing keeps the position.
   const order=()=>page.locator('#schema > .connection-branch').evaluateAll(b=>b.map(x=>x.dataset.connection));
   assert.deepEqual(await order(),[maria,pg]);

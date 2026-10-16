@@ -26,8 +26,8 @@
 | View Data(테이블 열기) | ✅ | 클릭 또는 우클릭 → 100행 조회 |
 | DDL 보기·복사(Generate SQL → DDL) | ✅ | 우클릭 → DDL 보기 · 복사 |
 | 테이블 속성(컬럼·키·인덱스·FK 탭) | 🟡 | 컬럼은 트리, 나머지는 DDL 텍스트로만 표시 |
-| Generate SQL → SELECT / INSERT / UPDATE / DELETE 템플릿 | ❌ | 입력창에 채우기만 하고 실행은 하지 않는 방식이면 원칙과 충돌하지 않음 |
-| 이름 복사(Copy, Advanced Copy: 정규화 이름) | ❌ | |
+| Generate SQL → SELECT / INSERT / UPDATE / DELETE 템플릿 | ✅ | 우클릭 → ○○ 문 만들기. 입력창에 채우기만 함. `?` 자리가 남은 변경 문은 검증에서 거절 |
+| 이름 복사(Copy, Advanced Copy: 정규화 이름) | ✅ | 이름 복사 / 전체 이름 복사(인용된 `스키마.테이블`) |
 | Read data in SQL console(조회 SQL을 편집기로) | 🟡 | 테이블을 열면 입력창에 안내 텍스트로 표시 |
 | 뷰·프로시저·시퀀스 등 Tables 외 객체 | ❌ | Tables만 표시 |
 | 객체 생성·삭제·이름 변경(Create/Delete Object) | ⛔ | DDL 실행 정책 필요(5장) |
@@ -46,7 +46,7 @@
 | 주석 토글, 괄호 이동 | ❌ | 우선순위 낮음 |
 | 실행 계획(Explain Execution Plan) | ❌ | `EXPLAIN`(ANALYZE 제외)은 읽기 전용이므로 정책 위반 없이 추가 가능 |
 | 실행 중 쿼리 취소(Cancel active query) | ❌ | 현재는 statement timeout 15초에 의존. 분석 작업만 중단 가능 |
-| Select row count(행 수 조회) | ❌ | |
+| Select row count(행 수 조회) | ✅ | 탐색기 우클릭 → 행 수 조회(`COUNT(*)`, 읽기 전용 경로) |
 | 실행 기록 | ✅ | 요청 히스토리 500건과 감사 기록 |
 | SQL 변수·파라미터(`:name`, `${var}`) | ❌ | 우선순위 낮음 |
 | 서버 출력·실행 로그 패널 | 🟡 | 처리 기록·진단에 일부 표시 |
@@ -110,7 +110,7 @@ Analyze, Vacuum, Optimize, Check/Repair table, 세션 관리자, 스키마 비�
 **P1: 읽기 전용, 사용 빈도 높음, 기존 경로 재사용**
 1. ~~결과 그리드 컬럼 정렬~~ (2026-10-16 완료)
 2. ~~결과 → CSV / XLSX / JSON 다운로드~~ (2026-10-16 완료). 남은 것: 헤더 포함 복사(TSV/CSV/Markdown).
-3. 탐색기 우클릭 메뉴 확장: 이름 복사, SELECT / INSERT / UPDATE / DELETE 템플릿을 입력창에 채우기(실행 안 함), 행 수 조회.
+3. ~~탐색기 우클릭 메뉴 확장: 이름 복사, SQL 템플릿, 행 수 조회~~ (2026-10-16 완료)
 4. 실행 중 쿼리 취소(DB 세션 cancel / `pg_cancel_backend`, `KILL QUERY`).
 5. 실행 계획(`EXPLAIN`, ANALYZE 제외) 결과 탭.
 

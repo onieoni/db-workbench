@@ -5,6 +5,7 @@
   if(root)root.SqlCompletion=api;
 })(typeof window==='undefined'?null:window,function(){
   'use strict';
+  function quoteIdent(engine,name){const q=engine==='postgres'?'"':'`';return q+String(name).split(q).join(q+q)+q;}
   const CATALOG=typeof module==='object'&&module.exports?require('./dialects.json'):null;
   const STARTERS=['SELECT','WITH','INSERT','UPDATE','DELETE'];
   const RESERVED=new Set('SELECT FROM WHERE JOIN LEFT RIGHT INNER ON AS AND OR NOT NULL IS DISTINCT GROUP ORDER HAVING LIMIT OFFSET ASC DESC CASE WHEN THEN ELSE END WITH UNION ALL INSERT INTO VALUES UPDATE SET DELETE USING OUTER CROSS FULL FETCH FOR OVER PARTITION BY'.split(' '));
@@ -116,7 +117,7 @@
     if(!manual&&!current&&previous?.value!=='.'&&!(previous?.kind==='word'&&RESERVED.has(previous.value.toUpperCase())))return [];
     const qualifiers=[];let at=before.length-1;
     while(before[at]?.value==='.'&&identifier(before[at-1])){qualifiers.unshift(before[at-1]);at-=2;}
-    const quote=name=>{const q=index.engine==='postgres'?'"':'`';return q+name.split(q).join(q+q)+q;};
+    const quote=name=>quoteIdent(index.engine,name);
     const bindings=bindingsFor(tokens,index,cursor),candidates=[];
     const add=(label,detail,kind,insertText,match=label)=>{if(index.engine==='postgres'&&current?.kind==='ident'?match.includes(prefix):match.toLowerCase().includes(prefix.toLowerCase()))candidates.push({label,detail,kind,insertText,from,to});};
     if(!tokens.length||(tokens.length===1&&current===first))return index.keywords.filter(keyword=>keyword.startsWith(prefix.toUpperCase())).slice(0,12).map(keyword=>({label:keyword,detail:'SQL',kind:'keyword',insertText:keyword,from,to}));
@@ -141,5 +142,20 @@
     }
     const seen=new Set();return candidates.filter(c=>{const key=c.kind+'\0'+c.insertText;if(seen.has(key))return false;seen.add(key);return true;}).slice(0,12);
   }
-  return {buildIndex,suggest};
+  // Explorer "generate SQL" templates. `?` marks values to fill in: the validator rejects them, so an
+  // unedited INSERT/UPDATE/DELETE cannot run or reach a preview by accident.
+  function tableSql(engine,table){
+    const q=name=>quoteIdent(engine,name),target=q(table.schema)+'.'+q(table.name),columns=table.columns||[];
+    const writable=columns.filter(c=>!c.generated).map(c=>c.name),keys=(table.primaryKey||[]).length?table.primaryKey:writable;
+    const where=keys.map(k=>q(k)+' = ?').join(' AND '),set=writable.filter(n=>!(table.primaryKey||[]).includes(n));
+    return {
+      name:table.name,qualified:target,
+      select:'SELECT '+(columns.length?columns.map(c=>q(c.name)).join(', '):'*')+'\nFROM '+target,
+      count:'SELECT COUNT(*) FROM '+target,
+      insert:writable.length?'INSERT INTO '+target+' ('+writable.map(q).join(', ')+')\nVALUES ('+writable.map(()=>'?').join(', ')+')':null,
+      update:set.length&&keys.length?'UPDATE '+target+'\nSET '+set.map(n=>q(n)+' = ?').join(', ')+'\nWHERE '+where:null,
+      delete:keys.length?'DELETE FROM '+target+'\nWHERE '+where:null,
+    };
+  }
+  return {buildIndex,suggest,quoteIdent,tableSql};
 });

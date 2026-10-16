@@ -140,7 +140,21 @@ assert.equal(choose('SELECT * FROM dv_common.master','domainmaster',{index:conta
 assert.equal(choose('SELECT * FROM dv_common.domainmaster d WHERE d.name','domain_name',{index:containsIndex}).insertText,'`domain_name`');
 assert.equal(choose('SELECT * FROM public."rde','orders',{index:caseIndex}).insertText,'"orders"');
 assert.deepEqual(get('SELECT * FROM public."RDE',{index:caseIndex}),[]);
-console.log('Contains completion checks passed: table/schema/alias-column fragments, case rules, qualified insertion, and requested do example.');
+// Explorer SQL templates: engine quoting, generated columns skipped, PK-only WHERE, `?` placeholders.
+const {tableSql}=require('../dbworkbench/static/sql-completion.js');
+const odd={schema:'main',name:'odd`"t',primaryKey:['id'],columns:[{name:'id',type:'integer'},{name:'na`me',type:'text'},{name:'total',type:'int',generated:true}]};
+const my=tableSql('mariadb',odd),pgt=tableSql('postgres',odd);
+assert.equal(my.qualified,'`main`.`odd``"t`');assert.equal(pgt.qualified,'"main"."odd`""t"');
+assert.equal(my.select,'SELECT `id`, `na``me`, `total`\nFROM `main`.`odd``"t`');
+assert.equal(my.count,'SELECT COUNT(*) FROM `main`.`odd``"t`');
+assert.equal(my.insert,'INSERT INTO `main`.`odd``"t` (`id`, `na``me`)\nVALUES (?, ?)');
+assert.equal(my.update,'UPDATE `main`.`odd``"t`\nSET `na``me` = ?\nWHERE `id` = ?');
+assert.equal(pgt.delete,'DELETE FROM "main"."odd`""t"\nWHERE "id" = ?');
+const nokey=tableSql('postgres',{schema:'s',name:'log',columns:[{name:'a'},{name:'b'}]});
+assert.equal(nokey.delete,'DELETE FROM "s"."log"\nWHERE "a" = ? AND "b" = ?','no PK: every column identifies the row');
+const bare=tableSql('mariadb',{schema:'s',name:'t'});assert.equal(bare.select,'SELECT *\nFROM `s`.`t`');assert.equal(bare.insert,null);assert.equal(bare.update,null);assert.equal(bare.delete,null);
+assert.equal(tableSql('mariadb',{schema:'s',name:'k',primaryKey:['id'],columns:[{name:'id'}]}).update,null,'nothing to SET when only the key exists');
+console.log('Contains completion checks passed: table/schema/alias-column fragments, case rules, qualified insertion, requested do example, and explorer SQL templates.');
 
 // Engine profiles are shared with server prompt and AST policy.
 assert(get('SELECT QUO',{index}).some(s=>s.label==='QUOTE'));
