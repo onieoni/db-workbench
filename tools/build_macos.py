@@ -33,6 +33,28 @@ def stage_assets(root, output):
         shutil.copyfile(source, output / source.name)
 
 
+BUNDLE_ID = 'com.onieoni.dbworkbench'
+
+
+def codesign_args(identity=None, keychain=None):
+    """codesign flags for a fixed identity (DBW_CODESIGN_IDENTITY: certificate name or SHA-1), else ad-hoc.
+
+    A fixed self-signed certificate gives every build the same designated requirement
+    (identifier + certificate leaf), so macOS Keychain keeps the user's "Always Allow" across updates;
+    ad-hoc signatures change with every build. The certificate does not make the app trusted by Gatekeeper.
+    """
+    identity = identity if identity is not None else os.environ.get('DBW_CODESIGN_IDENTITY', '').strip()
+    keychain = keychain if keychain is not None else os.environ.get('DBW_CODESIGN_KEYCHAIN', '').strip()
+    args = ['codesign', '--force', '--sign', identity or '-']
+    if identity and keychain:
+        args += ['--keychain', keychain]
+    return args
+
+
+def sign(path, identifier=None):
+    run(codesign_args() + (['--identifier', identifier] if identifier else []) + [path])
+
+
 def run(args, **kwargs):
     subprocess.run([str(arg) for arg in args], check=True, **kwargs)
 
@@ -100,13 +122,15 @@ def build(output, app_only=False):
         run(['xcrun', 'swiftc', '-module-cache-path', work / 'swift-cache', '-target', arch + '-apple-macos14.0',
              '-O', '-framework', 'AppKit', ROOT / 'tools/macos/UpdateCore.swift',
              ROOT / 'tools/macos/UpdateHelper.swift', '-o', resources / 'UpdateHelper'])
-        run(['codesign', '--force', '--sign', '-', resources / 'UpdateHelper'])
+        sign(resources / 'UpdateHelper', BUNDLE_ID + '.updatehelper')
+        # The backend process reads saved DB passwords from the Keychain, so it needs the stable identity too.
+        sign(resources / 'backend/db-workbench-server', BUNDLE_ID + '.backend')
         iconset = stage / 'AppIcon.iconset'
         run(['xcrun', 'swift', '-module-cache-path', work / 'swift-cache', ROOT / 'tools/macos/icon.swift', iconset])
         run(['iconutil', '-c', 'icns', iconset, '-o', resources / 'AppIcon.icns'])
         minimum = minimum_macos(app, arch)
         info = {'CFBundleName': 'DB Workbench', 'CFBundleDisplayName': 'DB Workbench',
-                'CFBundleIdentifier': 'com.onieoni.dbworkbench', 'CFBundleExecutable': 'DBWorkbench',
+                'CFBundleIdentifier': BUNDLE_ID, 'CFBundleExecutable': 'DBWorkbench',
                 'CFBundlePackageType': 'APPL', 'CFBundleShortVersionString': version,
                 'CFBundleVersion': version, 'CFBundleIconFile': 'AppIcon', 'LSMinimumSystemVersion': minimum,
                 'NSHighResolutionCapable': True, 'NSPrincipalClass': 'NSApplication',
@@ -117,7 +141,8 @@ def build(output, app_only=False):
         (resources / 'INSTALL.txt').write_text(installation)
         (resources / 'BUILD-INFO.txt').write_text('Version: ' + version + '\nArchitecture: ' + arch
             + '\nMinimum macOS: ' + minimum + '\nPython: ' + platform.python_version()
-            + '\nSigning: ad-hoc; not notarized\n')
+            + '\nSigning: ' + ('fixed self-signed certificate (' + os.environ['DBW_CODESIGN_IDENTITY'].strip() + ')'
+                                if os.environ.get('DBW_CODESIGN_IDENTITY', '').strip() else 'ad-hoc') + '; not notarized\n')
         notices = ['DB Workbench bundles Python and the following third-party packages.\n']
         for dist in sorted(metadata.distributions(), key=lambda d: d.metadata['Name'].lower()):
             if dist.metadata['Name'].lower() in {'pip', 'pyinstaller', 'pyinstaller-hooks-contrib', 'altgraph', 'macholib', 'packaging', 'setuptools'}:
@@ -131,7 +156,7 @@ def build(output, app_only=False):
             notices.append('\nPython\n' + python_license.read_text())
         (resources / 'THIRD_PARTY_NOTICES.txt').write_text('\n'.join(notices))
         # PyInstaller signs its Mach-O dependencies. Seal the assembled app last.
-        run(['codesign', '--force', '--sign', '-', app])
+        sign(app)
         run(['codesign', '--verify', '--deep', '--strict', app])
         destination = output / app.name
         if destination.exists():

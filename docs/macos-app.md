@@ -6,7 +6,11 @@
 
 - DMG를 열고 `DB Workbench.app`을 Applications 폴더에 복사한다. 디스크 이미지를 추출한 뒤 복사한 앱을 실행한다.
 - 2026-10-12 로컬 산출물은 Apple Silicon, macOS 26 이상이다. macOS 26.6.2에서 확인했다. `Info.plist`의 최소 버전은 내장 Mach-O 파일의 실제 배포 대상 중 가장 높은 값이다. 이전 macOS·Intel 지원은 호환 Python/라이브러리로 별도 빌드·검증해야 한다.
-- Developer ID 인증서가 없는 ad-hoc 서명이다. Apple 공증은 하지 않았다. 경고가 나오면 출처를 확인한 후 시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기를 사용할 수 있다. 시스템 보안 정책을 전역으로 해제하지 않는다.
+- 릴리스(0.4.0부터)는 고정된 **자체 서명 코드 서명 인증서** "DB Workbench Code Signing"으로 앱·백엔드(`Resources/backend/db-workbench-server`)·업데이트 도우미를 서명한다. 빌드마다 서명 요구 조건(식별자 + 인증서)이 같아서, macOS 키체인이 저장된 DB 비밀번호에 준 "항상 허용"을 업데이트 후에도 유지한다. 키체인을 읽는 프로세스는 백엔드라서 백엔드에도 고정 식별자 `com.onieoni.dbworkbench.backend`로 서명한다. 처음 이 서명으로 바뀐 버전에서는 기존 항목에 대해 한 번 더 허용해야 할 수 있다.
+  - 인증서 비밀 키(.p12)와 암호는 만든 사람의 `~/.db-workbench-signing/`(본인만 읽기)과 GitHub 저장소 비밀값 `DBW_CODESIGN_P12`, `DBW_CODESIGN_P12_PASSWORD`에만 있다. 저장소·앱 데이터에는 넣지 않는다. 비밀값이 없으면 릴리스 빌드는 이전처럼 ad-hoc 서명으로 진행한다.
+  - 인증서를 바꾸면 서명 신원이 바뀌어 사용자에게 키체인 허용을 다시 묻는다. 만료(2036-10) 전에는 교체하지 않는다.
+  - 로컬 빌드에서 같은 서명을 쓰려면 .p12를 임시 키체인에 가져와 검색 목록에 잠시 추가한 뒤 `DBW_CODESIGN_IDENTITY`(인증서 SHA-1 또는 이름)와 `DBW_CODESIGN_KEYCHAIN`을 지정해 `tools/build_macos.py`를 실행한다. 지정하지 않으면 ad-hoc 서명이다.
+- 자체 서명 인증서는 Apple이 신뢰하는 인증서가 아니어서 Gatekeeper 경고는 ad-hoc과 같다. Apple 공증은 하지 않았다. 경고가 나오면 출처를 확인한 후 시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기를 사용할 수 있다. 시스템 보안 정책을 전역으로 해제하지 않는다.
 - 기본 데이터는 `~/.db-workbench`에 유지된다. `DB_WORKBENCH_HOME` 환경변수로 별도 위치를 사용할 수 있다. 기존 터미널 서버는 먼저 종료한다. 앱·CLI 모두 데이터 폴더별 파일 잠금을 사용한다. 이전 버전의 서버는 이 잠금을 모를 수 있으므로 반드시 수동 종료한다.
 - 앱 메뉴의 ⌘Q 또는 창 닫기를 누르면 종료 여부를 확인한다. 실행 중인 HTTP 요청을 마친 뒤 서버를 닫는다. DB/AI 요청이 진행 중이면 잠시 기다릴 수 있다. 메모리 비밀번호는 재실행 후 다시 입력해야 한다. 강제 종료 중 DB 작업의 결과는 실제 상태를 확인하고 재시도한다.
 - Codex/Claude CLI·로그인은 각 Mac에 필요하다. 기본 CLI 검색 위치는 `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, `~/.npm-global/bin`과 상속한 PATH다. 사용자 셸 시작 파일은 실행하지 않는다. Node 기반 CLI에는 로컬 Node 실행 환경도 필요하다.

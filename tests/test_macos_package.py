@@ -1,5 +1,7 @@
 import tempfile
+import os
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 
@@ -20,6 +22,16 @@ Load command 2
           sdk 12.0
 '''
         self.assertEqual(deployment_versions(commands), [(26, 0), (11, 0)])
+    def test_codesign_uses_a_fixed_identity_when_configured(self):
+        from tools.build_macos import codesign_args
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('DBW_CODESIGN_IDENTITY', None); os.environ.pop('DBW_CODESIGN_KEYCHAIN', None)
+            self.assertEqual(codesign_args(), ['codesign', '--force', '--sign', '-'], 'ad-hoc without a configured identity')
+        self.assertEqual(codesign_args('DB Workbench Code Signing', '/tmp/k.keychain-db'),
+                         ['codesign', '--force', '--sign', 'DB Workbench Code Signing', '--keychain', '/tmp/k.keychain-db'])
+        with patch.dict(os.environ, {'DBW_CODESIGN_IDENTITY': ' ABC123 ', 'DBW_CODESIGN_KEYCHAIN': ''}):
+            self.assertEqual(codesign_args(), ['codesign', '--force', '--sign', 'ABC123'])
+
     def test_assets_exclude_local_state_and_documents(self):
         from tools.build_macos import stage_assets
         with tempfile.TemporaryDirectory() as directory:

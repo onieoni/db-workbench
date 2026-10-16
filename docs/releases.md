@@ -11,6 +11,8 @@ Development branch pushes run CI; they do not create app releases. The private G
 5. Wait for the Release workflow. It reruns offline tests/browser checks, verifies tag/version match and ancestry in `origin/release`, builds the allowlisted source archive and native app, runs packaged lifecycle/transaction/archive validation, creates a draft, uploads source ZIP/SHA256SUMS and native ZIP/checksum, then publishes it as latest. Repository visibility stays private.
 6. Check the release files and a previous client version’s update status. Existing clients check at startup/every four hours or manually.
 
+Native app signing: when the repository secrets `DBW_CODESIGN_P12` and `DBW_CODESIGN_P12_PASSWORD` exist, the Release workflow imports the fixed self-signed certificate "DB Workbench Code Signing" into a temporary keychain and signs the app, backend and update helper with it, so macOS Keychain approvals survive updates. Without them the build is ad-hoc. Keep the same certificate across releases; replacing it makes users approve Keychain access again. See [macOS packaging](macos-app.md).
+
 CI uses pinned official Actions and pinned Python/Playwright dependencies; it does not call company DBs or live AI CLIs. GitHub Actions private-repository usage is subject to the account’s included minutes/storage. No extra hosting subscription is configured.
 
 ## Failed publication
