@@ -43,6 +43,11 @@ class PagingTests(unittest.TestCase):
         response=self.app.action(self.cid,'execute',{'input':'SELECT id FROM main.n ORDER BY id','inputType':'sql'})
         self.assertIn('501',response['sql']);self.assertEqual(response['pageSql'],'SELECT id FROM main.n ORDER BY id')
 
+    def test_plain_single_table_reads_report_their_source_table(self):
+        self.assertEqual(self.page(0)['source'],{'schema':'main','table':'n'})
+        for sql in ('SELECT id AS x FROM main.n','SELECT COUNT(*) FROM main.n','SELECT a.id FROM main.n a JOIN main.n b ON a.id=b.id'):
+            with self.subTest(sql=sql):self.assertNotIn('source',self.app.action(self.cid,'query',{'sql':sql}))
+
     def test_invalid_offsets_and_writes_rejected(self):
         for offset in (-500,250,'500',True,100500):
             with self.subTest(offset=offset),self.assertRaisesRegex(ValueError,'500행 단위'):self.page(offset)

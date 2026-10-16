@@ -46,6 +46,13 @@ const ResultGrid=(()=>{
       this.commit({...this.snap(),edits:next});
     }
     addRow(){this.commit({...this.snap(),added:this.added+1});return this.rows()-1;}
+    // New rows copying the current (draft) values of `rows`, except `skip` columns (the key) — one undo step.
+    duplicate(rows,skip=new Set()){
+      const valid=[...new Set(rows)].filter(r=>Number.isInteger(r)&&r>=0&&r<this.rows()&&!this.deleted.has(r)).sort((a,b)=>a-b);if(!valid.length)return [];
+      const next=new Map(this.edits),start=this.rows();
+      valid.forEach((r,i)=>this.columns.forEach((name,c)=>{const v=this.value(r,c);if(this.meta.has(name)&&!skip.has(name)&&v!==undefined)next.set((start+i)+':'+c,v);}));
+      this.commit({...this.snap(),edits:next,added:this.added+valid.length});return valid.map((_,i)=>start+i);
+    }
     toggleDelete(rows){
       const valid=rows.filter(r=>Number.isInteger(r)&&r>=0&&r<this.rows());if(!valid.length)return;
       const next=new Set(this.deleted),restore=valid.every(r=>next.has(r));for(const r of valid){if(restore)next.delete(r);else next.add(r);}
@@ -130,6 +137,8 @@ const ResultGrid=(()=>{
     function selectRows(first,last){if(blocked()||!cells.length||!columns.length)return;finish();model.anchor={r:first,c:0};model.focus={r:last,c:columns.length-1};paint();cells[last][0].focus({preventScroll:true});}
     function select(r,c,extend=false){if(!cells.length)return;model.focus={r:Math.max(0,Math.min(r,cells.length-1)),c:Math.max(0,Math.min(c,columns.length-1))};if(!extend)model.anchor={...model.focus};paint();cells[model.focus.r][model.focus.c].focus({preventScroll:true});cells[model.focus.r][model.focus.c].scrollIntoView({block:'nearest',inline:'nearest'});}
     function paint(){
+      // Undo/redo of added or duplicated rows changes the row count: rebuild the table instead of leaving stale rows.
+      if(model.rows()!==cells.length){render(root,result,tab,options);return;}
       const area=range();
       for(let r=0;r<cells.length;r++){const tr=body.children[r],h=tr.firstElementChild;const selected=r>=area.r1&&r<=area.r2&&area.c1===0&&area.c2===columns.length-1;h.classList.toggle('grid-selected',selected);h.setAttribute('aria-selected',String(selected));tr.classList.toggle('grid-deleted',model.deleted.has(r));}
       cells.forEach((row,r)=>row.forEach((td,c)=>{
@@ -190,6 +199,7 @@ const ResultGrid=(()=>{
     });
     function selectedRows(){const a=range(),rows=[];for(let r=a.r1;r<=a.r2;r++)rows.push(r);return rows;}
     function addRow(){if(!editable())return;const r=model.addRow();render(root,result,tab,options);root.gridSelect?.(r,Math.max(0,columns.findIndex(n=>model.meta.has(n))));}
+    function duplicateRows(rows){if(!editable())return;const added=model.duplicate(rows,new Set(edit.primaryKey||[]));if(!added.length)return;render(root,result,tab,options);root.gridSelect?.(added[0],Math.max(0,columns.findIndex(n=>model.meta.has(n))));}
     function toggleDelete(rows=selectedRows()){if(!editable())return;model.toggleDelete(rows);}
     let menu=null;const closeMenu=()=>{menu?.remove();menu=null;};
     body.addEventListener('contextmenu',e=>{
@@ -201,17 +211,24 @@ const ResultGrid=(()=>{
         const v=model.base[r][c],shown=v===null?'NULL':v.length>24?v.slice(0,24)+'…':v;
         items.push([v===null?'NULL인 행만 보기':'이 값으로 필터 (= '+shown+')',()=>options.filterValue(c,v,false)],[v===null?'NULL 아닌 행만 보기':'이 값 제외 (≠ '+shown+')',()=>options.filterValue(c,v,true)]);
       }
+      if(options.references&&r<model.base.length)items.push(...options.references(model.base[r]));
+      if(options.record)items.push(['레코드로 보기',()=>options.record(r)]);
       let rows=[];
       if(editable()){
         const a=range();if(r<a.r1||r>a.r2)selectRows(r,r);rows=selectedRows();const restore=rows.every(x=>model.deleted.has(x));
         items.push([restore?'삭제 취소':rows.length>1?rows.length+'개 행 삭제':'행 삭제',()=>toggleDelete(rows)],['새 행 추가',()=>addRow()]);
+        if(!restore)items.push([(rows.length>1?rows.length+'개 ':'')+'행 복제 (기본키 제외)',()=>duplicateRows(rows)]);
       }
       if(!items.length)return;e.preventDefault();finish();closeMenu();
       menu=el('div',undefined,'grid-context-menu');menu.setAttribute('role','menu');menu.style.left=e.clientX+'px';menu.style.top=e.clientY+'px';
       for(const [label,fn] of items){
         const item=el('button',label);item.type='button';item.setAttribute('role','menuitem');item.onclick=()=>{closeMenu();try{fn();paint();}catch(err){options.notice(err.message,true);}};menu.append(item);}
-      document.body.append(menu);menu.firstElementChild.focus();
-      menu.onkeydown=ev=>{if(ev.key==='Escape'){ev.preventDefault();closeMenu();cells[r]?.[0]?.focus();}};
+      document.body.append(menu);
+      const box=menu.getBoundingClientRect();if(box.bottom>innerHeight)menu.style.top=Math.max(0,innerHeight-box.height-4)+'px';if(box.right>innerWidth)menu.style.left=Math.max(0,innerWidth-box.width-4)+'px';
+      menu.firstElementChild.focus();
+      menu.onkeydown=ev=>{if(ev.key==='Escape'){ev.preventDefault();closeMenu();cells[r]?.[0]?.focus();return;}
+        const list=[...menu.children],i=list.indexOf(document.activeElement),to={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:list.length-1}[ev.key];
+        if(to!==undefined){ev.preventDefault();list[(to+list.length)%list.length].focus();}};
       setTimeout(()=>document.addEventListener('pointerdown',ev=>{if(menu&&!menu.contains(ev.target))closeMenu();},{once:true}));
     });
     root.gridSelect=(r,c)=>select(r,c);root.gridFinish=()=>finish();root.gridUpdate=paint;paint();

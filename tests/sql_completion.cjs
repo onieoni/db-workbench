@@ -163,9 +163,9 @@ const orders={schema:'s',name:'orders',primaryKey:['id'],columns:[{name:'id'}],i
 const info=tableInfo(items,[items,orders]);
 assert.deepEqual(info.columns.map(c=>[c.position,c.name,c.primaryKey]),[[1,'tenant',true],[2,'id',true],[3,'order_id',false]]);
 assert.deepEqual(info.indexes.map(i=>[i.name,i.primary,i.unique,i.columns.join(',')]),[['PRIMARY',true,true,'tenant,id'],['ix_order',false,false,'order_id']]);
-assert.deepEqual(info.foreignKeys,[{target:'s.orders',pairs:[['tenant','tenant'],['order_id','id']]}]);assert.deepEqual(info.referencedBy,[]);
+assert.deepEqual(info.foreignKeys,[{target:'s.orders',schema:'s',table:'orders',pairs:[['tenant','tenant'],['order_id','id']]}]);assert.deepEqual(info.referencedBy,[]);
 const back=tableInfo(orders,[items,orders]);
-assert.deepEqual(back.referencedBy,[{source:'s.items',pairs:[['tenant','tenant'],['order_id','id']]}]);
+assert.deepEqual(back.referencedBy,[{source:'s.items',schema:'s',table:'items',pairs:[['tenant','tenant'],['order_id','id']]}]);
 assert.deepEqual(back.indexes.map(i=>[i.name,i.primary,i.unique]),[['orders_pkey',true,true],['orders_note',false,false]]);
 assert.deepEqual(tableInfo({schema:'s',name:'bare'},[]),{columns:[],indexes:[],foreignKeys:[],referencedBy:[]});
 console.log('Contains completion checks passed: table/schema/alias-column fragments, case rules, qualified insertion, requested do example, explorer SQL templates, and table properties.');

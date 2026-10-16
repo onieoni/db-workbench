@@ -170,12 +170,12 @@
       item.unique=row.indexdef?/\bUNIQUE\b/i.test(row.indexdef):String(row.non_unique)==='0';indexes.set(name,item);
     }
     for(const row of table.foreignKeys||[]){
-      const key=row.referenced_table_schema+'.'+row.referenced_table_name,item=fks.get(key)||{target:key,pairs:[]};
+      const key=row.referenced_table_schema+'.'+row.referenced_table_name,item=fks.get(key)||{target:key,schema:row.referenced_table_schema,table:row.referenced_table_name,pairs:[]};
       item.pairs.push([row.column_name,row.referenced_column_name]);fks.set(key,item);
     }
     for(const other of tables||[])for(const row of other.foreignKeys||[]){
       if(row.referenced_table_schema!==table.schema||row.referenced_table_name!==table.name)continue;
-      const key=other.schema+'.'+other.name,item=incoming.get(key)||{source:key,pairs:[]};
+      const key=other.schema+'.'+other.name,item=incoming.get(key)||{source:key,schema:other.schema,table:other.name,pairs:[]};
       item.pairs.push([row.column_name,row.referenced_column_name]);incoming.set(key,item);
     }
     return {

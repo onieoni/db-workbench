@@ -383,3 +383,6 @@ main:has(#workspace:not([hidden]) #tab-query:not([hidden])){padding-bottom:0}mai
 .table-dialog-tabs button{border:0;border-radius:0;background:none;padding:8px 0 10px;color:var(--muted);font-size:12px}.table-dialog-tabs button.active{border-bottom:2px solid var(--green);color:var(--green);font-weight:700}
 .table-dialog-panel .table-wrap{max-height:55vh}.table-dialog-panel td{max-width:360px}
 .count-rows{font-size:11px;padding:2px 6px;margin-left:4px}
+#record-dialog{width:min(820px,92vw)}.record-body{max-height:60vh;overflow:auto}.record-body table{white-space:normal}
+.record-body th{position:static;width:30%;text-align:right;color:var(--muted);vertical-align:top;font-weight:600}.record-body td{max-width:none;white-space:pre-wrap;overflow-wrap:anywhere;font-family:'SFMono-Regular',Consolas,monospace}
+.record-body td.record-edited{background:#3a3524}

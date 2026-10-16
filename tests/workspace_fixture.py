@@ -36,6 +36,8 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         conn.execute('CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT, amount INTEGER)')
         conn.executemany('INSERT INTO orders VALUES (?,?,?)',[(i,'고객 '+str(i),i*1000) for i in range(1,151)])
         conn.execute('CREATE TABLE empty_table (id INTEGER PRIMARY KEY)')
+        conn.execute('CREATE TABLE order_lines (id INTEGER PRIMARY KEY, order_id INTEGER, item TEXT)')
+        conn.executemany('INSERT INTO order_lines VALUES (?,?,?)',[(1,2,'펜'),(2,2,'노트'),(3,5,'가방'),(4,None,'샘플')])
         conn.execute('CREATE TABLE domain_master (domain_id INTEGER, domain_name TEXT, domain_alias TEXT)')
         conn.execute("INSERT INTO domain_master VALUES (52,'aT','aT_2026'),(53,'bT','bT_2026')")
         conn.execute('CREATE TABLE genai (domain_id INTEGER, label TEXT)')
@@ -48,6 +50,9 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
     schema={'collectedAt':'2026-10-06T12:00:00+09:00','tables':[
         dict(schema='main',name='orders',primaryKey=['id'],columns=[dict(name='id',type='integer',nullable=False),dict(name='customer',type='text',nullable=True),dict(name='amount',type='integer',nullable=True)]),
         dict(schema='main',name='empty_table',primaryKey=['id'],columns=[dict(name='id',type='integer',nullable=False)])]}
+    if '--fk' in sys.argv:
+        schema['tables'].append(dict(schema='main',name='order_lines',primaryKey=['id'],columns=[dict(name='id',type='integer',nullable=False),dict(name='order_id',type='integer',nullable=True),dict(name='item',type='text',nullable=True)],
+            foreignKeys=[dict(table_schema='main',table_name='order_lines',column_name='order_id',referenced_table_schema='main',referenced_table_name='orders',referenced_column_name='id')]))
     if '--lookups' in sys.argv:
         schema['tables'] += [dict(schema='main',name='domain_master',primaryKey=['domain_id'],columns=[dict(name=n,type='integer' if n=='domain_id' else 'text',nullable=False) for n in ('domain_id','domain_name','domain_alias')]),dict(schema='main',name='genai',primaryKey=[],columns=[dict(name='domain_id',type='integer',nullable=False),dict(name='label',type='text',nullable=True)])]
     def write_ddl(cid,data):

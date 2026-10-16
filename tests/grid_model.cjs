@@ -25,4 +25,9 @@ g.toggleDelete([n]);assert.deepEqual(g.rowOps().inserts,[],'deleting a new row d
 g.toggleDelete([1]);assert.deepEqual(g.rowOps().deletes,[],'toggle restores');g.undo();assert.deepEqual(g.rowOps().deletes,[1]);
 g.undo();assert.equal(g.added,1);assert.deepEqual(g.rowOps().inserts,[{values:[]}],'undo removes typed values first');g.undo();assert.equal(g.added,0);g.redo();assert.equal(g.added,1);
 g.discard();assert.equal(g.dirty(),0);assert.equal(g.rows(),2);
+// Duplicate: copies draft values except skipped (key) columns into new rows, as one undo step.
+const dup=new Draft([['1','a',null],['2','b','x']],columns,editable);dup.set([{r:1,c:1,value:'edited'}]);
+assert.deepEqual(dup.duplicate([1,0,1],new Set(['id'])),[2,3]);assert.equal(dup.rows(),4);
+assert.deepEqual(dup.rowOps().inserts,[{values:[{column:'name',value:'a',isNull:false},{column:'optional',value:'',isNull:true}]},{values:[{column:'name',value:'edited',isNull:false},{column:'optional',value:'x',isNull:false}]}]);
+dup.undo();assert.equal(dup.rows(),2);assert.equal(dup.value(1,1),'edited');dup.toggleDelete([0]);assert.deepEqual(dup.duplicate([0]),[],'deleted rows are not duplicated');
 console.log('Grid model: atomic paste validation, exact values, undo/redo, NULL/empty, TSV roundtrip and row delete/add passed');

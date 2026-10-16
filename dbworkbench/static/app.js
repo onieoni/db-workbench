@@ -132,7 +132,7 @@ async function selectConnection(id){
 function renderDetail(){requestProgressGeneration++;clearTimeout(requestProgressPoll);clearInterval(requestProgressTimer);clearTimeout(requestProgressDismiss);requestProgressTimer=null;$('request-progress').hidden=true;const d=state.detail,c=d.connection;$('welcome').hidden=true;$('workspace').hidden=false;$('connection-title').textContent=c.name;$('connection-meta').replaceChildren(node('span',envNames[c.environment]||c.environment,'badge '+c.environment),document.createTextNode('  '+(c.engine==='postgres'?'PostgreSQL':'MariaDB')+'  ·  '+c.host+':'+c.port+' / '+(c.database||'기본 DB 미지정')));$('write-status').textContent=c.allowWrites?'변경 허용 · 적용 전 확인':'읽기 전용';$('request-input').value='';resizeRequestInput();state.selectedTable=null;const _dc=c.id,_dr=c.revision;for(const tab of state.resultTabs){if(tab.connectionId===_dc&&tab.connectionRevision!==_dr&&tab.response?.result?.edit){delete tab.response.result.edit;tab.editStale=true;}}state.activeResultId=[...state.resultTabs].reverse().find(t=>t.connectionId===_dc)?.id||null;resetOutput();renderResultTabs();$('table-sidebar').hidden=false;renderRequestHistory();renderAnalysis(true);renderSchema();renderSources();renderNotes();renderHistory();syncConversation();applyPermissions();}
 function renderTable(target,data,tab=null){
   target.gridFinish?.();target.gridUpdate=null;target.gridFinish=null;
-  if(tab&&data.rows?.length){ResultGrid.render(target,data,tab,{sort:sortable(tab)?column=>sortResult(tab,column):null,filterValue:sortable(tab)&&!data.explain?(column,value,exclude)=>filterByValue(tab,data,column,value,exclude):null,canEdit:()=>tab.connectionId===state.active&&tab.connectionRevision===state.detail?.connection.revision&&state.detail?.connection.allowWrites&&!tab.editStale,blocked:()=>state.busy||state.loadingConnection,notice,preview:previewGrid});return;}
+  if(tab&&data.rows?.length){ResultGrid.render(target,data,tab,{sort:sortable(tab)?column=>sortResult(tab,column):null,filterValue:sortable(tab)&&!data.explain?(column,value,exclude)=>filterByValue(tab,data,column,value,exclude):null,references:data.source?row=>referenceItems(tab,data,row):null,record:r=>showRecord(tab,r),canEdit:()=>tab.connectionId===state.active&&tab.connectionRevision===state.detail?.connection.revision&&state.detail?.connection.allowWrites&&!tab.editStale,blocked:()=>state.busy||state.loadingConnection,notice,preview:previewGrid});return;}
   target.replaceChildren();
   if(!data.columns?.length){empty(target,data.rowCount?'결과 '+data.rowCount+'행':'조회 결과가 없습니다.');return;}
   const table=node('table'),thead=node('thead'),head=node('tr');
@@ -177,6 +177,38 @@ function requery(tab,{sort,filter},message){
     notice(filter?'필터를 적용했습니다: '+page.rowCount+(page.truncated?'행 이상':'행'):'');
   });
 }
+// FK navigation from a plain single-table result row (server-detected `source`): opens the referenced rows, or the
+// rows referencing this one, as a normal validated SQL request in a new tab. Values are the row as read from the DB.
+function referenceItems(tab,data,row){
+  const tables=state.detail?.schema?.tables||[],table=tables.find(t=>t.schema===data.source.schema&&t.name===data.source.table);
+  if(!table||tab.connectionId!==state.active)return [];
+  const engine=state.detail.connection.engine,q=n=>SqlCompletion.quoteIdent(engine,n),names=data.columns.map(c=>typeof c==='string'?c:c.name),info=SqlCompletion.tableInfo(table,tables);
+  const where=pairs=>{const parts=[];for(const [column,value] of pairs){const i=names.indexOf(value);if(i<0||row[i]===null||row[i]===undefined)return null;parts.push(q(column)+' = '+SqlCompletion.sqlString(engine,row[i]));}return parts.join(' AND ');};
+  const open=(schema,name,cond)=>()=>openSqlTab('SELECT *\nFROM '+q(schema)+'.'+q(name)+'\nWHERE '+cond);
+  const items=[];
+  for(const fk of info.foreignKeys){const cond=where(fk.pairs.map(([local,remote])=>[remote,local]));if(cond)items.push(['참조 행 열기 → '+fk.target+' ('+fk.pairs.map(p=>p[0]).join(', ')+')',open(fk.schema,fk.table,cond)]);}
+  for(const ref of info.referencedBy){const cond=where(ref.pairs);if(cond)items.push(['이 행을 참조하는 행 → '+ref.source+' ('+ref.pairs.map(p=>p[0]).join(', ')+')',open(ref.schema,ref.table,cond)]);}
+  return items.slice(0,8);
+}
+function openSqlTab(sql){if(state.busy||state.loadingConnection)return;return performRequest($('run-request'),'execute',{input:sql,provider:$('provider').value,inputType:'sql',connectionRevision:state.detail.connection.revision,contextRequestId:null,viewContext:null});}
+// Record view: one row as column/value pairs (DBeaver's record mode), using the grid's current draft values.
+let recordView=null;
+function showRecord(tab,r){
+  const grid=tab.grid,data=tab.response?.result;if(!grid||!data)return;recordView={tab,r};
+  const names=data.columns.map(c=>typeof c==='string'?c:c.name),body=$('record-body'),table=node('table');
+  for(const [c,name] of names.entries()){const v=grid.value(r,c),tr=node('tr'),th=node('th',name),td=node('td',v===undefined?'(기본값)':v===null?'NULL':v);th.scope='row';
+    if(v===null||v===undefined)td.className='muted';if(grid.edits.has(r+':'+c))td.classList.add('record-edited');tr.append(th,td);table.append(tr);}
+  body.replaceChildren(table);$('record-title').textContent=(tab.title||'결과')+' · '+(grid.isAdded(r)?'새 행 '+(r-grid.base.length+1):(r+1)+'행');
+  $('record-meta').textContent=(r+1)+' / '+grid.rows()+(grid.deleted.has(r)?' · 삭제 예정':'')+([...grid.edits.keys()].some(k=>k.startsWith(r+':'))?' · 저장하지 않은 변경 포함':'');
+  $('record-prev').disabled=r<=0;$('record-next').disabled=r>=grid.rows()-1;
+  if(!$('record-dialog').open)$('record-dialog').showModal();
+}
+$('record-prev').onclick=()=>recordView&&showRecord(recordView.tab,recordView.r-1);
+$('record-next').onclick=()=>recordView&&showRecord(recordView.tab,recordView.r+1);
+$('record-dialog').addEventListener('keydown',e=>{if(!recordView||e.target.closest('button'))return;if(e.key==='ArrowUp'||e.key==='ArrowLeft'){if(!$('record-prev').disabled){e.preventDefault();$('record-prev').click();}}else if(e.key==='ArrowDown'||e.key==='ArrowRight'){if(!$('record-next').disabled){e.preventDefault();$('record-next').click();}}});
+$('record-dialog').addEventListener('close',()=>{const view=recordView;recordView=null;if(view&&activeResult()===view.tab)$('results').gridSelect?.(Math.min(view.r,view.tab.grid.rows()-1),0);});
+$('record-copy').onclick=async()=>{const {tab,r}=recordView||{};if(!tab)return;const names=tab.response.result.columns.map(c=>typeof c==='string'?c:c.name);
+  const text=ResultGrid.formatTSV(names.map((n,c)=>[n,tab.grid.value(r,c)??'']));try{await navigator.clipboard.writeText(text);notice('레코드를 복사했습니다.');}catch{notice('클립보드를 쓸 수 없습니다.',true);}};
 function filterByValue(tab,data,column,value,exclude){
   const engine=state.detail.connection.engine,name=data.columns[column],col=SqlCompletion.quoteIdent(engine,typeof name==='string'?name:name.name);
   const cond=value===null?col+(exclude?' IS NOT NULL':' IS NULL'):col+(exclude?' <> ':' = ')+SqlCompletion.sqlString(engine,value);

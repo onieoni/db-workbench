@@ -100,6 +100,19 @@ MAX_OFFSET=100000
 EXPORT_TIMEOUT=300
 EXPORT_MAX_ROWS=1000000
 
+def result_source(c,qualified):
+    """The table behind a plain single-table read (all result columns are that table's columns), else None.
+    The browser uses it to follow FK references from a result row."""
+    try:tree=sqlglot.parse_one(qualified,read='mysql' if c['engine']=='mariadb' else 'postgres')
+    except Exception:return None
+    if not isinstance(tree,exp.Select) or any(tree.args.get(k) for k in ('with','with_','joins','group','having','distinct','qualify')):return None
+    if any(isinstance(n,(exp.Subquery,exp.Union,exp.AggFunc,exp.Window)) for n in tree.walk()):return None
+    tables=list(tree.find_all(exp.Table))
+    if len(tables)!=1 or not tables[0].db or tables[0].db not in c.get('allowedSchemas',[]):return None
+    # Aliased projections are exp.Alias, so result names equal table column names here.
+    if not all(isinstance(e,exp.Star) or isinstance(e,exp.Column) and e.table in ('',tables[0].alias_or_name) for e in tree.expressions):return None
+    return {'schema':tables[0].db,'table':tables[0].name}
+
 def stream_cursor(conn,engine):
     # Unbuffered (MariaDB) / server-side (PostgreSQL) cursors keep a large export out of app memory.
     if engine=='mariadb' and isinstance(conn,pymysql.connections.Connection):return conn.cursor(pymysql.cursors.SSCursor)
@@ -297,6 +310,8 @@ class Database:
             self._runtime(cid,c,conn)
             with self._cancellable(cid,c,conn):qualified=qualify_read(conn,c,p);r=fetch(conn,qualified,offset=offset)
         r['rows']=r['rows'][:500]
+        source=result_source(c,qualified)
+        if source:r['source']=source
         # A filtered tab's follow-up questions refer to the filtered read, not the original SQL.
         if filter is not None:r['viewSql']=sql
         # Editing is optional: absent/stale metadata must never break a successful read.
