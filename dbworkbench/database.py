@@ -198,9 +198,11 @@ class Database:
         thread_id=getattr(conn,'thread_id',None)
         item={'engine':c['engine'],'conn':conn,'threadId':thread_id() if c['engine']=='mariadb' and callable(thread_id) else None,'lock':threading.Lock(),'done':False,'cancelled':False}
         with self.running_lock:self.running.setdefault(cid,[]).append(item)
-        try:yield
+        try:yield item
         except Exception as e:
-            if item['cancelled']:raise ValueError('사용자가 조회를 취소했습니다.') from e
+            # Only a driver error after a cancel is the cancellation; the app's own errors (e.g. the export row
+            # limit) keep their message even when a cancel arrived meanwhile.
+            if item['cancelled'] and not isinstance(e,ValueError):raise ValueError('사용자가 조회를 취소했습니다.') from e
             raise
         finally:
             with item['lock']:item['done']=True
@@ -335,12 +337,15 @@ class Database:
         stats=stats if stats is not None else {}
         with session(c,self.store.password(cid),timeout=EXPORT_TIMEOUT) as conn:
             self._runtime(cid,c,conn)
-            with self._cancellable(cid,c,conn),stream_cursor(conn,c['engine']) as cur:
+            with self._cancellable(cid,c,conn) as running,stream_cursor(conn,c['engine']) as cur:
                 cur.execute(qualify_read(conn,c,p))
                 columns=[d[0] for d in cur.description];rows=cur.fetchmany(1000);stats['rows']=0
                 yield csv_bytes([],columns) if fmt=='csv' else b''
                 first=True
                 while rows:
+                    # A driver cancel only stops a statement that is executing; between streamed fetches
+                    # (PostgreSQL server-side cursor) the flag is what stops the export.
+                    if running['cancelled']:raise ValueError('사용자가 조회를 취소했습니다.')
                     stats['rows']+=len(rows)
                     if stats['rows']>EXPORT_MAX_ROWS:raise ValueError('내보내기는 최대 1,000,000행까지입니다. 필터로 범위를 줄이세요.')
                     yield csv_bytes(rows) if fmt=='csv' else json_bytes(columns,rows,first)

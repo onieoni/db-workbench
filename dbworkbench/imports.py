@@ -9,7 +9,7 @@ import zipfile
 from datetime import datetime, timedelta
 import xml.etree.ElementTree as ET
 from sqlglot import exp
-from .cell_edits import value_literal
+from .cell_edits import type_family, value_literal
 
 MAX_FILE_BYTES = 700 * 1024          # base64 must fit the 1 MB request limit
 MAX_MEMBER_BYTES = 20 * 1024 * 1024  # uncompressed XLSX part (zip bomb guard)
@@ -169,6 +169,9 @@ def insert_sql(store, cid, data):
         cells = (row + [''] * len(header))[:len(header)]
         literals = []
         for col, cell in zip(chosen, cells):
+            # MariaDB BOOLEAN is TINYINT(1): accept the TRUE/FALSE that CSV/Excel booleans produce, as the DB itself does.
+            if type_family(col) == 'integer' and cell.strip().lower() in ('true', 'false'):
+                cell = '1' if cell.strip().lower() == 'true' else '0'
             try:
                 literals.append(value_literal(col, cell, cell == ''))
             except ValueError as e:

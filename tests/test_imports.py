@@ -72,6 +72,12 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(self.rows(), [(1, '쉼표, "따옴표"', 7, '12.5', 1, '2026-10-01', '두 줄\r\n값'), (2, "백\\슬래시'", 7, None, 0, None, None)])
         self.assertEqual([h['kind'] for h in self.store.read(self.cid, 'history', [])[-3:]], ['import-preview', 'confirm', 'confirm'], 'preview, then confirm pending + success')
 
+    def test_true_false_into_integer_columns(self):
+        # MariaDB reports BOOLEAN as tinyint; CSV/Excel booleans arrive as TRUE/FALSE.
+        p = self.preview('a.csv', b'id,name,qty\n1,a,TRUE\n2,b,false\n')
+        self.assertEqual([row[2] for row in p['rows']], ['1', '0'])
+        with self.assertRaisesRegex(ValueError, '2행 qty'): self.preview('a.csv', b'id,name,qty\n1,a,yes\n')
+
     def test_cp949_csv(self):
         self.assertEqual(self.preview('a.csv', 'id,name\n3,한글 이름\n'.encode('cp949'))['rows'], [['3', "'한글 이름'"]])
 

@@ -77,6 +77,23 @@ class ExportStreamTests(unittest.TestCase):
             with self.assertRaises((http.client.IncompleteRead, http.client.HTTPException, ConnectionError, ValueError)): r.read()
         self.assertEqual(self.audit()['status'], 'error'); self.assertIn('1,000,000', self.audit()['error'])
 
+    def test_cancel_flag_stops_between_streamed_chunks(self):
+        # A driver cancel cannot interrupt the gaps between server-side cursor fetches; the flag must.
+        chunks = self.app.export_stream(self.cid, {'sql': SQL, 'format': 'csv'})
+        next(chunks); next(chunks)
+        self.app.db.running[self.cid][0]['cancelled'] = True
+        with self.assertRaisesRegex(ValueError, '사용자가 조회를 취소'): list(chunks)
+        self.assertEqual(self.audit()['status'], 'error'); self.assertEqual(self.app.db.running[self.cid], [])
+
+    def test_own_errors_keep_their_message_after_a_cancel(self):
+        c = self.app.store.connection(self.cid)
+        with self.assertRaisesRegex(ValueError, '^1,000,000'):
+            with self.app.db._cancellable(self.cid, c, object()) as item:
+                item['cancelled'] = True; raise ValueError('1,000,000행 한도')
+        with self.assertRaisesRegex(ValueError, '사용자가 조회를 취소'):
+            with self.app.db._cancellable(self.cid, c, object()) as item:
+                item['cancelled'] = True; raise RuntimeError('driver: query canceled')
+
     def test_count_covers_whole_filtered_result(self):
         self.assertEqual(self.app.action(self.cid, 'count', {'sql': SQL}), {'rowCount': 1202})
         self.assertEqual(self.app.action(self.cid, 'count', {'sql': SQL + ' LIMIT 10'}), {'rowCount': 10}, 'a typed LIMIT is part of the result')
