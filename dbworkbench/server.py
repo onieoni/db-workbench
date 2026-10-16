@@ -15,6 +15,7 @@ from . import providers, requests, location, exports
 from .analysis import Analysis
 from .updates import Updates
 from .dialects import connection_profile
+from .sql_policy import format_sql
 from .lookup_workflow import KnowledgeLookups, Lookups, migration_request, script_request
 from .progress import Progress
 from .documents import Documents
@@ -126,6 +127,7 @@ class App:
                 self.memory_jobs.retry(cid,item['id'])
                 return {'ok':True}
             raise LookupError('기억 API를 찾지 못했습니다.')
+        if action=='format':return {'sql':format_sql(data.get('sql'),s.connection(cid)['engine'])}
         if action=='discover-scopes':return self.db.discover_scopes(cid)
         if action=='select-scopes':
             c=s.connection(cid); scopes=data.get('schemas')

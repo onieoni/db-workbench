@@ -40,9 +40,9 @@
 | 현재 문장 실행(Ctrl+Enter) | ✅ | ⌘/Ctrl+Enter, SQL과 자연어를 같은 입력창에서 처리 |
 | 스크립트 실행(여러 문장), 문장별 결과 탭 | ✅ | 조회는 문장마다 탭. 변경은 한 번의 미리보기 |
 | .sql 파일 열기(Import SQL script) | ✅ | 최대 2MB |
-| .sql 파일 저장(Export SQL script) | ❌ | |
+| .sql 파일 저장(Export SQL script) | ✅ | 입력창 저장 버튼(브라우저 다운로드) |
 | 자동완성 | ✅ | 테이블·컬럼·키워드·함수, 스키마와 별칭으로 범위 좁히기 |
-| SQL 포맷 | 🟡 | 실행 SQL 확인에서만 정렬해 표시. 입력창 포맷 명령은 없음 |
+| SQL 포맷 | ✅ | 입력창 정렬 버튼·⌘/Ctrl+Shift+F, 실행하지 않음, 한 번에 되돌리기 |
 | 주석 토글, 괄호 이동 | ❌ | 우선순위 낮음 |
 | 실행 계획(Explain Execution Plan) | ✅ | 입력창 실행 계획 버튼, `EXPLAIN`(ANALYZE 없음) 결과를 새 탭으로 |
 | 실행 중 쿼리 취소(Cancel active query) | ✅ | 처리 중 조회 취소 버튼(MariaDB `KILL QUERY`, PostgreSQL cancel). AI 단계는 취소하지 않음 |
@@ -119,7 +119,7 @@ Analyze, Vacuum, Optimize, Check/Repair table, 세션 관리자, 스키마 비�
 7. ~~테이블 속성 보기: 컬럼·인덱스·FK 탭~~ (2026-10-16 완료)
 8. ~~행 수 / 전체 export(500행 한도 밖, 스트리밍 다운로드)~~ (2026-10-16 완료)
 9. ~~FK 참조 따라가기, 행 복제, 레코드 보기~~ (2026-10-16 완료)
-10. 입력창 SQL 포맷, .sql 저장.
+10. ~~입력창 SQL 포맷, .sql 저장~~ (2026-10-16 완료)
 11. CSV/XLSX import: 미리보기·승인 경로. 행 수 한도 결정 필요.
 
 **P3 / 정책 결정 후**

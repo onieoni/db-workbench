@@ -91,3 +91,23 @@ def analyze(sql, engine, schemas=None, row_cap=501):
         preview=exp.select('*').from_(table.copy()).where(where.this.copy()).limit(101)
         result['preview']=preview.sql(dialect=dialect)
     return result
+
+
+def format_sql(sql, engine):
+    """Pretty-print the composer's SQL in the engine dialect (formatting only: nothing is validated or run).
+    SQLGlot normalizes some spelling (e.g. != to <>, IFNULL to COALESCE, -- comments to /* */); a comment it
+    would drop makes the whole format fail so the user's text is never silently lost."""
+    dialect=profile(engine)['parser']
+    if not isinstance(sql,str) or not sql.strip() or len(sql)>200000:raise ValueError('정렬할 SQL을 입력하세요. 200,000자까지 지원합니다.')
+    try:
+        statements=[s for s in sqlglot.parse(sql,read=dialect) if s is not None]
+        comments=[c.strip() for token in sqlglot.tokenize(sql,read=dialect) for c in token.comments]
+    except Exception as e:
+        where=(getattr(e,'errors',None) or [{}])[0]
+        detail=' ({}행 {}열)'.format(where['line'],where['col']) if where.get('line') else ''
+        raise ValueError('SQL로 해석하지 못해 정렬하지 않았습니다'+detail+'. 입력은 그대로 두었습니다.') from e
+    if not statements:raise ValueError('정렬할 SQL 문장이 없습니다.')
+    text=';\n\n'.join(s.sql(dialect=dialect,pretty=True,indent=2) for s in statements)
+    if sql.rstrip().endswith(';'):text+=';'
+    if any(c and c not in text for c in comments):raise ValueError('주석 위치를 보존할 수 없어 정렬하지 않았습니다.')
+    return text
