@@ -193,11 +193,22 @@ const ResultGrid=(()=>{
     function toggleDelete(rows=selectedRows()){if(!editable())return;model.toggleDelete(rows);}
     let menu=null;const closeMenu=()=>{menu?.remove();menu=null;};
     body.addEventListener('contextmenu',e=>{
-      const cell=e.target.closest('td,th');if(!cell||!editable()||blocked())return;e.preventDefault();finish();closeMenu();
-      const r=[...body.children].indexOf(cell.closest('tr'));if(r<0)return;const a=range();if(r<a.r1||r>a.r2)selectRows(r,r);
-      const rows=selectedRows(),restore=rows.every(x=>model.deleted.has(x));
+      const cell=e.target.closest('td,th');if(!cell||blocked())return;
+      const r=[...body.children].indexOf(cell.closest('tr'));if(r<0)return;
+      // Value filters use the value as read from the DB (not an unsaved draft); new rows have none.
+      const items=[],c=cell.tagName==='TD'?cell.cellIndex-1:-1;
+      if(options.filterValue&&c>=0&&r<model.base.length){
+        const v=model.base[r][c],shown=v===null?'NULL':v.length>24?v.slice(0,24)+'…':v;
+        items.push([v===null?'NULL인 행만 보기':'이 값으로 필터 (= '+shown+')',()=>options.filterValue(c,v,false)],[v===null?'NULL 아닌 행만 보기':'이 값 제외 (≠ '+shown+')',()=>options.filterValue(c,v,true)]);
+      }
+      let rows=[];
+      if(editable()){
+        const a=range();if(r<a.r1||r>a.r2)selectRows(r,r);rows=selectedRows();const restore=rows.every(x=>model.deleted.has(x));
+        items.push([restore?'삭제 취소':rows.length>1?rows.length+'개 행 삭제':'행 삭제',()=>toggleDelete(rows)],['새 행 추가',()=>addRow()]);
+      }
+      if(!items.length)return;e.preventDefault();finish();closeMenu();
       menu=el('div',undefined,'grid-context-menu');menu.setAttribute('role','menu');menu.style.left=e.clientX+'px';menu.style.top=e.clientY+'px';
-      for(const [label,fn] of [[restore?'삭제 취소':rows.length>1?rows.length+'개 행 삭제':'행 삭제',()=>toggleDelete(rows)],['새 행 추가',()=>addRow()]]){
+      for(const [label,fn] of items){
         const item=el('button',label);item.type='button';item.setAttribute('role','menuitem');item.onclick=()=>{closeMenu();try{fn();paint();}catch(err){options.notice(err.message,true);}};menu.append(item);}
       document.body.append(menu);menu.firstElementChild.focus();
       menu.onkeydown=ev=>{if(ev.key==='Escape'){ev.preventDefault();closeMenu();cells[r]?.[0]?.focus();}};

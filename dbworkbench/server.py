@@ -339,7 +339,7 @@ class App:
                 raise
         sql='' if action in ('cell-preview','grid-preview') else data.get('sql','')
         try:
-            if action=='query':result=self.db.query(cid,sql,**{key:data[key] for key in ('offset','sort') if key in data})
+            if action=='query':result=self.db.query(cid,sql,**{key:data[key] for key in ('offset','sort','filter') if key in data})
             elif action=='explain':result=self.db.explain(cid,sql)
             elif action=='preview':result=self.db.preview(cid,sql)
             elif action=='grid-preview':

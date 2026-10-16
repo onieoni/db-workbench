@@ -69,4 +69,29 @@ class PagingTests(unittest.TestCase):
                      {'column':1},{'column':1,'desc':True,'sql':'x'},[1],'1 DESC; DROP TABLE n'):
             with self.subTest(sort=sort),self.assertRaisesRegex(ValueError,'정렬 조건'):self.sorted('SELECT id FROM main.n',sort)
 
+    def filtered(self,sql,condition,**extra):return self.app.action(self.cid,'query',{'sql':sql,'filter':condition,**extra})
+
+    def test_filter_searches_whole_table_and_combines_with_sort_and_paging(self):
+        r=self.filtered('SELECT id FROM main.n ORDER BY id','id > 1000')
+        self.assertEqual((r['rows'][0][0],r['rows'][-1][0],r['truncated']),(1001,1202,False))
+        r=self.filtered('SELECT id FROM main.n ORDER BY id','id > 1000 OR id = 3',sort={'column':1,'desc':True})
+        self.assertEqual([r['rows'][0][0],r['rows'][-1][0]],[1202,3])
+        r=self.filtered('SELECT id FROM main.n ORDER BY id','id > 100',offset=500)
+        self.assertEqual((r['rows'][0][0],r['offset']),(601,500))
+        # A stored first-page cap is dropped so the filter is not limited to the first 501 rows; WHERE is ANDed.
+        r=self.filtered('SELECT id FROM main.n WHERE id < 10 OR id > 1100 ORDER BY id LIMIT 501','id > 5')
+        self.assertEqual([x[0] for x in r['rows']][:5],[6,7,8,9,1101]);self.assertEqual(r['rowCount'],106)
+
+    def test_filter_uses_result_names_for_computed_columns(self):
+        r=self.filtered('SELECT id, id * 2 AS twice FROM main.n','twice = 10')
+        self.assertEqual(r['rows'],[[5,10]])
+        self.assertIn('dbw_filtered',r['viewSql']);self.assertNotIn('viewSql',self.page(0))
+        # The filtered SQL is itself a valid read for follow-up question context.
+        self.assertIn('twice = 10',self.app.view_context(self.cid,{'connectionId':self.cid,'revision':self.app.store.connection(self.cid)['revision'],'sql':r['viewSql']}))
+
+    def test_filter_is_one_validated_expression(self):
+        for condition in ('1=1) UNION SELECT 1','id=1; DELETE FROM main.n','SELECT 1','','x'*2001,'id IN (SELECT id FROM secret.t)','SLEEP(5) = 0'):
+            with self.subTest(condition=condition),self.assertRaises(ValueError):self.filtered('SELECT id FROM main.n',condition)
+        self.assertEqual(len(self.page(0)['rows']),500,'rejected filters leave plain reads untouched')
+
 if __name__=='__main__':unittest.main()

@@ -225,12 +225,33 @@ class Database:
         if limit is not None and isinstance(limit.expression,exp.Literal) and limit.expression.this=='501' and not tree.args.get('offset'):
             tree.set('limit',None);return tree.sql(dialect=dialect)
         return sql
-    def query(self,cid,sql,offset=0,sort=None):
+    @staticmethod
+    def _filtered(c,sql,condition):
+        # Result filter, like DBeaver's WHERE box. The condition is parsed as one expression (never spliced as text)
+        # and the combined SQL then goes through the full read policy. Plain single-table reads get the condition
+        # in their own WHERE (so a table view filters the whole table and stays editable); anything else is
+        # filtered as a derived table, so the condition sees result column names.
+        if not isinstance(condition,str) or not condition.strip() or len(condition)>2000:raise ValueError('필터 조건은 1~2,000자로 입력하세요.')
+        dialect='mysql' if c['engine']=='mariadb' else 'postgres'
+        try:cond=sqlglot.condition(condition.strip(),dialect=dialect)
+        except Exception as e:raise ValueError('필터 조건을 해석하지 못했습니다. WHERE 뒤에 올 조건만 입력하세요: '+str(e)[:160]) from e
+        tree=sqlglot.parse_one(sql,read=dialect)
+        plain=isinstance(tree,exp.Select) and not any(tree.args.get(k) for k in ('with','with_','joins','group','having','distinct','qualify','offset')) \
+            and not any(isinstance(n,(exp.AggFunc,exp.Window,exp.Subquery)) for n in tree.walk()) \
+            and all(isinstance(e,exp.Star) or (isinstance(e,exp.Column) and not e.args.get('alias')) for e in tree.expressions)
+        if plain:
+            where=tree.args.get('where')
+            tree.set('where',exp.Where(this=exp.and_(exp.Paren(this=where.this),exp.Paren(this=cond)) if where else cond))
+        else:
+            tree=exp.select('*').from_(tree.subquery('dbw_filtered')).where(cond)
+        return tree.sql(dialect=dialect)
+    def query(self,cid,sql,offset=0,sort=None,filter=None):
         if type(offset) is not int or offset<0 or offset%500 or offset>MAX_OFFSET:raise ValueError('다음 행은 500행 단위로 최대 100,000행까지 조회할 수 있습니다.')
         if sort is not None and (not isinstance(sort,dict) or set(sort)!={'column','desc'} or type(sort['column']) is not int or not 1<=sort['column']<=4096 or type(sort['desc']) is not bool):
             raise ValueError('정렬 조건을 확인하세요.')
         c=self.config(cid)
-        if offset:sql=self._uncap(c,sql)
+        if offset or filter is not None:sql=self._uncap(c,sql)
+        if filter is not None:sql=self._filtered(c,sql,filter)
         p=self.policy(cid,sql,offset+501)
         if p['kind']!='read': raise ValueError('변경 SQL은 미리보기 후 적용하세요.')
         # Grid sort replaces the outer ORDER BY with a result-column position, like DBeaver's server-side ordering:
@@ -241,6 +262,8 @@ class Database:
             self._runtime(cid,c,conn)
             with self._cancellable(cid,c,conn):qualified=qualify_read(conn,c,p);r=fetch(conn,qualified,offset=offset)
         r['rows']=r['rows'][:500]
+        # A filtered tab's follow-up questions refer to the filtered read, not the original SQL.
+        if filter is not None:r['viewSql']=sql
         # Editing is optional: absent/stale metadata must never break a successful read.
         with contextlib.suppress(Exception):
             self.cell_edits.attach(c,qualified,r,self.store.read(cid,'schema',{}))

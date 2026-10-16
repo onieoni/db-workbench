@@ -5,6 +5,9 @@
   if(root)root.SqlCompletion=api;
 })(typeof window==='undefined'?null:window,function(){
   'use strict';
+  // SQL string literal for the app's supported modes: MariaDB always keeps backslash escapes and PostgreSQL requires
+  // standard_conforming_strings=on (both checked at runtime), so this quoting is exact.
+  function sqlString(engine,value){return "'"+(engine==='mariadb'?String(value).replace(/\\/g,'\\\\'):String(value)).replace(/'/g,"''")+"'";}
   function quoteIdent(engine,name){const q=engine==='postgres'?'"':'`';return q+String(name).split(q).join(q+q)+q;}
   const CATALOG=typeof module==='object'&&module.exports?require('./dialects.json'):null;
   const STARTERS=['SELECT','WITH','INSERT','UPDATE','DELETE'];
@@ -157,5 +160,5 @@
       delete:keys.length?'DELETE FROM '+target+'\nWHERE '+where:null,
     };
   }
-  return {buildIndex,suggest,quoteIdent,tableSql};
+  return {buildIndex,suggest,quoteIdent,sqlString,tableSql};
 });

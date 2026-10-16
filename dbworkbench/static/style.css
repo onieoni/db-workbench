@@ -375,3 +375,7 @@ main:has(#workspace:not([hidden]) #tab-query:not([hidden])){padding-bottom:0}mai
 .cancel-query{margin-left:auto;margin-right:6px;font-size:12px;color:#f39487}.cancel-query:hover{color:#ffb4aa}
 /* PostgreSQL plans indent child nodes with leading spaces. */
 .explain-result .grid-cell-value{white-space:pre}
+.result-filter{display:flex;align-items:center;gap:6px;margin:0 0 10px;padding:3px 4px 3px 10px;border:1px solid var(--line);border-radius:8px;background:#25292e}
+.result-filter.active{border-color:var(--green)}.result-filter label{flex-direction:row;font-size:10px;letter-spacing:1px;color:var(--muted);font-family:'SFMono-Regular',Consolas,monospace}
+.result-filter input{flex:1;min-width:0;border:0;background:transparent;padding:6px 4px;font-size:12px;font-family:'SFMono-Regular',Consolas,monospace}.result-filter input:focus{outline:none}
+.result-filter:focus-within{outline:2px solid #5a9edb;outline-offset:1px}.result-filter button{white-space:nowrap}

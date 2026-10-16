@@ -182,6 +182,9 @@ class CellEditTests(unittest.TestCase):
     def test_only_single_table_raw_star_is_editable(self):
         self.assertIn('edit',self.query('SELECT i.* FROM main.items i ORDER BY status'))
         self.assertIn('edit',self.query("SELECT * FROM main.items WHERE status='old' LIMIT 1"))
+        # Result filters keep single-table reads editable (the condition joins their own WHERE).
+        filtered=self.db.query(self.cid,'SELECT * FROM main.items ORDER BY status',filter="status = 'old'")
+        self.assertIn('edit',filtered);self.assertEqual([row[2] for row in filtered['rows']],['old'])
         for sql in ['SELECT id,status FROM main.items','SELECT *,qty+1 AS calc FROM main.items','SELECT DISTINCT * FROM main.items',
                     'SELECT i.* FROM main.items i JOIN main.items j ON i.id=j.id',
                     'SELECT * FROM main.items WHERE EXISTS (SELECT 1 FROM main.items)',
