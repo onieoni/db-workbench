@@ -1,5 +1,38 @@
 /* The native host owns download, validation, replacement and restart. */
-(()=>{
+// Release notes are remote text: a small Markdown subset becomes plain data and then DOM text nodes (never HTML),
+// so markup in the notes is shown, not run. Links keep their text with the address as a tooltip; the app window
+// never navigates away.
+function parseReleaseNotes(text){
+  const blocks=[],inline=s=>{
+    const out=[],re=/\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)/g;let at=0,m;
+    while((m=re.exec(s))){if(m.index>at)out.push({text:s.slice(at,m.index)});out.push(m[1]!==undefined?{text:m[1],bold:true}:m[2]!==undefined?{text:m[2],code:true}:{text:m[3],href:m[4]});at=re.lastIndex;}
+    if(at<s.length)out.push({text:s.slice(at)});return out;
+  };
+  let para=null,list=null;
+  const close=()=>{para=null;list=null;};
+  for(const raw of String(text||'').replace(/\r\n?/g,'\n').split('\n')){
+    const line=raw.trim();let m;
+    if(!line){close();continue;}
+    if((m=/^(#{1,6})\s+(.*)$/.exec(line))){close();blocks.push({type:'heading',level:m[1].length,content:inline(m[2])});continue;}
+    if((m=/^(?:[-*+]|(\d+)[.)])\s+(.*)$/.exec(line))){const type=m[1]?'ol':'ul';para=null;
+      if(!list||list.type!==type){list={type,items:[]};blocks.push(list);}list.items.push(inline(m[2]));continue;}
+    if(list&&/^\s{2,}/.test(raw)){list.items[list.items.length-1].push({text:' '},...inline(line));continue;}
+    list=null;if(!para){para={type:'p',content:[]};blocks.push(para);}else para.content.push({text:' '});para.content.push(...inline(line));
+  }
+  return blocks;
+}
+function renderReleaseNotes(target,text){
+  const make=(tag,cls)=>{const el=document.createElement(tag);if(cls)el.className=cls;return el;};
+  const fill=(el,parts)=>{for(const part of parts){const node=part.bold?make('strong'):part.code?make('code'):part.href?make('span','note-link'):null;
+    if(!node){el.append(document.createTextNode(part.text));continue;}node.textContent=part.text;if(part.href)node.title=part.href;el.append(node);}return el;};
+  target.replaceChildren(...parseReleaseNotes(text).map(block=>{
+    if(block.type==='heading')return fill(make(block.level<=1?'h3':'h4'),block.content);
+    if(block.type==='p')return fill(make('p'),block.content);
+    const list=make(block.type);for(const item of block.items)list.append(fill(make('li'),item));return list;
+  }));
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={parseReleaseNotes};
+else (()=>{
   const $=id=>document.getElementById(id),native=()=>window.webkit?.messageHandlers?.dbWorkbenchUpdate;
   let release=null,checking=false,updating=false;
   const enabled=()=>Boolean(native()&&release?.installable&&release.status==='available');
@@ -13,7 +46,7 @@
     $('update-notice').textContent='↥ 새 버전 '+(value.latestVersion||'')+' 사용 가능';
     const labels={available:'새 버전 v'+value.latestVersion+'을 사용할 수 있습니다.',current:'현재 버전은 v'+value.currentVersion+'입니다. 더 최신인 정식 배포가 없습니다.',unchecked:'업데이트를 확인해 주세요.',unavailable:value.message||'업데이트 확인에 실패했습니다. DB 작업은 계속 사용할 수 있습니다.'};
     $('update-status').textContent=labels[value.status]||labels.unavailable;
-    $('update-notes').textContent=value.notes||'';$('update-notes').hidden=!value.notes;
+    renderReleaseNotes($('update-notes'),value.notes||'');$('update-notes').hidden=!value.notes;
     $('update-description').textContent=native()?'업데이트 파일을 검증한 뒤 앱이 종료되고 자동으로 다시 실행됩니다. 연결 설정과 개인 데이터는 유지됩니다. 메모리에만 보관한 비밀번호는 다시 입력해야 합니다.':'자동 업데이트는 설치된 macOS 앱에서 사용할 수 있습니다. 소스 실행 환경에서는 지원하지 않습니다.';
     controls();
   }

@@ -423,3 +423,7 @@ main>header .eyebrow{display:none}
 .request-progress{padding:5px 10px;margin-bottom:6px}
 .main-context{margin-bottom:4px;min-height:22px}
 .request-card .sql-editor{min-height:44px;padding:10px 16px 6px}.request-card .compose-caption{margin-top:4px}
+.update-notes{max-height:320px;overflow:auto;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:#25292e;font-size:12px;line-height:1.7}
+.update-notes h3{font-size:14px;margin:0 0 8px}.update-notes h4{font-size:12px;margin:12px 0 4px;color:#c8d3de}.update-notes p{margin:0 0 8px}
+.update-notes ul,.update-notes ol{margin:0 0 8px;padding-left:20px}.update-notes li{margin:2px 0}.update-notes code{font-family:'SFMono-Regular',Consolas,monospace;font-size:11px;background:#30363d;padding:1px 4px;border-radius:4px}
+.update-notes .note-link{text-decoration:underline dotted;color:#9cc4e8}
