@@ -123,9 +123,9 @@ Analyze, Vacuum, Optimize, Check/Repair table, 세션 관리자, 스키마 비�
 11. ~~CSV/XLSX import~~ (2026-10-16 완료, 기존 변경 한도 적용)
 
 **P3 / 정책 결정 후**
-12. DDL 편집기(CREATE / ALTER / RENAME), DROP / TRUNCATE.
+12. ~~DDL 실행(CREATE / ALTER / DROP / TRUNCATE)~~ (2026-10-16 완료, 입력 SQL + 1회 확인). 전용 편집기·RENAME은 남음.
 13. ~~ER 다이어그램~~ (2026-10-16 완료). 스키마 비교는 남음.
-14. 백업·복원, DB 간 직접 전송.
+14. ~~백업·복원~~ (2026-10-16 완료, 덤프 도구). DB 간 직접 전송은 남음.
 
 ## 실DB 확인
 
