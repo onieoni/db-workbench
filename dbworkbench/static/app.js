@@ -920,7 +920,9 @@ $('confirm-write').onclick=()=>{
   busy($('confirm-write'),'검토한 변경을 적용하는 중…',async()=>{
     state.preview=null;let result;
     try{result=await api(route('/confirm'),{token,...(preview.requiresConfirmName?{confirmName:$('preview-confirm-name').value}:{})});}
-    catch(err){$('preview-error').textContent=err.message;if(/연결 이름/.test(err.message)){state.preview=preview;state.previewScript=script;}if(cell)invalidateGridEdits();throw err;}
+    catch(err){$('preview-error').textContent=err.message;const retry=/연결 이름/.test(err.message);if(retry){state.preview=preview;state.previewScript=script;}
+      // A mistyped name keeps the preview and the grid draft usable; other failures invalidate the edit snapshot.
+      if(cell&&!retry)invalidateGridEdits();throw err;}
     state.previewScript=null;
     if(cell?.grid)state.resultTabs.find(t=>t.id===cell.resultId)?.grid?.discard();
     $('preview-dialog').close();invalidateGridEdits();let warning=result.auditWarning||'';

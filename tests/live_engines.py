@@ -370,10 +370,11 @@ def run_engine(app, server, engine, port, password):
         app.store.save_connection({'id': cid, 'environment': 'production'})
         try:
             p = imp('memo.csv', b'title\nprod\n')
-            return '단일 미리보기 requiresConfirmName=%s (이름 입력 %s)' % (p.get('requiresConfirmName'), '필요' if p.get('requiresConfirmName') else '불필요')
+            assert p.get('requiresConfirmName') is True, p.get('requiresConfirmName')
+            return '가져오기 미리보기 requiresConfirmName=True'
         finally:
             app.store.save_connection({'id': cid, 'environment': 'development'})
-    check(E, '10-8 운영 연결 이름 확인(기록)', production_confirm)
+    check(E, '10-8 운영 연결 이름 확인', production_confirm)
     admin.close()
 
 

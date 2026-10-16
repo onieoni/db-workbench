@@ -452,6 +452,10 @@ class Database:
                 collision=fetch(conn,params['previewSql']+suffix,params['newKeys'],limit=101)
                 if collision['rows']:raise ValueError('변경할 기본키가 이미 존재합니다. 기본키 교환은 지원하지 않습니다.')
 
+    @staticmethod
+    def _confirm_name(c):
+        # Every change preview on a production connection asks for the connection name before it applies.
+        return c['name'] if c['environment']=='production' else None
     def grid_preview(self,cid,data):
         c=self.config(cid);plans,changes=self.cell_edits.batch(c,data)
         with session(c,self.store.password(cid)) as conn:
@@ -459,8 +463,8 @@ class Database:
             for item in plans:self._safe_write(c,conn,self.policy(cid,item['sql']))
             self._check_grid_rows(conn,plans)
         sql=';\n'.join(item['sql'] for item in plans)
-        token=self.pending.add(cid,c['revision'],{'sql':sql,'gridPlans':plans})
-        return {'token':token,'sql':sql,'kind':'update' if all(p.get('kind','update')=='update' for p in plans) else 'grid','rowCount':len(plans),'changes':changes,
+        token=self.pending.add(cid,c['revision'],{'sql':sql,'gridPlans':plans,'requireName':self._confirm_name(c)})
+        return {'token':token,'sql':sql,'requiresConfirmName':self._confirm_name(c) is not None,'kind':'update' if all(p.get('kind','update')=='update' for p in plans) else 'grid','rowCount':len(plans),'changes':changes,
                 'columns':['행','컬럼','변경 전','변경 후'],
                 'rows':[[v['row'],v['column'],v['before'],v['after']] for v in changes],
                 'expiresAt':(datetime.now(timezone.utc)+timedelta(seconds=300)).isoformat(),
@@ -526,7 +530,7 @@ class Database:
                 if total>MAX_SCRIPT_ROWS:raise ValueError('스크립트 전체 변경 행은 1,000행까지입니다. 파일을 나누어 실행하세요.')
                 plans.append({'index':item['index'],'sql':p['sql'],'fingerprint':digest})
                 rows.append([item['index'],WRITE_LABELS[p['kind']],p['target'],count,p['sql'][:300]+('…' if len(p['sql'])>300 else '')])
-        production=c['environment']=='production'
+        production=self._confirm_name(c) is not None
         sql=';\n'.join(plan['sql'] for plan in plans)
         token=self.pending.add(cid,c['revision'],{'sql':sql,'scriptPlans':plans,'requireName':c['name'] if production else None})
         return {'token':token,'sql':sql,'kind':'script','rowCount':total,'statementCount':len(plans),'requiresConfirmName':production,
@@ -575,18 +579,18 @@ class Database:
         if expected_row is not None and (r['columns']!=expected_row['columns'] or len(r['rows'])!=1
                 or row_fingerprint(r['rows'][0])!=row_fingerprint(expected_row['row'])):
             raise ValueError('조회 이후 대상 데이터가 바뀌었습니다. 다시 조회한 뒤 편집하세요.')
-        payload={'sql':p['sql'],'fingerprint':fingerprint(r['rows'])}
+        payload={'sql':p['sql'],'fingerprint':fingerprint(r['rows']),'requireName':self._confirm_name(c)}
         if expected_row is not None:
             payload['cellColumns']=list(expected_row['columns'])
             payload['cellFingerprint']=row_fingerprint(r['rows'][0])
             payload['cellParameters']=parameters
         token=self.pending.add(cid,c['revision'],payload)
-        return {**r,'token':token,'sql':p['sql'],'kind':p['kind'],'expiresAt':(datetime.now(timezone.utc)+timedelta(seconds=300)).isoformat(),
+        return {**r,'token':token,'sql':p['sql'],'kind':p['kind'],'requiresConfirmName':self._confirm_name(c) is not None,'expiresAt':(datetime.now(timezone.utc)+timedelta(seconds=300)).isoformat(),
                 'notice':'아직 변경하지 않았습니다. 적용 시 대상을 재확인합니다. INSERT 기본값과 자동 생성 키는 실행 시 결정됩니다.'}
     def confirm(self,cid,token,confirm_name=None):
         c=self.config(cid)
         with self.pending.lock:item=self.pending.items.get(token)
-        # Production scripts need the connection name typed; a wrong name keeps the preview usable.
+        # Production changes need the connection name typed; a wrong name keeps the preview usable.
         if item and item[0]==cid and item[3].get('requireName') is not None and confirm_name!=item[3]['requireName']:
             raise ValueError('운영 DB입니다. 적용하려면 연결 이름을 정확히 입력하세요.')
         payload=self.pending.take(token,cid,c['revision'])

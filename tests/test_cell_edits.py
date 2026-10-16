@@ -332,6 +332,20 @@ class CellEditTests(unittest.TestCase):
                     conn.execute("DELETE FROM items WHERE tenant='new'");conn.execute("UPDATE items SET status='old' WHERE tenant=?",(self.tenant,))
                     conn.execute("INSERT INTO items VALUES ('other',9007199254740993,'untouched',6,'2.50',0,'value',X'78797A','2026-10-02')")
 
+    def test_production_change_previews_require_the_connection_name(self):
+        # Cell edit, grid row operations (add/duplicate/delete) and typed SQL previews all ask for the name.
+        self.assertFalse(self.preview()['requiresConfirmName'], 'development needs no name')
+        name=self.store.save_connection({'id':self.cid,'environment':'production','name':'운영 주문 DB'})['name']
+        previews={'cell':lambda:self.preview(),'grid':lambda:self.ops(inserts=[self.new_row(tenant='new',id='7',status='fresh')]),
+                  'sql':lambda:self.app.action(self.cid,'preview',{'sql':"UPDATE main.items SET qty=8 WHERE tenant='other'"})}
+        for kind,make in previews.items():
+            with self.subTest(kind=kind):
+                before=self.rows();p=make();self.assertTrue(p['requiresConfirmName'])
+                for wrong in (None,'운영','운영 주문 db'):
+                    with self.assertRaisesRegex(ValueError,'연결 이름'):self.db.confirm(self.cid,p['token'],wrong)
+                self.assertEqual(self.rows(),before,'a wrong name writes nothing and keeps the preview usable')
+                self.db.confirm(self.cid,p['token'],name);self.assertNotEqual(self.rows(),before)
+
     def test_delete_rechecks_row_and_insert_failure_rolls_back_delete(self):
         p=self.ops(deletes=[1])
         with sqlite3.connect(self.file) as conn:conn.execute("UPDATE items SET qty=9 WHERE tenant='other'")

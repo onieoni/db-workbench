@@ -107,6 +107,13 @@ class ImportTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError): self.preview('a.csv', b'id,name\n1,a\n', **bad)
         self.assertEqual(self.rows(), [])
 
+    def test_production_import_requires_the_connection_name(self):
+        self.store.save_connection({'id': self.cid, 'environment': 'production', 'name': '운영'})
+        p = self.preview('a.csv', b'id,name\n1,a\n'); self.assertTrue(p['requiresConfirmName'])
+        with self.assertRaisesRegex(ValueError, '연결 이름'): self.app.action(self.cid, 'confirm', {'token': p['token']})
+        self.assertEqual(self.rows(), [])
+        self.app.action(self.cid, 'confirm', {'token': p['token'], 'confirmName': '운영'}); self.assertEqual(len(self.rows()), 1)
+
     def test_read_only_connection_cannot_preview(self):
         self.store.save_connection({'id': self.cid, 'allowWrites': False})
         with self.assertRaisesRegex(ValueError, '데이터 변경을 허용'): self.preview('a.csv', b'id,name\n1,a\n')
