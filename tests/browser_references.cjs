@@ -18,6 +18,13 @@ await submit('SELECT * FROM main.order_lines WHERE id = 4');await page.locator('
 assert.equal(await page.getByRole('menuitem',{name:/참조 행 열기/}).count(),0);await page.keyboard.press('Escape');
 await submit('SELECT id AS line FROM main.order_lines');await page.locator('td[data-row="0"][data-column="line"]').click({button:'right'});
 assert.equal(await page.getByRole('menuitem',{name:/참조/}).count(),0);assert.equal(await page.getByRole('menuitem',{name:'레코드로 보기'}).count(),1);await page.keyboard.press('Escape');
+// Advanced copy: the clicked cell (outside the selection) or the selected block, with headers; ⇧⌘C shortcut.
+await page.evaluate(()=>{window.copied=[];navigator.clipboard.writeText=async t=>window.copied.push(t);});
+await submit('SELECT * FROM main.orders WHERE id < 4 ORDER BY id');
+await menu(1,'customer','헤더 포함 복사 (⇧⌘C)');assert.equal(await page.evaluate(()=>window.copied.at(-1)),'customer\r\n고객 2');
+await page.locator('td[data-row="0"][data-column="id"]').click();await page.locator('td[data-row="2"][data-column="customer"]').click({modifiers:['Shift']});
+await page.keyboard.press('ControlOrMeta+Shift+C');assert.equal(await page.evaluate(()=>window.copied.at(-1)),'id\tcustomer\r\n1\t고객 1\r\n2\t고객 2\r\n3\t고객 3');
+await menu(2,'customer','Markdown 표로 복사');assert.equal(await page.evaluate(()=>window.copied.at(-1)),'| id | customer |\n| --- | --- |\n| 1 | 고객 1 |\n| 2 | 고객 2 |\n| 3 | 고객 3 |','a click inside the selection copies the whole block');
 // Duplicate (editable single-table result): copies values except the primary key, one undo step.
 await submit('SELECT * FROM main.orders WHERE id < 4 ORDER BY id');
 await menu(1,'customer','행 복제 (기본키 제외)');

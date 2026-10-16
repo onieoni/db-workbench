@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
-const {toCSV,toJSON,toXLSXFiles,exportBlob}=require('../dbworkbench/static/result-grid.js');
+const {toCSV,toJSON,toXLSXFiles,exportBlob,copyAs}=require('../dbworkbench/static/result-grid.js');
 
 const columns=['id','name','note','flag','meta'];
 const rows=[[1,'김, "따옴표"','두 줄\r\n값',true,{a:1}],['9007199254740993',null,'',false,null],[2**60,'<&>\u0001','=SUM(A1)',null,[1,2]]];
@@ -19,6 +19,13 @@ assert.equal(typeof json[2].id,'string','unsafe integers are not emitted as loss
 
 assert.throws(()=>toXLSXFiles(['v'],[['x'.repeat(32768)]]),/32,767/);
 assert.throws(()=>exportBlob('pdf',columns,rows),/지원하지 않는/);
+
+// Advanced copy: header row first, NULL empty, CSV without BOM, Markdown escapes pipes/backslashes and line breaks.
+const sel=[['1','a|b\\c'],['2',null],['3','두\nl,"q"']];
+assert.equal(copyAs('tsv',['id','note'],sel),'id\tnote\r\n1\ta|b\\c\r\n2\t\r\n3\t"두\nl,""q"""');
+assert.equal(copyAs('csv',['id','note'],sel),'id,note\r\n1,a|b\\c\r\n2,\r\n3,"두\nl,""q"""');
+assert.equal(copyAs('markdown',['id','note'],sel),'| id | note |\n| --- | --- |\n| 1 | a\\|b\\\\c |\n| 2 |  |\n| 3 | 두<br>l,"q" |');
+assert.throws(()=>copyAs('html',['a'],[]),/지원하지 않는/);
 
 (async()=>{
   const file=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'dbw-export-')),'r.xlsx');
@@ -43,5 +50,5 @@ print(sorted(z.namelist()));print([[(c.get('r'),)+val(c) for c in r] for r in ro
   assert.ok(!out.includes("('B3'"),'NULL cells are omitted');
   assert.ok(out.includes("('B4', 'inlineStr', '<&>')"),'escaped markup, control character dropped');
   assert.ok(out.includes("('C4', 'inlineStr', '=SUM(A1)')"),'formula-like text stays a string');
-  console.log('Result export: CSV quoting/BOM, exact JSON values, valid XLSX ZIP/XML passed');
+  console.log('Result export: CSV quoting/BOM, exact JSON values, valid XLSX ZIP/XML, advanced copy formats passed');
 })().catch(e=>{console.error(e);process.exit(1);});

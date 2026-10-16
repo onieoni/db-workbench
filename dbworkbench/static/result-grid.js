@@ -177,6 +177,7 @@ const ResultGrid=(()=>{
     function keydown(e,r,c){
       if(blocked()||e.isComposing||e.keyCode===229)return;
       const command=e.metaKey||e.ctrlKey;
+      if(command&&e.shiftKey&&e.key.toLowerCase()==='c'){e.preventDefault();copySelection('tsv');return;}
       if(command&&e.key.toLowerCase()==='a'){e.preventDefault();model.anchor={r:0,c:0};model.focus={r:cells.length-1,c:columns.length-1};paint();return;}
       if(command&&['z','y'].includes(e.key.toLowerCase())){e.preventDefault();if(e.shiftKey||e.key.toLowerCase()==='y')model.redo();else model.undo();paint();return;}
       const moves={ArrowUp:[r-1,c],ArrowDown:[r+1,c],ArrowLeft:[r,c-1],ArrowRight:[r,c+1],Home:[r,0],End:[r,columns.length-1]};
@@ -197,6 +198,14 @@ const ResultGrid=(()=>{
         rows.forEach((row,r)=>row.forEach((value,c)=>changes.push({r:a.r1+r,c:a.c1+c,value})));model.set(changes);paint();
       }catch(err){options.notice(err.message,true);}
     });
+    // The selected block as text in `format`, with the column names as the first row.
+    async function copySelection(format){
+      const a=range(),headers=columns.slice(a.c1,a.c2+1),rows=[];
+      for(let r=a.r1;r<=a.r2;r++){const row=[];for(let c=a.c1;c<=a.c2;c++){const v=model.value(r,c);row.push(v===undefined?'':v);}rows.push(row);}
+      const text=copyAs(format,headers,rows),label={tsv:'헤더 포함',csv:'CSV',markdown:'Markdown 표'}[format];
+      try{await navigator.clipboard.writeText(text);options.notice(rows.length+'행 × '+headers.length+'열을 '+label+'로 복사했습니다.');}
+      catch{options.notice('클립보드에 쓸 수 없습니다. 브라우저 권한을 확인하세요.',true);}
+    }
     function selectedRows(){const a=range(),rows=[];for(let r=a.r1;r<=a.r2;r++)rows.push(r);return rows;}
     function addRow(){if(!editable())return;const r=model.addRow();render(root,result,tab,options);root.gridSelect?.(r,Math.max(0,columns.findIndex(n=>model.meta.has(n))));}
     function duplicateRows(rows){if(!editable())return;const added=model.duplicate(rows,new Set(edit.primaryKey||[]));if(!added.length)return;render(root,result,tab,options);root.gridSelect?.(added[0],Math.max(0,columns.findIndex(n=>model.meta.has(n))));}
@@ -212,6 +221,11 @@ const ResultGrid=(()=>{
         items.push([v===null?'NULL인 행만 보기':'이 값으로 필터 (= '+shown+')',()=>options.filterValue(c,v,false)],[v===null?'NULL 아닌 행만 보기':'이 값 제외 (≠ '+shown+')',()=>options.filterValue(c,v,true)]);
       }
       if(options.references&&r<model.base.length)items.push(...options.references(model.base[r]));
+      if(c>=0){
+        // Copy acts on the selection when the click is inside it, otherwise on the clicked cell.
+        const a=range();if(r<a.r1||r>a.r2||c<a.c1||c>a.c2)select(r,c);
+        items.push(['헤더 포함 복사 (⇧⌘C)',()=>copySelection('tsv')],['CSV로 복사',()=>copySelection('csv')],['Markdown 표로 복사',()=>copySelection('markdown')]);
+      }
       if(options.record)items.push(['레코드로 보기',()=>options.record(r)]);
       let rows=[];
       if(editable()){
@@ -283,12 +297,22 @@ const ResultGrid=(()=>{
       ['xl/worksheets/sheet1.xml',head+'<worksheet xmlns="'+ns+'spreadsheetml/2006/main"><sheetData>'+sheet+'</sheetData></worksheet>'],
     ];
   }
+  // Advanced copy (DBeaver's Copy with headers / Copy as): clipboard text for a selected block, NULL as empty.
+  function copyAs(format,headers,rows){
+    if(format==='tsv')return formatTSV([headers,...rows]);
+    if(format==='csv')return toCSV(headers,rows).slice(1).replace(/\r\n$/,'');  // no BOM or trailing newline in the clipboard
+    if(format==='markdown'){
+      const cell=v=>String(v??'').replace(/\\/g,'\\\\').replace(/\|/g,'\\|').replace(/\r?\n/g,'<br>');
+      return [headers,headers.map(()=>'---'),...rows].map(r=>'| '+r.map(cell).join(' | ')+' |').join('\n');
+    }
+    throw new Error('지원하지 않는 복사 형식입니다: '+format);
+  }
   function exportBlob(format,columns,rows){
     if(format==='csv')return new Blob([toCSV(columns,rows)],{type:'text/csv;charset=utf-8'});
     if(format==='json')return new Blob([toJSON(columns,rows)],{type:'application/json;charset=utf-8'});
     if(format==='xlsx')return zip(toXLSXFiles(columns,rows));
     throw new Error('지원하지 않는 형식입니다: '+format);
   }
-  return {Draft,parseTSV,formatTSV,render,toCSV,toJSON,toXLSXFiles,zip,exportBlob};
+  return {Draft,parseTSV,formatTSV,render,toCSV,toJSON,toXLSXFiles,zip,exportBlob,copyAs};
 })();
 if(typeof module!=='undefined')module.exports=ResultGrid;
