@@ -131,7 +131,7 @@ const ResultGrid=(()=>{
       }
       cells.push(row);body.append(tr);
     }
-    table.append(body);const panel=el('div',undefined,'grid-editor-panel');panel.hidden=true;root.append(panel,table);
+    table.append(body);root.append(table);
     let editor=null,dragging=false;
     table.onmouseup=()=>{dragging=false;};table.onmouseleave=e=>{if(!e.buttons)dragging=false;};
     const range=()=>({r1:Math.min(model.anchor.r,model.focus.r),r2:Math.max(model.anchor.r,model.focus.r),c1:Math.min(model.anchor.c,model.focus.c),c2:Math.max(model.anchor.c,model.focus.c)});
@@ -154,24 +154,51 @@ const ResultGrid=(()=>{
       count.textContent=parts.length?parts.join(' · ')+' · DB 미반영':'미저장 변경 없음';const dirty=parts.length>0;
       buttons['grid-preview'].disabled=!editable()||!dirty;buttons['grid-undo'].disabled=blocked()||!model.past.length;buttons['grid-redo'].disabled=blocked()||!model.future.length;buttons['grid-discard'].disabled=blocked()||!dirty&&!model.added&&!model.deleted.size;buttons['grid-null'].disabled=!editable();buttons['grid-add-row'].disabled=!editable();buttons['grid-delete-rows'].disabled=!editable()||!cells.length;
     }
+    // Editing happens inside the cell (Excel-style). Long or multi-line values, read-only cells and ⤢ /
+    // ⌘·Ctrl+Shift+Enter use the larger expand window; both write to the same draft.
     function finish(cancel=false){
       if(!editor)return;const current=editor;editor=null;
-      panel.hidden=true;panel.replaceChildren();
+      if(current.dialog){if(current.dialog.open)current.dialog.close();}
+      else{current.input.remove();current.expand.remove();current.td.classList.remove('grid-editing');}
       if(!cancel&&!current.input.readOnly){try{model.set([{r:current.r,c:current.c,value:current.changed?current.input.value:current.original}]);}catch(e){options.notice(e.message,true);}}
       paint();
     }
-    function start(r,c,initial){
-      if(blocked())return;if(model.deleted.has(r)){options.notice('삭제 예정인 행입니다. 편집하려면 먼저 삭제를 취소하세요.');return;}const writable=editable()&&model.meta.has(columns[c]);if(initial!==undefined&&!writable)return;finish();select(r,c);const input=el('textarea');input.className='grid-editor';input.maxLength=10000;input.rows=3;input.readOnly=!writable;input.setAttribute('aria-label',columns[c]+' '+(model.isAdded(r)?'새 행 '+(r-model.base.length+1):(r+1)+'행')+' 편집');input.value=initial??model.value(r,c)??'';
-      editor={r,c,input,original:model.value(r,c),changed:initial!==undefined};input.oninput=()=>{if(editor?.input===input)editor.changed=true;};panel.replaceChildren(el('label',columns[c]+' · '+(r+1)+'행'+(writable?'':' · 읽기 전용')),input);panel.hidden=false;
-      const copy=el('button','전체 값 복사','quiet');copy.type='button';copy.onmousedown=e=>e.preventDefault();copy.onclick=async()=>{input.focus();input.select();try{await navigator.clipboard.writeText(input.value);}catch{options.notice('전체 값이 선택되었습니다. ⌘ / Ctrl + C로 복사하세요.');}};panel.insertBefore(copy,input);
-      root.scrollTop=0;
-      input.onblur=e=>{if(!panel.contains(e.relatedTarget))finish();};panel.onfocusout=e=>{if(!panel.contains(e.relatedTarget))finish();};input.onkeydown=e=>{
+    const LONG_VALUE=200;
+    function start(r,c,initial,expand=false){
+      if(blocked())return;if(model.deleted.has(r)){options.notice('삭제 예정인 행입니다. 편집하려면 먼저 삭제를 취소하세요.');return;}const writable=editable()&&model.meta.has(columns[c]);if(initial!==undefined&&!writable)return;finish();select(r,c);
+      const value=initial??model.value(r,c)??'',label=columns[c]+' '+(model.isAdded(r)?'새 행 '+(r-model.base.length+1):(r+1)+'행');
+      if(!writable||expand||(initial===undefined&&(value.includes('\n')||value.length>LONG_VALUE))){openExpanded(r,c,value,writable,label,initial!==undefined);return;}
+      const td=cells[r][c],input=el('textarea');input.className='grid-editor grid-editor-inline';input.maxLength=10000;input.rows=1;input.spellcheck=false;input.setAttribute('aria-label',label+' 편집');input.value=value;
+      const more=el('button','⤢','grid-expand-button');more.type='button';more.tabIndex=-1;more.title='크게 편집 (⌘ / Ctrl + Shift + Enter)';more.setAttribute('aria-label',label+' 크게 편집');
+      editor={r,c,input,td,expand:more,original:model.value(r,c),changed:initial!==undefined};td.classList.add('grid-editing');td.append(input,more);
+      const toExpanded=()=>{const text=input.value,changed=editor?.changed;if(!editor)return;const current=editor;editor=null;input.remove();more.remove();td.classList.remove('grid-editing');paint();openExpanded(r,c,text,true,label,changed,current.original);};
+      // The editor lives inside the cell: keep its mouse events away from the cell's selection handlers.
+      more.onmousedown=e=>{e.preventDefault();e.stopPropagation();};more.onclick=e=>{e.stopPropagation();toExpanded();};
+      input.onmousedown=input.onclick=input.ondblclick=e=>e.stopPropagation();
+      input.oninput=()=>{if(editor?.input===input)editor.changed=true;};input.onblur=()=>{if(editor?.input===input)finish();};
+      input.onkeydown=e=>{
         if(e.isComposing||e.keyCode===229)return;
-        if(e.key==='Escape'){e.preventDefault();finish(true);select(r,c);}
+        if(e.key==='Enter'&&e.shiftKey&&(e.metaKey||e.ctrlKey)){e.preventDefault();toExpanded();}
+        else if(e.key==='Escape'){e.preventDefault();finish(true);select(r,c);}
         else if(e.key==='Tab'||(e.key==='Enter'&&!e.altKey&&!e.shiftKey)){e.preventDefault();finish();if(e.key==='Tab')moveTab(r,c,e.shiftKey?-1:1);else select(r+1,c);}
-        else if(e.key==='Enter'&&e.altKey&&!input.readOnly){e.preventDefault();input.setRangeText('\n',input.selectionStart,input.selectionEnd,'end');if(editor)editor.changed=true;}
+        else if(e.key==='Enter'&&e.altKey){e.preventDefault();input.setRangeText('\n',input.selectionStart,input.selectionEnd,'end');if(editor)editor.changed=true;}
         e.stopPropagation();
-      };input.focus();if(initial===undefined)input.select();
+      };input.focus();input.setSelectionRange(input.value.length,input.value.length);
+    }
+    function openExpanded(r,c,value,writable,label,changed,original=model.value(r,c)){
+      const dialog=expandDialog(),input=dialog.querySelector('.grid-editor'),apply=dialog.querySelector('[data-apply]');
+      dialog.querySelector('h2').textContent=label+(writable?'':' · 읽기 전용');input.value=value;input.readOnly=!writable;input.setAttribute('aria-label',label+(writable?' 편집':' 값'));apply.hidden=!writable;
+      editor={r,c,input,dialog,original,changed};
+      input.oninput=()=>{if(editor?.input===input)editor.changed=true;};
+      input.onkeydown=e=>{
+        if(!e.isComposing&&e.key==='Enter'&&(e.metaKey||e.ctrlKey)&&writable){e.preventDefault();apply.click();}
+        else if(!e.isComposing&&e.key==='Enter'&&e.altKey&&writable){e.preventDefault();input.setRangeText('\n',input.selectionStart,input.selectionEnd,'end');if(editor)editor.changed=true;}
+        e.stopPropagation();
+      };
+      apply.onclick=()=>{finish();select(r,c);};dialog.querySelector('[data-cancel]').onclick=()=>{finish(true);select(r,c);};
+      dialog.oncancel=e=>{e.preventDefault();finish(true);select(r,c);};
+      dialog.querySelector('[data-copy]').onclick=async()=>{input.focus();input.select();try{await navigator.clipboard.writeText(input.value);}catch{options.notice('전체 값이 선택되었습니다. ⌘ / Ctrl + C로 복사하세요.');}};
+      dialog.showModal();input.focus();if(writable)input.setSelectionRange(input.value.length,input.value.length);
     }
     function moveTab(r,c,dir){const index=Math.max(0,Math.min(r*columns.length+c+dir,cells.length*columns.length-1));select(Math.floor(index/columns.length),index%columns.length);}
     function applySelection(value){if(!editable())return;const a=range(),changes=[];for(let r=a.r1;r<=a.r2;r++)for(let c=a.c1;c<=a.c2;c++)changes.push({r,c,value});model.set(changes);}
@@ -247,6 +274,17 @@ const ResultGrid=(()=>{
       setTimeout(()=>document.addEventListener('pointerdown',ev=>{if(menu&&!menu.contains(ev.target))closeMenu();},{once:true}));
     });
     root.gridSelect=(r,c)=>select(r,c);root.gridFinish=()=>finish();root.gridUpdate=paint;paint();
+  }
+  // One shared expand window for long cell values, created on first use.
+  function expandDialog(){
+    let dialog=document.getElementById('grid-expand-dialog');if(dialog)return dialog;
+    const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
+    dialog=document.createElement('dialog');dialog.id='grid-expand-dialog';dialog.className='grid-expand-dialog';
+    const heading=el('div',undefined,'dialog-heading'),title=el('h2');heading.append(title);
+    const input=el('textarea');input.className='grid-editor grid-editor-expanded';input.maxLength=10000;input.spellcheck=false;
+    const actions=el('div',undefined,'dialog-actions'),copy=el('button','전체 값 복사','quiet'),cancel=el('button','취소'),apply=el('button','적용','primary');
+    copy.type=cancel.type=apply.type='button';copy.dataset.copy='';cancel.dataset.cancel='';apply.dataset.apply='';apply.title='⌘ / Ctrl + Enter';
+    actions.append(copy,el('small','Enter 줄바꿈 · ⌘ / Ctrl + Enter 적용 · Esc 취소','muted'),cancel,apply);dialog.append(heading,input,actions);document.body.append(dialog);return dialog;
   }
   // Downloads cover the rows loaded in the tab (as read from the DB, without unsaved grid edits).
   function exportCell(v){return v===null||v===undefined?null:typeof v==='object'?JSON.stringify(v):v;}

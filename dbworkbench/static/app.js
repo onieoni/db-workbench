@@ -184,7 +184,7 @@ function showResult(result){
   const offset=result.offset||0,count=result.rowCount??result.rows?.length??0;
   $('result-meta').textContent=offset||result.truncated?(count?(offset+1)+'–'+(offset+count):'0')+'행'+(result.truncated?' · 아래 다음 500행으로 이어서 조회':''):count+'행';
   $('result-edit-hint').hidden=false;
-  $('result-edit-hint').textContent=result.explain?'DB 최적화기의 실행 계획 · 조회는 실행하지 않았습니다 · ANALYZE(실제 실행)는 사용하지 않습니다':result.edit?'더블클릭 / F2 편집 · 방향키 / Tab / Enter 이동 · Shift 범위 선택 · 복사·붙여넣기 · 우클릭으로 행 삭제·추가 · PK 수정 가능 · 미리보기 후 적용':tab?.editStale?'변경 전 조회 결과입니다. 다시 조회하면 셀을 수정할 수 있습니다.':!state.detail.connection.allowWrites?'읽기 전용 · 연결 설정에서 데이터 변경을 허용할 수 있습니다.':'셀 수정은 기본키가 있는 단일 테이블 SELECT * 결과에서 지원합니다.';
+  $('result-edit-hint').textContent=result.explain?'DB 최적화기의 실행 계획 · 조회는 실행하지 않았습니다 · ANALYZE(실제 실행)는 사용하지 않습니다':result.edit?'더블클릭 / F2 셀에서 편집 · ⤢ 또는 ⌘/Ctrl+Shift+Enter 크게 편집 · 방향키 / Tab / Enter 이동 · Shift 범위 선택 · 복사·붙여넣기 · 우클릭으로 행 삭제·추가 · PK 수정 가능 · 미리보기 후 적용':tab?.editStale?'변경 전 조회 결과입니다. 다시 조회하면 셀을 수정할 수 있습니다.':!state.detail.connection.allowWrites?'읽기 전용 · 연결 설정에서 데이터 변경을 허용할 수 있습니다.':'셀 수정은 기본키가 있는 단일 테이블 SELECT * 결과에서 지원합니다.';
 }
 function sortable(tab){return Boolean(tab.response&&!tab.response.export&&(tab.response.pageSql||tab.sql));}
 // Header sort re-runs the tab's SQL with ORDER BY <result column position>; the third click restores the SQL's own order.

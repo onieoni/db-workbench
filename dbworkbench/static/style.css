@@ -308,9 +308,6 @@ button.feedback-icon:hover,button.feedback-icon:focus-visible{color:#d9dee5;back
 .result-grid tr{height:32px}
 .result-grid td,.result-grid th{height:32px;padding:0 8px;box-sizing:border-box;overflow:hidden}
 .grid-cell-value{display:block;box-sizing:border-box;height:31px;line-height:31px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.grid-editor-panel{position:sticky;left:0;padding:8px;background:#252a30;max-width:760px}
-.grid-editor-panel label{margin-bottom:5px;color:var(--muted)}
-.grid-editor-panel .grid-editor{box-sizing:border-box;display:block;width:100%;min-height:80px;max-height:240px;margin:0;padding:8px;border:1px solid #3b82f6;border-radius:4px;font:inherit;resize:vertical;user-select:text;white-space:pre-wrap}
 
 /* Grid selection and column widths apply equally to read-only results. */
 .result-grid .grid-row-header{cursor:pointer;user-select:none}
@@ -318,7 +315,6 @@ button.feedback-icon:hover,button.feedback-icon:focus-visible{color:#d9dee5;back
 .result-grid .grid-row-header:focus{outline:2px solid #3b82f6;outline-offset:-2px}
 .grid-column-resize{position:absolute;right:0;top:0;width:9px;height:32px;cursor:col-resize;touch-action:none;border-right:2px solid #536579}
 .grid-column-resize:hover,.grid-column-resize:focus{border-right-color:#69a7ff;outline:none;background:#3b82f633}
-.grid-editor-panel button{margin-top:6px}
 .export-text-output{max-height:320px;overflow:auto;user-select:text;white-space:pre-wrap}
 /* 2026-10-15: grid toolbar icons, compact analysis hint, pinned composer and sidebar footer */
 .grid-toolbar .grid-icon{display:inline-flex;align-items:center;justify-content:center;width:32px;height:30px;padding:0}
@@ -489,3 +485,12 @@ main>header .eyebrow{display:none}
 #compare-dialog{width:min(1000px,94vw)}.compare-target{display:flex;align-items:end;gap:10px;margin:8px 0}.compare-target select{min-width:320px}
 .compare-result{max-height:60vh;overflow:auto}.compare-group h3,.compare-table summary{font-size:13px;margin:10px 0 4px}.compare-table ul{margin:4px 0 6px 18px;font-size:12px}
 .compare-diff{max-height:40vh}.compare-diff .diff-add{color:var(--green);background:color-mix(in srgb,var(--green) 10%,transparent)}.compare-diff .diff-del{color:var(--red,#c0392b);background:color-mix(in srgb,var(--red,#c0392b) 10%,transparent)}
+
+/* In-cell editing and the expand window for long values */
+.result-grid td.grid-editing .grid-cell-value{visibility:hidden}
+.result-grid .grid-editor-inline{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0 26px 0 6px;border:2px solid #3b82f6;border-radius:0;background:#1c2229;color:inherit;font:inherit;line-height:28px;resize:none;overflow:hidden;white-space:pre;user-select:text;z-index:2}
+.result-grid .grid-editor-inline:focus{outline:none}
+.result-grid .grid-expand-button{position:absolute;right:3px;top:50%;transform:translateY(-50%);z-index:3;width:20px;height:20px;padding:0;border:0;border-radius:4px;background:#2f4a6b;color:#dbe8f6;font-size:12px;line-height:20px}
+.grid-expand-dialog{width:min(900px,92vw);max-width:none}.grid-expand-dialog .dialog-heading{margin-bottom:12px}
+.grid-expand-dialog .grid-editor-expanded{display:block;width:100%;height:min(55vh,520px);font:12px/1.6 'SFMono-Regular',Consolas,monospace;white-space:pre-wrap;user-select:text;resize:vertical}
+.grid-expand-dialog .dialog-actions{align-items:center}.grid-expand-dialog .dialog-actions .quiet{margin-right:auto}
