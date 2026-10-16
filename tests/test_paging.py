@@ -48,4 +48,25 @@ class PagingTests(unittest.TestCase):
             with self.subTest(offset=offset),self.assertRaisesRegex(ValueError,'500행 단위'):self.page(offset)
         with self.assertRaises(ValueError):self.app.action(self.cid,'query',{'sql':'DELETE FROM main.n WHERE id=1','offset':500})
 
+    def sorted(self,sql,sort,offset=0):return self.app.action(self.cid,'query',{'sql':sql,'offset':offset,'sort':sort})
+
+    def test_sort_replaces_order_across_all_rows_and_pages(self):
+        desc=self.sorted('SELECT id FROM main.n ORDER BY id',{'column':1,'desc':True})
+        self.assertEqual((desc['rows'][0][0],desc['rows'][-1][0],desc['truncated']),(1202,703,True))
+        second=self.sorted('SELECT id FROM main.n',{'column':1,'desc':True},500)
+        self.assertEqual((second['rows'][0][0],second['offset']),(702,500))
+        asc=self.sorted('SELECT id FROM main.n ORDER BY id DESC',{'column':1,'desc':False})
+        self.assertEqual(asc['rows'][0][0],1)
+
+    def test_sort_keeps_user_limit_and_works_on_union(self):
+        top=self.sorted('SELECT id FROM main.n LIMIT 3',{'column':1,'desc':True})
+        self.assertEqual([r[0] for r in top['rows']],[1202,1201,1200])
+        union=self.sorted('SELECT id FROM main.n WHERE id<3 UNION SELECT id FROM main.n WHERE id>1200',{'column':1,'desc':True})
+        self.assertEqual([r[0] for r in union['rows']],[1202,1201,2,1])
+
+    def test_invalid_sort_rejected(self):
+        for sort in ({'column':0,'desc':True},{'column':'1','desc':True},{'column':1,'desc':'yes'},{'column':True,'desc':False},
+                     {'column':1},{'column':1,'desc':True,'sql':'x'},[1],'1 DESC; DROP TABLE n'):
+            with self.subTest(sort=sort),self.assertRaisesRegex(ValueError,'정렬 조건'):self.sorted('SELECT id FROM main.n',sort)
+
 if __name__=='__main__':unittest.main()

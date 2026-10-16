@@ -57,7 +57,7 @@
 |---|---|---|
 | 페이지 조회(Fetch next page) | 🟡 | 다음/이전 500행. 전체 가져오기(Fetch all)는 없음 |
 | 전체 행 수(Row Count) | ❌ | |
-| 컬럼 정렬(헤더 클릭, Toggle sort order) | ❌ | README TODO에 정렬 확장이 있음 |
+| 컬럼 정렬(헤더 클릭, Toggle sort order) | ✅ | 서버 정렬(결과 컬럼 위치로 ORDER BY 교체), 오름→내림→원래 순서, 페이지 이동에도 유지 |
 | 필터(WHERE 입력창, Filter by value) | ❌ | |
 | 셀·범위 복사 | ✅ | Shift 선택, 복사·붙여넣기 |
 | 고급 복사(헤더 포함, CSV/TSV/Markdown/JSON으로 복사) | ❌ | |
@@ -94,7 +94,8 @@ DBeaver는 테이블이나 쿼리 결과를 CSV, Excel(XLSX), JSON, SQL INSERT, 
 |---|---|---|
 | 테이블·쿼리 → SQL INSERT 파일 | ✅ | 자연어 요청 기반 테이블별 INSERT 추출, 마이그레이션 DDL+INSERT ([table-export.md](table-export.md)). 최대 16테이블·500행 |
 | 결과 탭 → INSERT .sql 저장 | ✅ | 결과 도구 모음 |
-| 결과·테이블 → CSV / XLSX / JSON / Markdown | ❌ | 브라우저 다운로드만 하면 되므로 DB 쓰기와 무관 |
+| 결과 → CSV / XLSX / JSON | ✅ | 결과 제목 옆 다운로드, 불러온 페이지(최대 500행)만 저장 |
+| 결과 → Markdown, 테이블 우클릭 → 바로 내보내기 | ❌ | |
 | 대용량 export(전체 행 스트리밍) | ❌ | 현재는 500행 한도 |
 | CSV/XLSX → 테이블 Import(컬럼 매핑) | ❌ | 쓰기 작업이므로 기존 미리보기·승인 경로를 거쳐야 함. 현재 변경 한도(100행·단일 테이블)를 어떻게 바꿀지 결정 필요 |
 | Database → Database 전송 | ⛔ | 현재는 SQL 파일 생성까지만. 다른 DB 적용은 사용자가 직접 실행 |
@@ -107,8 +108,8 @@ Analyze, Vacuum, Optimize, Check/Repair table, 세션 관리자, 스키마 비�
 ## 구현 우선순위 제안
 
 **P1: 읽기 전용, 사용 빈도 높음, 기존 경로 재사용**
-1. 결과 그리드 컬럼 정렬. 서버에서 `ORDER BY`를 붙여 다시 조회하고, 페이지 순서 문제도 함께 해결한다.
-2. 결과 → CSV / XLSX / JSON 다운로드, 헤더 포함 복사(TSV/CSV/Markdown).
+1. ~~결과 그리드 컬럼 정렬~~ (2026-10-16 완료)
+2. ~~결과 → CSV / XLSX / JSON 다운로드~~ (2026-10-16 완료). 남은 것: 헤더 포함 복사(TSV/CSV/Markdown).
 3. 탐색기 우클릭 메뉴 확장: 이름 복사, SELECT / INSERT / UPDATE / DELETE 템플릿을 입력창에 채우기(실행 안 함), 행 수 조회.
 4. 실행 중 쿼리 취소(DB 세션 cancel / `pg_cancel_backend`, `KILL QUERY`).
 5. 실행 계획(`EXPLAIN`, ANALYZE 제외) 결과 탭.

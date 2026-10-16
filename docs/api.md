@@ -8,7 +8,7 @@ POST /api/connections/:id/schema {} -> schema object; tables [{schema,name,colum
 POST /api/connections/:id/sources {} -> {files:[{path,hash}],changed:[],removed:[],indexedAt}
 POST /api/connections/:id/notes {title,body,id?} -> saved note
 POST /api/connections/:id/chat {question,provider:'codex'|'claude'} -> {message:{role:'assistant',text,sql,kind,sources:[]},result?:{columns:[],rows:[[]],truncated:bool,rowCount:int}}
-POST /api/connections/:id/query {sql} -> {columns,rows,truncated,rowCount}
+POST /api/connections/:id/query {sql, offset?, sort?} -> {columns,rows,truncated,rowCount,offset}
 POST /api/connections/:id/preview {sql} -> {token,sql,kind,columns,rows,rowCount,expiresAt (ISO UTC),notice}
 POST /api/connections/:id/confirm {token} -> {affectedRows:int}
 POST /api/connections/:id/clear-chat {} -> {ok:true}
@@ -148,7 +148,7 @@ Jev의 `uncertain`, confidence < 0.75 또는 신규·수정·중복 후보의 gr
 - `knowledge-lookup` `{requestId, decision:'once'|'always'|'deny', provider}`: 대기 중인 조회(10분, 1회용)를 처리한다. 허용하면 기존 `Lookups.run` 정책으로 실행하고, 그 결과를 근거로 대화를 이어간 응답에 `lookupResult`를 붙인다. 행은 대화 기록에 저장하지 않는다.
 - `knowledge-lookup-permission` `{always:boolean}`: 연결별 항상 허용을 켜고 끈다. 운영 환경에서는 켤 수 없다. 저장 값은 연결 identity(엔진·호스트·포트·DB·사용자·SSH·TLS)에 묶여 바뀌면 무효가 된다. 상세 응답의 `knowledgeLookup:{always,canAlways}`로 상태를 제공한다.
 
-조회 페이징: `query` 액션은 `{sql, offset}`(500 단위, 0–100,000)을 받아 같은 읽기 정책으로 검증하고 앞 행을 건너뛴 다음 500행을 `offset`과 함께 반환한다. `execute`의 읽기 응답은 페이징용 `pageSql`(직접 입력 SQL은 원문, AI SQL은 검증 SQL)을 포함한다. 대화 답변 메시지는 사용한 `provider`를 기록한다.
+조회 페이징: `query` 액션은 `{sql, offset}`(500 단위, 0–100,000)을 받아 같은 읽기 정책으로 검증하고 앞 행을 건너뛴 다음 500행을 `offset`과 함께 반환한다. 선택 항목 `sort: {column, desc}`는 결과 컬럼 위치(1–4096 정수)와 불리언 방향만 받으며, 검증한 조회의 바깥 ORDER BY를 `ORDER BY <위치> ASC|DESC`(NULL이 가장 작음)로 교체한다. 그 밖의 형태는 거절한다. `execute`의 읽기 응답은 페이징용 `pageSql`(직접 입력 SQL은 원문, AI SQL은 검증 SQL)을 포함한다. 대화 답변 메시지는 사용한 `provider`를 기록한다.
 
 SQL 스크립트: `execute`의 SQL 입력이 여러 문장이면 응답에 `script:{statements,reads,writes,skipped}`가 붙는다. 조회만 있으면 `results:[{sql,result}]`, 변경이 있으면 `preview`(kind `script`, `statementCount`, `requiresConfirmName`)를 반환한다. `script-file` 액션 `{sql, filename}`은 2MB까지의 파일을 같은 경로로 처리하고 히스토리에는 파일 이름만 남긴다. `confirm`은 운영 스크립트에 `confirmName`(연결 이름)이 필요하다.
 

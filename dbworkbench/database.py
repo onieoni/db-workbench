@@ -191,12 +191,18 @@ class Database:
         if limit is not None and isinstance(limit.expression,exp.Literal) and limit.expression.this=='501' and not tree.args.get('offset'):
             tree.set('limit',None);return tree.sql(dialect=dialect)
         return sql
-    def query(self,cid,sql,offset=0):
+    def query(self,cid,sql,offset=0,sort=None):
         if type(offset) is not int or offset<0 or offset%500 or offset>MAX_OFFSET:raise ValueError('다음 행은 500행 단위로 최대 100,000행까지 조회할 수 있습니다.')
+        if sort is not None and (not isinstance(sort,dict) or set(sort)!={'column','desc'} or type(sort['column']) is not int or not 1<=sort['column']<=4096 or type(sort['desc']) is not bool):
+            raise ValueError('정렬 조건을 확인하세요.')
         c=self.config(cid)
         if offset:sql=self._uncap(c,sql)
         p=self.policy(cid,sql,offset+501)
         if p['kind']!='read': raise ValueError('변경 SQL은 미리보기 후 적용하세요.')
+        # Grid sort replaces the outer ORDER BY with a result-column position, like DBeaver's server-side ordering:
+        # a user LIMIT then keeps the first rows by the new order. Positions avoid quoting result names.
+        # NULL sorts as the smallest value on both engines (MariaDB's native rule).
+        if sort:p['tree'].set('order',exp.Order(expressions=[exp.Ordered(this=exp.Literal.number(sort['column']),desc=sort['desc'],nulls_first=not sort['desc'])]))
         with session(c,self.store.password(cid)) as conn:
             self._runtime(cid,c,conn)
             qualified=qualify_read(conn,c,p);r=fetch(conn,qualified,offset=offset)

@@ -97,7 +97,17 @@ const ResultGrid=(()=>{
       handle.onpointerdown=e=>{if(e.button!==0||blocked())return;finish();drag={x:e.clientX,width:widths[c]};handle.setPointerCapture(e.pointerId);e.preventDefault();e.stopPropagation();};
       handle.onpointermove=e=>{if(drag)resize(drag.width+e.clientX-drag.x);};handle.onpointerup=handle.onpointercancel=handle.onlostpointercapture=()=>{drag=null;};
       handle.onkeydown=e=>{if(!blocked()&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();resize(widths[c]+(e.key==='ArrowRight'?1:-1)*(e.shiftKey?50:10));}};
-      th.append(handle);hr.append(th);
+      th.append(handle);
+      if(options.sort){
+        // Server-side sort by result position: asc → desc → original SQL order.
+        const order=tab.sort?.column===c+1?(tab.sort.desc?'descending':'ascending'):'none';
+        th.classList.add('grid-sortable');th.tabIndex=0;th.setAttribute('aria-sort',order);th.title=name+' · 클릭하여 정렬 (오름차순 → 내림차순 → 원래 순서)';
+        if(order!=='none')th.firstChild.prepend(el('span',order==='ascending'?'▲ ':'▼ ','grid-sort-mark'));
+        const toggle=()=>{if(!blocked())options.sort(c+1);};
+        th.onclick=e=>{if(!handle.contains(e.target))toggle();};
+        th.onkeydown=e=>{if(e.target===th&&(e.key==='Enter'||e.key===' ')){e.preventDefault();toggle();}};
+      }
+      hr.append(th);
     });head.append(hr);table.append(head);
     const body=el('tbody'),cells=[];
     for(let r=0;r<model.rows();r++){
@@ -195,6 +205,62 @@ const ResultGrid=(()=>{
     });
     root.gridSelect=(r,c)=>select(r,c);root.gridFinish=()=>finish();root.gridUpdate=paint;paint();
   }
-  return {Draft,parseTSV,formatTSV,render};
+  // Downloads cover the rows loaded in the tab (as read from the DB, without unsaved grid edits).
+  function exportCell(v){return v===null||v===undefined?null:typeof v==='object'?JSON.stringify(v):v;}
+  function toCSV(columns,rows){
+    const q=v=>{v=exportCell(v);if(v===null)return '';v=String(v);return /[",\r\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};
+    // BOM lets Excel open UTF-8 (Korean) text correctly.
+    return '\ufeff'+[columns,...rows].map(r=>r.map(q).join(',')).join('\r\n')+'\r\n';
+  }
+  function toJSON(columns,rows){
+    // Unsafe integers stay strings so no digits are lost.
+    const keep=v=>{v=exportCell(v);return typeof v==='number'&&Number.isInteger(v)&&!Number.isSafeInteger(v)?String(v):v;};
+    return JSON.stringify(rows.map(r=>Object.fromEntries(columns.map((c,i)=>[c,keep(r[i])]))),null,2)+'\n';
+  }
+  const CRC=Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0;});
+  function crc32(b){let c=~0;for(const x of b)c=CRC[(c^x)&255]^(c>>>8);return (~c)>>>0;}
+  // ponytail: stored (uncompressed) ZIP; a 500-row page stays small. Deflate when exports get large.
+  function zip(files){
+    const enc=new TextEncoder(),parts=[],central=[];let offset=0;
+    const u16=v=>[v&255,v>>>8&255],u32=v=>[v&255,v>>>8&255,v>>>16&255,v>>>24&255];
+    for(const [name,text] of files){
+      const n=enc.encode(name),d=enc.encode(text),crc=crc32(d);
+      const head=[...u16(20),...u16(0x800),...u16(0),...u16(0),...u16(0x21),...u32(crc),...u32(d.length),...u32(d.length),...u16(n.length),...u16(0)];
+      parts.push(new Uint8Array([...u32(0x04034b50),...head]),n,d);
+      central.push(new Uint8Array([...u32(0x02014b50),...u16(20),...head,...u16(0),...u16(0),...u16(0),...u32(0),...u32(offset)]),n);
+      offset+=30+n.length+d.length;
+    }
+    const size=central.reduce((a,b)=>a+b.length,0);
+    return new Blob([...parts,...central,new Uint8Array([...u32(0x06054b50),0,0,0,0,...u16(files.length),...u16(files.length),...u32(size),...u32(offset),0,0])]);
+  }
+  function toXLSXFiles(columns,rows){
+    if(columns.length>16384||rows.length>=1048576)throw new Error('XLSX 시트 크기를 넘습니다. CSV/JSON을 사용하세요.');
+    // XML 1.0 forbids most control characters; Excel rejects the file if they appear.
+    const xml=v=>v.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    const col=i=>{let s='';for(i++;i;i=Math.floor((i-1)/26))s=String.fromCharCode(65+(i-1)%26)+s;return s;};
+    const cell=(v,c,r)=>{
+      v=exportCell(v);if(v===null)return '';const ref=col(c)+r;
+      if(typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=Number.MAX_SAFE_INTEGER)return '<c r="'+ref+'"><v>'+v+'</v></c>';
+      if(typeof v==='boolean')return '<c r="'+ref+'" t="b"><v>'+(v?1:0)+'</v></c>';
+      v=String(v);if(v.length>32767)throw new Error('32,767자를 넘는 값('+ref+')은 XLSX에 저장할 수 없습니다. CSV/JSON을 사용하세요.');
+      return '<c r="'+ref+'" t="inlineStr"><is><t xml:space="preserve">'+xml(v)+'</t></is></c>';
+    };
+    const sheet=[columns,...rows].map((r,i)=>'<row r="'+(i+1)+'">'+r.map((v,c)=>cell(v,c,i+1)).join('')+'</row>').join('');
+    const head='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n',ns='http://schemas.openxmlformats.org/',rel=ns+'officeDocument/2006/relationships';
+    return [
+      ['[Content_Types].xml',head+'<Types xmlns="'+ns+'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'],
+      ['_rels/.rels',head+'<Relationships xmlns="'+ns+'package/2006/relationships"><Relationship Id="rId1" Type="'+rel+'/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+      ['xl/workbook.xml',head+'<workbook xmlns="'+ns+'spreadsheetml/2006/main" xmlns:r="'+rel+'"><sheets><sheet name="Result" sheetId="1" r:id="rId1"/></sheets></workbook>'],
+      ['xl/_rels/workbook.xml.rels',head+'<Relationships xmlns="'+ns+'package/2006/relationships"><Relationship Id="rId1" Type="'+rel+'/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'],
+      ['xl/worksheets/sheet1.xml',head+'<worksheet xmlns="'+ns+'spreadsheetml/2006/main"><sheetData>'+sheet+'</sheetData></worksheet>'],
+    ];
+  }
+  function exportBlob(format,columns,rows){
+    if(format==='csv')return new Blob([toCSV(columns,rows)],{type:'text/csv;charset=utf-8'});
+    if(format==='json')return new Blob([toJSON(columns,rows)],{type:'application/json;charset=utf-8'});
+    if(format==='xlsx')return zip(toXLSXFiles(columns,rows));
+    throw new Error('지원하지 않는 형식입니다: '+format);
+  }
+  return {Draft,parseTSV,formatTSV,render,toCSV,toJSON,toXLSXFiles,zip,exportBlob};
 })();
 if(typeof module!=='undefined')module.exports=ResultGrid;

@@ -56,7 +56,20 @@ const firstCell=await page.locator('#results tbody tr').first().locator('td').fi
 await page.click('#page-next');await page.waitForFunction(()=>/501–1000행/.test(document.querySelector('#page-range').textContent));
 assert.notEqual(await page.locator('#results tbody tr').first().locator('td').nth(1).innerText(),firstCell+'x');assert.match(await page.locator('#result-meta').innerText(),/501–1000행/);
 await page.click('#page-prev');await page.waitForFunction(()=>/^1–500행/.test(document.querySelector('#page-range').textContent));
-await submit('SELECT * FROM main.orders WHERE id=1');assert.equal(await page.locator('#result-pager').isVisible(),false,'no pager for small results');
+// Header sort re-queries the whole result server-side (asc → desc → original) and paging keeps the order.
+const header=page.locator('thead th.grid-sortable').filter({hasText:'a_id'}),cell0=()=>page.locator('#results tbody tr').first().locator('td').first().innerText();
+const sorted=async label=>{await header.click();await page.waitForFunction(l=>document.querySelector('thead th.grid-sortable')?.getAttribute('aria-sort')===l&&!state.busy,label);};
+await sorted('ascending');assert.equal(await cell0(),'1');assert.match(await page.locator('#page-range').innerText(),/^1–500행/);
+await sorted('descending');assert.equal(await cell0(),'150');assert.equal((await header.locator('.grid-sort-mark').innerText()).trim(),'▼');
+await page.click('#page-next');await page.waitForFunction(()=>/501–1000행/.test(document.querySelector('#page-range').textContent));assert.equal(await cell0(),'147');assert.equal(await header.getAttribute('aria-sort'),'descending');
+// Downloads save the loaded page; CSV starts with a BOM for Excel.
+const [csvDownload]=await Promise.all([page.waitForEvent('download'),page.selectOption('#result-download','csv')]);assert.match(csvDownload.suggestedFilename(),/^db-workbench-result-\d{14}\.csv$/);
+const csvLines=require('node:fs').readFileSync(await csvDownload.path(),'utf8').trimEnd().split('\r\n');assert.equal(csvLines[0],'\ufeffa_id,b_id');assert.equal(csvLines.length,501);assert.match(csvLines[1],/^147,/);assert.equal(await page.inputValue('#result-download'),'');
+const [xlsxDownload]=await Promise.all([page.waitForEvent('download'),page.selectOption('#result-download','xlsx')]);assert.match(xlsxDownload.suggestedFilename(),/\.xlsx$/);assert.equal(require('node:fs').readFileSync(await xlsxDownload.path()).subarray(0,2).toString(),'PK');
+await page.click('#page-prev');await page.waitForFunction(()=>/^1–500행/.test(document.querySelector('#page-range').textContent));
+await sorted('none');assert.equal(await cell0(),'1');assert.equal(await header.locator('.grid-sort-mark').count(),0);
+await header.focus();await page.keyboard.press('Enter');await page.waitForFunction(()=>document.querySelector('thead th.grid-sortable')?.getAttribute('aria-sort')==='ascending'&&!state.busy);
+await submit('SELECT * FROM main.orders WHERE id=1');assert.equal(await page.locator('#result-pager').isVisible(),false,'no pager for small results');assert.equal(await page.locator('thead th.grid-sortable[aria-sort="ascending"]').count(),0,'a new run starts unsorted');
 
 assert.deepEqual(errors,[]);await page.screenshot({path:'/private/tmp/dbw-grid-usability.png'});console.log('Grid usability passed: visible full viewer/copy, icon labels, row/TSV selection, resize restore, local INSERT presentation and unavailable target guards, 500-row paging');
 }finally{if(browser)await browser.close();child.kill();}})().catch(e=>{console.error(e);process.exitCode=1;});

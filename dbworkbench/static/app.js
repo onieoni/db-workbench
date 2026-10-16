@@ -132,7 +132,7 @@ async function selectConnection(id){
 function renderDetail(){requestProgressGeneration++;clearTimeout(requestProgressPoll);clearInterval(requestProgressTimer);clearTimeout(requestProgressDismiss);requestProgressTimer=null;$('request-progress').hidden=true;const d=state.detail,c=d.connection;$('welcome').hidden=true;$('workspace').hidden=false;$('connection-title').textContent=c.name;$('connection-meta').replaceChildren(node('span',envNames[c.environment]||c.environment,'badge '+c.environment),document.createTextNode('  '+(c.engine==='postgres'?'PostgreSQL':'MariaDB')+'  ·  '+c.host+':'+c.port+' / '+(c.database||'기본 DB 미지정')));$('write-status').textContent=c.allowWrites?'변경 허용 · 적용 전 확인':'읽기 전용';$('request-input').value='';resizeRequestInput();state.selectedTable=null;const _dc=c.id,_dr=c.revision;for(const tab of state.resultTabs){if(tab.connectionId===_dc&&tab.connectionRevision!==_dr&&tab.response?.result?.edit){delete tab.response.result.edit;tab.editStale=true;}}state.activeResultId=[...state.resultTabs].reverse().find(t=>t.connectionId===_dc)?.id||null;resetOutput();renderResultTabs();$('table-sidebar').hidden=false;renderRequestHistory();renderAnalysis(true);renderSchema();renderSources();renderNotes();renderHistory();syncConversation();applyPermissions();}
 function renderTable(target,data,tab=null){
   target.gridFinish?.();target.gridUpdate=null;target.gridFinish=null;
-  if(tab&&data.rows?.length){ResultGrid.render(target,data,tab,{canEdit:()=>tab.connectionId===state.active&&tab.connectionRevision===state.detail?.connection.revision&&state.detail?.connection.allowWrites&&!tab.editStale,blocked:()=>state.busy||state.loadingConnection,notice,preview:previewGrid});return;}
+  if(tab&&data.rows?.length){ResultGrid.render(target,data,tab,{sort:sortable(tab)?column=>sortResult(tab,column):null,canEdit:()=>tab.connectionId===state.active&&tab.connectionRevision===state.detail?.connection.revision&&state.detail?.connection.allowWrites&&!tab.editStale,blocked:()=>state.busy||state.loadingConnection,notice,preview:previewGrid});return;}
   target.replaceChildren();
   if(!data.columns?.length){empty(target,data.rowCount?'결과 '+data.rowCount+'행':'조회 결과가 없습니다.');return;}
   const table=node('table'),thead=node('thead'),head=node('tr');
@@ -158,6 +158,30 @@ function showResult(result){
   $('result-meta').textContent=offset||result.truncated?(count?(offset+1)+'–'+(offset+count):'0')+'행'+(result.truncated?' · 아래 다음 500행으로 이어서 조회':''):count+'행';
   $('result-edit-hint').hidden=false;
   $('result-edit-hint').textContent=result.edit?'더블클릭 / F2 편집 · 방향키 / Tab / Enter 이동 · Shift 범위 선택 · 복사·붙여넣기 · 우클릭으로 행 삭제·추가 · PK 수정 가능 · 미리보기 후 적용':tab?.editStale?'변경 전 조회 결과입니다. 다시 조회하면 셀을 수정할 수 있습니다.':!state.detail.connection.allowWrites?'읽기 전용 · 연결 설정에서 데이터 변경을 허용할 수 있습니다.':'셀 수정은 기본키가 있는 단일 테이블 SELECT * 결과에서 지원합니다.';
+}
+function sortable(tab){return Boolean(tab.response&&!tab.response.export&&(tab.response.pageSql||tab.sql));}
+// Header sort re-runs the tab's SQL with ORDER BY <result column position>; the third click restores the SQL's own order.
+function sortResult(tab,column){
+  if(state.busy||state.loadingConnection||!sortable(tab))return;
+  if(tab.connectionId!==state.active||tab.connectionRevision!==state.detail?.connection.revision){notice('연결이 바뀌어 정렬할 수 없습니다. 다시 실행하세요.',true);return;}
+  if(!discardGridPrompt(tab))return;
+  const next=tab.sort?.column!==column?{column,desc:false}:tab.sort.desc?null:{column,desc:true};
+  // busy() rewrites its button's label, so give it a detached one; the grid stays intact.
+  return busy(document.createElement('button'),'정렬하여 다시 조회하는 중…',async()=>{
+    const page=await api(route('/query'),{sql:tab.response.pageSql||tab.sql,offset:0,...(next?{sort:next}:{})});
+    if(!tab.response)return;tab.sort=next;tab.response.result=page;tab.grid=null;if(activeResult()===tab){renderActiveResult();$('results').scrollTop=0;}
+    notice('');
+  });
+}
+function downloadResult(format){
+  const tab=activeResult(),result=tab?.response?.result;if(!result?.columns?.length)return;
+  const columns=result.columns.map(c=>typeof c==='string'?c:c.name);
+  // Exact edit snapshots keep big integers/decimals as text; otherwise use the rows as received.
+  const rows=result.edit?.values||(result.rows||[]).map(row=>Array.isArray(row)?row:columns.map(c=>row[c]));
+  let blob;try{blob=ResultGrid.exportBlob(format,columns,rows);}catch(error){notice(error.message,true);return;}
+  const url=URL.createObjectURL(blob),link=document.createElement('a'),stamp=new Date().toISOString().slice(0,19).replace(/[-:T]/g,'');
+  link.href=url;link.download=(tab.table?tab.table.name:'db-workbench-result')+'-'+stamp+'.'+format;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  notice((result.offset||result.truncated?'현재 페이지 ':'')+rows.length+'행을 '+format.toUpperCase()+' 파일로 저장했습니다.'+(tab.grid?.dirty()?' 저장하지 않은 셀 변경은 포함하지 않았습니다.':''));
 }
 function hasGridDraft(tab){return Boolean(tab?.grid?.dirty());}
 function discardGridPrompt(tab){return !hasGridDraft(tab)||window.confirm('이 탭의 미저장 변경을 버릴까요?');}
@@ -405,7 +429,7 @@ function renderActiveResult(){
   const _cc=state.detail?.connection;$('continue-result').hidden=!tab?.response?.result||!_cc||tab.connectionId!==_cc.id||tab.connectionRevision!==_cc.revision;
   $('result-edit-hint').hidden=true;$('result-title').textContent=tab?.title||'조회 결과';$('result-meta').textContent='';
   $('request-feedback').hidden=true;$('refresh-table').hidden=true;$('result-pager').hidden=true;
-  $('export-download').hidden=true;
+  $('export-download').hidden=true;$('result-download').hidden=true;
   $('answer-text').textContent='';$('generated-sql').textContent='';state.generatedSql='';
   $('result-panel').removeAttribute('aria-labelledby');$('result-panel').setAttribute('aria-busy',String(tab?.status==='loading'));
   if(!tab){empty($('results'),'조회할 때마다 새 결과 탭이 열립니다.');return;}
@@ -420,7 +444,7 @@ function renderActiveResult(){
   $('edit-generated').hidden=Boolean(response.export);
   $('generated-details').hidden=!state.generatedSql;$('generated-details').open=false;
   if(response.result){
-    showResult(response.result);
+    showResult(response.result);$('result-download').hidden=!response.result.columns?.length;$('result-download').value='';
     if(response.export){
       const migration=Boolean(response.export.migration),saveLabel=migration?'마이그레이션 .sql 저장':'INSERT .sql 저장';$('export-download').title=saveLabel;$('export-download').setAttribute('aria-label',saveLabel);
       $('export-download').hidden=false;$('result-edit-hint').hidden=false;
@@ -431,7 +455,7 @@ function renderActiveResult(){
       $('result-pager').hidden=false;$('page-range').textContent=(page.rowCount?(offset+1)+'–'+(offset+page.rowCount)+'행':'더 이상 행이 없습니다')+(page.truncated?' · 다음 행 있음':' · 마지막');
       $('page-prev').disabled=!offset;$('page-next').disabled=!page.truncated;
     }
-    if(tab.table){$('result-meta').textContent+=' · 최대 100행'+(tab.table.primaryKey?.length?' · 기본키 순':' · 순서 미지정');$('refresh-table').hidden=false;}
+    if(tab.table){$('result-meta').textContent+=' · 최대 100행'+(tab.sort?' · 정렬된 처음 100행':tab.table.primaryKey?.length?' · 기본키 순':' · 순서 미지정');$('refresh-table').hidden=false;}
   }else empty($('results'),response.hasPreview?'변경 미리보기 요청입니다. 다시 실행하면 새 미리보기를 확인할 수 있습니다.':'실행된 조회는 없습니다. 아래 답변을 확인해 주세요.');
 }
 function showPreview(p,cell=null){
@@ -447,7 +471,7 @@ function displayResponse(response,tab){
   if(response.needsInputType){removeResultTab(tab.id);$('input-choice').hidden=false;notice(response.message);return;}
   // Result edit snapshots stay in memory; write approval tokens never belong to tabs.
   tab.response={inputType:response.inputType,sql:response.sql,pageSql:response.pageSql,formattedSql:response.formattedSql,message:response.message,result:response.result,export:response.export,hasPreview:Boolean(response.preview)};
-  tab.status='success';if(response.sql)tab.sql=response.sql;
+  tab.status='success';tab.sort=null;if(response.sql)tab.sql=response.sql;
   if(!tab.table)tab.title=response.export?(response.export.migration?'마이그레이션 SQL ':'INSERT 추출 ')+tab.number:response.inputType==='natural'?'자연어 조회 '+tab.number:'SQL 조회 '+tab.number;
   renderResultTabs();
   if(response.preview)showPreview(response.preview);
@@ -458,6 +482,7 @@ $('export-download').onclick=()=>{
   const url=URL.createObjectURL(new Blob([output.script],{type:'application/sql;charset=utf-8'}));
   const link=document.createElement('a');link.href=url;link.download=output.filename||'db-workbench-export.sql';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
+$('result-download').onchange=e=>{const format=e.target.value;e.target.value='';if(format)downloadResult(format);};
 // Paging re-runs the tab's validated SQL with an offset; rows never go to the AI.
 function pageResult(direction){
   const tab=activeResult(),result=tab?.response?.result,sql=tab?.response?.pageSql||tab?.sql;if(!result||!sql||state.busy||state.loadingConnection)return;
@@ -465,9 +490,9 @@ function pageResult(direction){
   if(!discardGridPrompt(tab))return;
   const offset=Math.max(0,(result.offset||0)+direction*500);
   return busy($(direction>0?'page-next':'page-prev'),'다음 행을 조회하는 중…',async()=>{
-    const page=await api(route('/query'),{sql,offset});
+    const page=await api(route('/query'),{sql,offset,...(tab.sort?{sort:tab.sort}:{})});
     if(!tab.response)return;tab.response.result=page;tab.grid=null;if(activeResult()===tab){renderActiveResult();$('results').scrollTop=0;}
-    notice(/\border\s+by\b/i.test(sql)?'':'정렬 조건(ORDER BY)이 없어 페이지 사이 행 순서가 보장되지 않습니다.');
+    notice(tab.sort||/\border\s+by\b/i.test(sql)?'':'정렬 조건(ORDER BY)이 없어 페이지 사이 행 순서가 보장되지 않습니다.');
   });
 }
 // A local .sql file is read in the browser and sent to this app only; it runs through the same script preview.
