@@ -142,11 +142,15 @@ class Store:
     def preferences(self):
         with self.lock: return self._load(self.root/'preferences.json', {})
     def save_preferences(self, data):
-        # Layout-only values; never connection details or credentials.
-        width = data.get('sidebarWidth') if isinstance(data, dict) else None
+        # Layout-only values; never connection details or credentials. Partial updates merge into the saved ones.
+        if not isinstance(data, dict) or not data or set(data) - {'sidebarWidth', 'explorerCollapsed', 'sidePanel'}:
+            raise ValueError('저장할 수 없는 화면 설정입니다.')
+        width = data.get('sidebarWidth', 360)
         if isinstance(width, bool) or not isinstance(width, int) or not 220 <= width <= 640: raise ValueError('탐색기 너비는 220–640px입니다.')
+        if 'explorerCollapsed' in data and not isinstance(data['explorerCollapsed'], bool): raise ValueError('탐색기 접기 설정을 확인하세요.')
+        if 'sidePanel' in data and data['sidePanel'] not in (None, 'conversation', 'history'): raise ValueError('오른쪽 패널 설정을 확인하세요.')
         with self.lock:
-            prefs = self._load(self.root/'preferences.json', {}); prefs['sidebarWidth'] = width
+            prefs = self._load(self.root/'preferences.json', {}); prefs.update(data)
             self._save(self.root/'preferences.json', prefs); return prefs
     def reorder_connections(self, ids):
         with self.lock:

@@ -39,6 +39,13 @@ class HTTPTests(unittest.TestCase):
   for bad in [100,700,'360',True,None]:
    with self.subTest(bad=bad),self.assertRaises(urllib.error.HTTPError) as e:self.request('/api/preferences',{'sidebarWidth':bad})
    self.assertEqual(e.exception.code,400)
+  # Panel layout flags merge with the width; anything else is refused.
+  self.request('/api/preferences',{'explorerCollapsed':True});self.request('/api/preferences',{'sidePanel':'history'})
+  self.assertEqual(json.load(self.request('/api/state'))['preferences'],{'sidebarWidth':360,'explorerCollapsed':True,'sidePanel':'history'})
+  self.request('/api/preferences',{'sidePanel':None});self.assertIsNone(json.load(self.request('/api/state'))['preferences']['sidePanel'])
+  for bad in [{'explorerCollapsed':'yes'},{'sidePanel':'chat'},{'password':'x'},{}]:
+   with self.subTest(bad=bad),self.assertRaises(urllib.error.HTTPError) as e:self.request('/api/preferences',bad)
+   self.assertEqual(e.exception.code,400)
  def test_unknown_routes_and_bad_json(self):
   with self.assertRaises(urllib.error.HTTPError) as e:self.request('/api/not-here')
   self.assertEqual(e.exception.code,404)

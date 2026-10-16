@@ -391,3 +391,35 @@ main:has(#workspace:not([hidden]) #tab-query:not([hidden])){padding-bottom:0}mai
 #er-dialog{width:min(1280px,96vw);max-width:none}.er-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}.er-toolbar .er-scope{flex-direction:row;align-items:center;gap:6px;font-weight:400}.er-toolbar select{padding:5px 8px;font-size:12px}
 .er-canvas{height:min(68vh,760px);border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#202326;cursor:grab}.er-canvas:active{cursor:grabbing}.er-canvas svg{width:100%;height:100%;display:block;user-select:none}
 .er-table{cursor:pointer}.er-table:focus{outline:none}.er-table:focus .er-box,.er-table.er-selected .er-box{stroke:#5ca4e3;stroke-width:2}
+/* Panels: right rail for conversation/history, collapsible explorer (wide screens only). */
+.side-rail{position:fixed;top:0;right:0;bottom:0;width:48px;display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px 4px;background:#24282d;border-left:1px solid var(--line);z-index:30}
+.side-rail button{display:flex;flex-direction:column;align-items:center;gap:3px;width:40px;padding:7px 0;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);font-size:10px}
+.side-rail button:hover{color:#d9dee5;background:#2f353c}.side-rail button.active{color:#fff;background:#2b4a68;border-color:#3d6a92}
+main:has(#workspace:not([hidden])){padding-right:74px}
+#query-work-grid.side-closed,#query-work-grid.side-closed.chat-docked{grid-template-columns:minmax(0,1fr)}
+.work-grid.side-closed .request-side-panel{display:none}
+.explorer-collapse{float:right;border:0;background:transparent;color:var(--muted);font-size:14px;line-height:1;padding:0 4px;margin-top:-2px}
+.explorer-collapse:hover,.explorer-expand:hover{color:#d9dee5}
+.explorer-expand{display:block;width:32px;height:32px;margin:6px auto;padding:0;border:1px solid var(--line);border-radius:7px;background:#2c3035;color:var(--muted);font-size:15px}
+@media(min-width:701px){
+  .shell.explorer-collapsed{grid-template-columns:48px minmax(0,1fr)}
+  .shell.explorer-collapsed .sidebar{padding:14px 4px}
+  .shell.explorer-collapsed .sidebar>*:not(#explorer-expand){display:none}
+}
+@media(max-width:900px){.side-rail{display:none}main:has(#workspace:not([hidden])){padding-right:18px}.work-grid.side-closed .request-side-panel{display:block}}
+@media(max-width:700px){.explorer-collapse,.explorer-expand{display:none}}
+/* Compact chrome so the result grid gets the height (measured: ~30px of grid at 1440×900 before). */
+main{padding-top:14px}header{margin-bottom:10px}header h1{font-size:20px;margin-bottom:4px}header .eyebrow{margin-bottom:4px}
+#notice{padding:7px 12px;margin-bottom:8px}
+.analysis-hint{margin-bottom:8px}
+.tabs{margin-bottom:10px}.tabs button{padding:7px 0 9px}
+.result-card{padding-bottom:10px}.result-card .card-heading{margin-bottom:6px}
+.result-edit-hint{margin:-2px 0 6px}.result-filter{margin-bottom:6px}
+.grid-toolbar{padding:4px}
+.request-card .sql-editor{min-height:60px}.request-card .compose-help{margin-top:3px}
+#composer-home{padding:6px 0 8px}
+main>header .eyebrow{display:none}
+.result-card .card-heading>div:first-child{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap;min-width:0}
+.request-progress{padding:5px 10px;margin-bottom:6px}
+.main-context{margin-bottom:4px;min-height:22px}
+.request-card .sql-editor{min-height:44px;padding:10px 16px 6px}.request-card .compose-caption{margin-top:4px}

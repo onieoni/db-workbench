@@ -1,5 +1,5 @@
 /* Both editors stay in place; attention and request context move explicitly. */
-window.ConversationPanel={attach({onNew,onResult,onLayout}){
+window.ConversationPanel={attach({onNew,onResult,onLayout,onShow}){
   const $=id=>document.getElementById(id),make=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;};
   let detail=null,tabs=[],current=null,key=null,docked=false,mode='history',pending=null,failure=null,blocked=false,requestBaseline=new Set(),context={contextRequestId:null,viewContext:null},focusTarget=null,focusAllowed=true;
   const lookupChoices=new Map();
@@ -37,11 +37,13 @@ window.ConversationPanel={attach({onNew,onResult,onLayout}){
   // A deliberate click elsewhere while waiting cancels automatic focus restoration.
   document.addEventListener('pointerdown',event=>{if(blocked&&!event.target.closest('#run-request,#run-conversation')){focusTarget=null;focusAllowed=false;}});
   document.addEventListener('focusin',()=>{if(blocked){focusTarget=null;focusAllowed=false;}});
-  function show(next,{animate=true}={}){
+  // reveal=false switches the panel's content without opening a closed side panel (connection reset).
+  function show(next,{animate=true,reveal=true}={}){
     mode=next;
     $('conversation-panel').hidden=mode!=='conversation';$('request-history-panel').hidden=mode!=='history';
     for(const name of ['conversation','history']){const button=$('side-'+name+'-tab');button.setAttribute('aria-selected',String(mode===name));button.tabIndex=mode===name?0:-1;}
     $('side-composer').hidden=mode!=='conversation';
+    if(reveal)onShow?.(mode);
     if(mode==='conversation'){move(true,animate);log.scrollTop=log.scrollHeight;}else home();
   }
   const providerNames={codex:'Codex CLI',claude:'Claude Code CLI'};let fromSide=false;
@@ -120,7 +122,7 @@ window.ConversationPanel={attach({onNew,onResult,onLayout}){
     get docked(){return docked;},
     update(value,resultTabs,active){
       const next=value?.connection.id+':'+value?.connection.revision;
-      if(next!==key){localPresentations=[];clearChoices();key=next;pending=null;failure=null;context={contextRequestId:null,viewContext:null};focusTarget=null;$('conversation-input').value='';move(false,false);panel.classList.remove('chat-docked');grid.classList.remove('chat-docked');show('history',{animate:false});}
+      if(next!==key){localPresentations=[];clearChoices();key=next;pending=null;failure=null;context={contextRequestId:null,viewContext:null};focusTarget=null;$('conversation-input').value='';move(false,false);panel.classList.remove('chat-docked');grid.classList.remove('chat-docked');show('history',{animate:false,reveal:false});}
       detail=value;tabs=resultTabs;current=active;
       if(failure){const failed=(detail?.messages||[]).find(m=>m.role==='user'&&m.text===failure.input&&m.requestId&&!failure.baseline.has(m.requestId));if(failed)context.contextRequestId=failed.requestId;}
       render();

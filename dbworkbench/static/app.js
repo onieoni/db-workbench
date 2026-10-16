@@ -8,12 +8,31 @@ let completionSchema=null,completionConnection=null,completionDialect=null;
 function resizeRequestInput(){
   const editor=$('request-input');if(!editor.getClientRects().length)return;
   editor.style.height='auto';
-  const height=Math.min(280,Math.max(88,editor.scrollHeight));
+  const height=Math.min(280,Math.max(52,editor.scrollHeight));  // two lines when empty; grows with the SQL
   editor.style.height=height+'px';editor.style.overflowY=editor.scrollHeight>height?'auto':'hidden';
 }
 const memoryPanel=MemoryPanel.attach({api,onNotice:notice,thread:requestId=>knowledgeThread(requestId),threadOpened:()=>refreshDetail(),onClarify:async requestId=>{const cid=state.active,version=selectionVersion,revision=state.detail?.connection.revision;await refreshDetail();if(cid!==state.active||version!==selectionVersion||revision!==state.detail?.connection.revision)return;switchToQuery();conversation.follow({contextRequestId:requestId,viewContext:null});notice('오른쪽 대화에서 확인 질문에 답해주세요. 답변으로 정리된 기억은 다시 승인한 뒤 사용합니다.');document.querySelectorAll('[data-memory-request]').forEach(el=>memoryPanel.renderRequest(el.dataset.memoryRequest,el));},isBlocked:()=>state.busy||state.loadingConnection,onSnapshot:(cid,snapshot)=>{if(state.detail?.connection.id===cid)state.detail.memory=snapshot;}});
+// Collapsible side areas: the explorer folds to a thin rail on the left; conversation/history open from a rail on the
+// right and stay closed until wanted (an AI follow-up question opens them). Both states are saved in app preferences.
+const panels=(()=>{
+  let side=null;const grid=()=>$('query-work-grid');
+  const save=value=>api('/preferences',value).catch(err=>notice('화면 설정을 저장하지 못했습니다: '+err.message,true));
+  function setSide(mode,persist=true){
+    side=mode;grid().classList.toggle('side-closed',!mode);
+    for(const name of ['conversation','history']){const b=$('rail-'+name);b.setAttribute('aria-pressed',String(mode===name));b.classList.toggle('active',mode===name);}
+    if(persist)save({sidePanel:mode});fitResults();
+  }
+  function setExplorer(collapsed,persist=true){
+    document.querySelector('.shell').classList.toggle('explorer-collapsed',collapsed);
+    $('explorer-expand').hidden=!collapsed;$('explorer-collapse').setAttribute('aria-expanded',String(!collapsed));$('explorer-expand').setAttribute('aria-expanded',String(!collapsed));
+    if(persist)save({explorerCollapsed:collapsed});fitResults();
+  }
+  return {setSide,setExplorer,side:()=>side,
+    restore(prefs){setExplorer(prefs?.explorerCollapsed===true,false);setSide(prefs?.sidePanel||null,false);}};
+})();
 const conversation=ConversationPanel.attach({
   onLayout:resizeRequestInput,
+  onShow:mode=>{if(panels.side()!==mode)panels.setSide(mode);},
   onResult:id=>{if(state.busy||state.loadingConnection)return;const _rt=state.resultTabs.find(t=>t.id===id);if(_rt&&_rt.connectionId!==state.active)return;state.activeResultId=id;renderResultTabs();},
   onNew:()=>startFreshQuestion()
 });
@@ -1040,4 +1059,8 @@ const sidebarWidth=(()=>{const handle=$('sidebar-resize'),min=220,max=()=>Math.m
   handle.onkeydown=e=>{if(!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();apply(handle.parentElement.getBoundingClientRect().width+(e.key==='ArrowRight'?16:-16),true);};
   return {restore(prefs){if(prefs?.sidebarWidth)apply(prefs.sidebarWidth,false);else handle.setAttribute('aria-valuenow',String(Math.round(handle.parentElement.getBoundingClientRect().width)));}};})();
 // Start with no DB selected; the user picks one from the explorer or the connection dropdown.
-(async()=>{try{await loadState();sidebarWidth.restore(state.preferences);}catch(err){notice('앱을 불러오지 못했습니다: '+err.message,true);}finally{document.documentElement.dataset.loaded='true';}})();
+for(const name of ['conversation','history'])$('rail-'+name).onclick=()=>{if(panels.side()===name)panels.setSide(null);else conversation.show(name);};
+$('explorer-collapse').onclick=()=>{panels.setExplorer(true);$('explorer-expand').focus();};
+$('explorer-expand').onclick=()=>{panels.setExplorer(false);$('explorer-collapse').focus();};
+document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='b'&&!document.querySelector('dialog[open]')){e.preventDefault();const collapsed=!document.querySelector('.shell').classList.contains('explorer-collapsed');panels.setExplorer(collapsed);}});
+(async()=>{try{await loadState();sidebarWidth.restore(state.preferences);panels.restore(state.preferences);}catch(err){notice('앱을 불러오지 못했습니다: '+err.message,true);}finally{document.documentElement.dataset.loaded='true';}})();
