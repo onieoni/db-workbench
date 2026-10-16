@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 from .store import Store
 from .knowledge import Knowledge, redact
 from .database import Database, now
-from . import providers, requests, location, exports, imports, dumps
+from . import providers, requests, location, exports, imports, dumps, schema_compare
 from .analysis import Analysis
 from .updates import Updates
 from .dialects import connection_profile
@@ -172,6 +172,22 @@ class App:
             if 'error' in item:raise ValueError(item['error'])
             changes=snap.get('changes',{})
             return {'ddl':item['ddl'],'collectedAt':snap.get('collectedAt'),'changed':key in changes.get('changed',[]),'added':key in changes.get('added',[])}
+        if action=='schema-compare':
+            c=s.connection(cid);scope=data.get('scope');target=data.get('target')
+            if not isinstance(scope,str) or scope not in c['allowedSchemas'] or not isinstance(target,dict):raise ValueError('비교할 DB/스키마를 확인하세요.')
+            snap=s.read(cid,'ddl',{})
+            left=schema_compare.side(c['name']+' · '+scope,c['engine'],scope,s.read(cid,'schema',{}),snap)
+            if target.get('previous'):
+                old=snap.get('previous')
+                if not old:raise ValueError('지난 수집과 달라진 기록이 없습니다. 구조가 바뀐 뒤 탐색기에서 다시 수집하면 비교할 수 있습니다.')
+                right=schema_compare.side(c['name']+' · '+scope+' (지난 수집)',c['engine'],scope,None,old)
+                return schema_compare.compare(right,left)
+            other=s.connection(target.get('connection'));other_scope=target.get('scope')
+            if not isinstance(other_scope,str) or other_scope not in other['allowedSchemas']:raise ValueError('비교 대상의 DB/스키마를 확인하세요.')
+            other_schema=s.read(other['id'],'schema',{})
+            if not other_schema.get('collectedAt'):raise ValueError(other['name']+' 연결의 구조가 아직 수집되지 않았습니다. 탐색기에서 그 연결을 펼쳐 테이블 목록을 불러오세요.')
+            right=schema_compare.side(other['name']+' · '+other_scope,other['engine'],other_scope,other_schema,s.read(other['id'],'ddl',{}))
+            return schema_compare.compare(left,right)
         if action=='sources':return self.knowledge.index_sources(cid)
         if action=='notes':return s.save_note(cid,data.get('title',''),data.get('body',''),data.get('id'))
         if action=='clear-chat':s.write(cid,'messages',[]);return {'ok':True}
@@ -358,6 +374,8 @@ class App:
                 sql=imports.insert_sql(s,cid,data);result=self.db.preview(cid,sql)
             elif action=='grid-preview':
                 result=self.db.grid_preview(cid,data);sql=result['sql']
+            elif action=='ddl-script-preview':
+                result=self.db.ddl_script_preview(cid,data['items']);sql=result['sql']
             elif action=='script-preview':
                 result=self.db.script_preview(cid,data['items']);sql=result['sql']
             elif action=='cell-preview':

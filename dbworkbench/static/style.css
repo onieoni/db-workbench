@@ -477,3 +477,15 @@ main>header .eyebrow{display:none}
   .shell.explorer-collapsed:has(#welcome:not([hidden])) .sidebar>#table-sidebar[hidden],.shell.explorer-collapsed:has(#welcome:not([hidden])) .sidebar>#explorer-empty[hidden]{display:none}
   .shell.explorer-collapsed:has(#welcome:not([hidden])) #explorer-expand{display:none}
 }
+
+/* Table structure editor */
+#structure-dialog{width:min(1100px,94vw)}#structure-dialog .structure-wrap{max-height:34vh;margin-bottom:6px}
+#structure-dialog td input:not([type=checkbox]){width:100%;min-width:90px;padding:4px 6px;font:12px var(--mono,ui-monospace,monospace)}
+#structure-dialog .structure-name{display:flex;align-items:center;gap:8px;margin:6px 0 10px}#structure-dialog .structure-name input{width:280px}
+#structure-dialog .structure-heading{margin:14px 0 6px;font-size:13px}#structure-sql{max-height:22vh;white-space:pre-wrap}
+#structure-dialog tr.structure-dropped td{opacity:.45;text-decoration:line-through}
+
+/* Schema compare */
+#compare-dialog{width:min(1000px,94vw)}.compare-target{display:flex;align-items:end;gap:10px;margin:8px 0}.compare-target select{min-width:320px}
+.compare-result{max-height:60vh;overflow:auto}.compare-group h3,.compare-table summary{font-size:13px;margin:10px 0 4px}.compare-table ul{margin:4px 0 6px 18px;font-size:12px}
+.compare-diff{max-height:40vh}.compare-diff .diff-add{color:var(--green);background:color-mix(in srgb,var(--green) 10%,transparent)}.compare-diff .diff-del{color:var(--red,#c0392b);background:color-mix(in srgb,var(--red,#c0392b) 10%,transparent)}

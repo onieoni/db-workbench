@@ -79,4 +79,7 @@ def snapshot(previous,collected,at,total):
     changes={'added':sorted(k for k in collected if k not in before) if had else [],
              'changed':sorted(k for k,v in collected.items() if k in before and v.get('hash') and before[k].get('hash') and v['hash']!=before[k]['hash']),
              'removed':sorted(k for k in before if k not in collected)}
-    return {'collectedAt':at,'tables':collected,'changes':changes,'truncated':total>MAX_TABLES}
+    # Keep the structure from before the last change so "지난 수집과 비교" can show what changed.
+    if had and any(changes.values()):previous={'collectedAt':previous.get('collectedAt'),'tables':before}
+    else:previous=previous.get('previous') if isinstance(previous,dict) else None
+    return {'collectedAt':at,'tables':collected,'changes':changes,'truncated':total>MAX_TABLES,**({'previous':previous} if previous else {})}

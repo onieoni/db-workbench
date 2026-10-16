@@ -27,6 +27,7 @@ class Connection:
   self.raw=sqlite3.connect(path);self.raw.create_function('VERSION',0,lambda:'fixture')
  def cursor(self):return Cursor(self.raw.cursor())
  def commit(self):self.raw.commit()
+ def rollback(self):self.raw.rollback()
 
 class Transactions(unittest.TestCase):
  def setUp(self):

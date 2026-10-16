@@ -44,7 +44,7 @@ class ScriptTests(unittest.TestCase):
         r=self.run_sql(script);p=r['preview']
         self.assertEqual((p['kind'],p['statementCount'],p['rowCount']),('script',3,4))
         self.assertEqual([row[1] for row in p['rows']],['INSERT','UPDATE','DELETE'])
-        self.assertEqual(r['script']['skipped'],[{'index':4,'reason':'스크립트 안의 DDL은 실행하지 않습니다. 한 문장씩 실행하세요'}]);self.assertEqual(len(r['script']['reads']),1)
+        self.assertEqual(r['script']['skipped'],[{'index':4,'reason':'조회·데이터 변경과 섞인 DDL은 실행하지 않습니다. DDL만 모아 따로 실행하세요'}]);self.assertEqual(len(r['script']['reads']),1)
         self.assertEqual(self.rows(),[('A','에이'),('B','비')],'preview never writes')
         done=self.app.action(self.cid,'confirm',{'token':p['token']})
         self.assertEqual((done['affectedRows'],done['statements']),(4,3))
@@ -64,8 +64,15 @@ class ScriptTests(unittest.TestCase):
         many=';'.join("INSERT INTO main.commoncode (code_id, name) VALUES "+','.join("('%d-%d','n')"%(i,j) for j in range(100)) for i in range(11))
         with self.assertRaisesRegex(ValueError,'1,000행'):self.app.action(self.cid,'script-file',{'sql':many,'filename':'big.sql'})
         with self.assertRaisesRegex(ValueError,'2번째 문장'):self.run_sql("SELECT 1; DELETE FROM main.commoncode")
-        with self.assertRaisesRegex(ValueError,'DDL'):self.run_sql('CREATE TABLE a (id int); DROP TABLE b')
+        with self.assertRaisesRegex(ValueError,'2번째 문장'):self.run_sql('CREATE TABLE a (id int); DROP DATABASE main')
         self.assertFalse(self.app.db.pending.items)
+
+    def test_ddl_only_script_is_one_ordered_preview(self):
+        r=self.run_sql('CREATE TABLE main.a (id int);\nALTER TABLE main.a ADD COLUMN x INT;\nDROP TABLE main.commoncode')
+        p=r['preview'];self.assertEqual((p['kind'],p['statementCount'],p['action']),('ddl',3,'3개 문장'))
+        self.assertEqual([row[:4] for row in p['rows']],[[1,'CREATE TABLE','main.a','-'],[2,'ALTER TABLE','main.a','-'],[3,'DROP TABLE','main.commoncode',2]])
+        self.assertEqual(self.app.action(self.cid,'confirm',{'token':p['token']})['statements'],3)
+        with sqlite3.connect(self.path) as c:self.assertEqual({x[0] for x in c.execute("SELECT name FROM sqlite_master WHERE type='table'")},{'a'})
 
     def test_production_requires_connection_name(self):
         self.app.store.save_connection({**self.app.store.connection(self.cid),'environment':'production'})

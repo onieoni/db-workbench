@@ -74,6 +74,9 @@ def run_script(app, cid, items):
     info = {'statements': len(items), 'reads': [x['sql'] for x in items if x['kind'] == 'read'],
             'writes': sum(x['kind'] == 'write' for x in items),
             'skipped': [{'index': x['index'], 'reason': x['reason']} for x in items if x['kind'] == 'skipped']}
+    if items and all(x['kind'] == 'ddl' for x in items):
+        progress(app, 'preview')
+        return {'script': {**info, 'ddl': len(items)}, 'preview': app.action(cid, 'ddl-script-preview', {'items': items})}
     if info['writes']:
         progress(app, 'preview')
         return {'script': info, 'preview': app.action(cid, 'script-preview', {'items': items})}

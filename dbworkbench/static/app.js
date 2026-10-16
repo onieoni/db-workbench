@@ -383,7 +383,7 @@ function renderSchemaTree(root,c,schema,filter){
   for(const scope of c.allowedSchemas){
     const scoped=tables.filter(t=>t.schema===scope);if(filter&&!scoped.length)continue;
     const branch=treeBranch(scope,'scope:'+scope,postgres?'schema-branch':'database-branch',undefined,!!filter,c.id);branch.dataset.scope=scope;databaseRoot.append(branch);
-    const scopeSummary=branch.querySelector('summary'),scopeMenu=e=>treeMenu(e,[['ER 다이어그램 (스키마 전체)',()=>showEr(c,schema,{scope})],['덤프 백업…',()=>startDump(c.id,scope,false)],...(c.allowWrites?[['덤프로 복원…',()=>startDump(c.id,scope,true)]]:[])]);
+    const scopeSummary=branch.querySelector('summary'),scopeMenu=e=>treeMenu(e,[['ER 다이어그램 (스키마 전체)',()=>showEr(c,schema,{scope})],['스키마 비교…',()=>showCompare(c.id,scope)],['덤프 백업…',()=>startDump(c.id,scope,false)],...(c.allowWrites?[['덤프로 복원…',()=>startDump(c.id,scope,true)]]:[])]);
     scopeSummary.oncontextmenu=e=>{e.preventDefault();scopeMenu(e);};
     scopeSummary.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();const r=scopeSummary.getBoundingClientRect();scopeMenu({clientX:r.left+20,clientY:r.bottom});}});
     const folder=treeBranch('Tables','tables:'+scope,'tables-branch',scoped.length,!!filter,c.id);branch.append(folder);
@@ -401,7 +401,7 @@ function renderSchemaTree(root,c,schema,filter){
         ['처음 100행 조회',()=>browseExplorerTable(c.id,t,button)],['속성 보기',()=>showTableProperties(c,t,schema)],['행 수 조회',()=>countTableRows(c.id,t,sql.count)],
         ['이름 복사',()=>copyText(t.name,'테이블 이름')],['전체 이름 복사',()=>copyText(sql.qualified,'전체 이름')],
         ...[['SELECT',sql.select],['INSERT',sql.insert],['UPDATE',sql.update],['DELETE',sql.delete]].filter(([,text])=>text).map(([kind,text])=>[kind+' 문 만들기',()=>fillTableSql(c.id,kind,text)]),
-        ...(c.allowWrites?[['CSV / XLSX 가져오기…',()=>startImport(c.id,t)]]:[]),
+        ...(c.allowWrites?[['CSV / XLSX 가져오기…',()=>startImport(c.id,t)],['구조 편집…',()=>editStructure(c.id,t)]]:[]),
         ['ER 다이어그램 (주변 테이블)',()=>showEr(c,schema,{scope:t.schema,focus:t.schema+'.'+t.name})],
         ['DDL 보기 · 복사',()=>showDdl(c.id,t)]]);};
       line.oncontextmenu=e=>{e.preventDefault();tableMenu(e);};
@@ -469,6 +469,73 @@ async function fillTableSql(connectionId,kind,sql){
   input.value=sql;resizeRequestInput();input.focus();input.setSelectionRange(sql.length,sql.length);
   notice(kind+' 문을 입력창에 넣었습니다. 아직 실행하지 않았습니다.'+(kind==='SELECT'?'':' ? 자리를 실제 값으로 바꾼 뒤 실행하세요.'));
 }
+// Schema compare: the server diffs the stored snapshots of two scopes (or this scope's previous collection).
+let compareSource=null;
+function showCompare(connectionId,scope){
+  compareSource={connectionId,scope};const select=$('compare-target');select.replaceChildren();
+  select.append(Object.assign(document.createElement('option'),{value:'previous',textContent:'이 '+scope+'의 지난 수집 시점'}));
+  for(const c of state.connections)for(const s of c.allowedSchemas||[]){if(c.id===connectionId&&s===scope)continue;select.append(Object.assign(document.createElement('option'),{value:JSON.stringify({connection:c.id,scope:s}),textContent:c.name+' · '+s+(c.engine!==state.connections.find(x=>x.id===connectionId)?.engine?' ('+c.engine+')':'')}));}
+  $('compare-title').textContent=(state.connections.find(x=>x.id===connectionId)?.name||'')+' · '+scope;$('compare-summary').textContent='';$('compare-result').replaceChildren();$('compare-dialog').showModal();
+}
+$('compare-run').onclick=()=>busy($('compare-run'),'수집한 구조를 비교하는 중…',async()=>{
+  const value=$('compare-target').value,target=value==='previous'?{previous:true}:JSON.parse(value),{connectionId,scope}=compareSource;
+  let r;try{r=await api('/connections/'+encodeURIComponent(connectionId)+'/schema-compare',{scope,target});}catch(err){$('compare-summary').textContent=err.message;$('compare-result').replaceChildren();return;}
+  $('compare-summary').textContent='왼쪽 '+r.left.label+' ('+formatDate(r.left.collectedAt)+') ↔ 오른쪽 '+r.right.label+' ('+formatDate(r.right.collectedAt)+') · 같음 '+r.same+' · 다름 '+r.changed.length+' · 왼쪽에만 '+r.onlyLeft.length+' · 오른쪽에만 '+r.onlyRight.length+(r.crossEngine?' · 엔진이 달라 컬럼만 비교':'');
+  const out=$('compare-result');out.replaceChildren();
+  const group=(title,names)=>{if(!names.length)return;const box=node('section',undefined,'compare-group');box.append(node('h3',title+' ('+names.length+')'),node('p',names.join(', ')));out.append(box);};
+  group('왼쪽에만 있는 테이블',r.onlyLeft);group('오른쪽에만 있는 테이블',r.onlyRight);
+  for(const item of r.changed){
+    const box=document.createElement('details');box.className='compare-table';box.append(node('summary',item.table+' · '+item.details.length+'개 차이'));
+    const list=document.createElement('ul');for(const d of item.details)list.append(node('li',d));box.append(list);
+    if(item.diff){const pre=node('pre',undefined,'ddl-body compare-diff');for(const line of item.diff.split('\n'))pre.append(node('span',line+'\n',/^\+(?!\+\+)/.test(line)?'diff-add':/^-(?!--)/.test(line)?'diff-del':''));box.append(pre);}
+    out.append(box);
+  }
+  if(!r.changed.length&&!r.onlyLeft.length&&!r.onlyRight.length)out.append(node('p','두 구조가 같습니다.','muted'));
+});
+// Structure editor: edits a draft of the collected structure; SqlCompletion.alterSql turns only the changes into DDL,
+// which goes through the composer and the normal structure-change preview. Nothing runs from this dialog.
+let structure=null;
+async function editStructure(connectionId,table){
+  if(!await useTableConnection(connectionId))return;
+  const t=state.detail.schema.tables.find(x=>x.schema===table.schema&&x.name===table.name)||table,engine=state.detail.connection.engine,info=SqlCompletion.tableInfo(t,state.detail.schema.tables);
+  structure={engine,table:t,draft:{name:t.name,
+    columns:(t.columns||[]).map(c=>({original:c.name,name:c.name,type:c.columnType||c.type,nullable:c.nullable,default:SqlCompletion.editableDefault(engine,c.default),comment:c.comment||'',drop:false,generated:c.generated})),
+    indexes:info.indexes.filter(x=>!x.primary).map(x=>({original:x.name,name:x.name,columns:x.columns.length?x.columns:[(x.definition||'').replace(/^.*\((.*)\)\s*$/,'$1')],unique:x.unique,drop:false}))}};
+  $('structure-title').textContent=t.schema+'.'+t.name;$('structure-name').value=t.name;$('structure-error').textContent='';renderStructure();$('structure-dialog').showModal();
+}
+function structureInput(value,onInput,options={}){const input=document.createElement('input');input.type=options.type||'text';if(input.type==='checkbox')input.checked=value;else input.value=value;input.disabled=Boolean(options.disabled);input.spellcheck=false;input.autocomplete='off';if(options.label)input.setAttribute('aria-label',options.label);input.oninput=input.onchange=()=>{onInput(input.type==='checkbox'?input.checked:input.value);updateStructureSql();};return input;}
+function renderStructure(){
+  const {draft}=structure,columns=$('structure-columns').tBodies[0],indexes=$('structure-indexes').tBodies[0];columns.replaceChildren();indexes.replaceChildren();
+  for(const c of draft.columns){
+    const row=document.createElement('tr'),locked=c.generated,label=c.name||'새 컬럼';if(c.drop)row.className='structure-dropped';
+    const cells=[structureInput(c.name,v=>c.name=v,{disabled:locked,label:label+' 이름'}),structureInput(c.type,v=>c.type=v,{disabled:locked,label:label+' 타입'}),structureInput(c.nullable,v=>c.nullable=v,{type:'checkbox',disabled:locked,label:label+' NULL 허용'}),
+      structureInput(c.default,v=>c.default=v,{disabled:locked,label:label+' 기본값'}),structureInput(c.comment,v=>c.comment=v,{disabled:locked,label:label+' 주석'}),
+      c.original?structureInput(c.drop,v=>{c.drop=v;row.className=v?'structure-dropped':'';},{type:'checkbox',label:label+' 삭제'}):Object.assign(node('button','✕','quiet'),{type:'button',title:'추가 취소',onclick:()=>{draft.columns.splice(draft.columns.indexOf(c),1);renderStructure();}})];
+    for(const cell of cells){const td=document.createElement('td');td.append(cell);row.append(td);}
+    if(locked)row.title='생성 컬럼은 이 편집기에서 바꾸지 않습니다.';columns.append(row);
+  }
+  for(const x of draft.indexes){
+    const row=document.createElement('tr'),label=x.name||'새 인덱스';if(x.drop)row.className='structure-dropped';
+    const cells=x.original?[node('span',x.name),node('span',x.columns.join(', ')),node('span',x.unique?'UNIQUE':''),structureInput(x.drop,v=>{x.drop=v;row.className=v?'structure-dropped':'';},{type:'checkbox',label:label+' 삭제'})]
+      :[structureInput(x.name,v=>x.name=v,{label:'새 인덱스 이름'}),structureInput(x.columns.join(', '),v=>x.columns=v.split(',').map(s=>s.trim()).filter(Boolean),{label:'새 인덱스 컬럼'}),structureInput(x.unique,v=>x.unique=v,{type:'checkbox',label:'새 인덱스 UNIQUE'}),
+        Object.assign(node('button','✕','quiet'),{type:'button',title:'추가 취소',onclick:()=>{draft.indexes.splice(draft.indexes.indexOf(x),1);renderStructure();}})];
+    for(const cell of cells){const td=document.createElement('td');td.append(cell);row.append(td);}indexes.append(row);
+  }
+  updateStructureSql();
+}
+function updateStructureSql(){
+  const r=SqlCompletion.alterSql(structure.engine,structure.table,structure.draft);
+  $('structure-sql').textContent=r.errors.length?'':r.statements.length?r.statements.join(';\n')+';':'(바뀐 내용이 없습니다)';$('structure-error').textContent=r.errors.join(' ');
+  $('structure-preview').disabled=Boolean(r.errors.length||!r.statements.length);return r;
+}
+$('structure-name').oninput=()=>{structure.draft.name=$('structure-name').value;updateStructureSql();};
+$('structure-add-column').onclick=()=>{structure.draft.columns.push({original:null,name:'',type:'',nullable:true,default:'',comment:'',drop:false});renderStructure();const inputs=$('structure-columns').querySelectorAll('tbody tr:last-child input');inputs[0]?.focus();};
+$('structure-add-index').onclick=()=>{structure.draft.indexes.push({original:null,name:'',columns:[],unique:false,drop:false});renderStructure();$('structure-indexes').querySelector('tbody tr:last-child input')?.focus();};
+$('structure-preview').onclick=()=>{
+  const r=updateStructureSql();if(r.errors.length||!r.statements.length)return;const sql=r.statements.join(';\n')+(r.statements.length>1?';':''),input=$('request-input');
+  if(input.value.trim()&&input.value!==sql&&!window.confirm('입력창의 내용을 생성한 구조 변경 SQL로 바꿀까요?'))return;
+  $('structure-dialog').close();input.value=sql;resizeRequestInput();$('run-request').click();
+};
 // COUNT(*) goes through the normal validated read path (read-only session, timeout, audit).
 async function countTableRows(connectionId,table,sql){
   if(!await useTableConnection(connectionId))return;

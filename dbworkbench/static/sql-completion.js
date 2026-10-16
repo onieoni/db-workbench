@@ -184,5 +184,44 @@
       foreignKeys:[...fks.values()],referencedBy:[...incoming.values()],
     };
   }
-  return {buildIndex,suggest,quoteIdent,sqlString,tableSql,tableInfo};
+  // Structure editor: the column/index draft becomes ordered DDL statements. Only changed fields produce SQL, and a
+  // MariaDB MODIFY restates what the snapshot knows (charset/collation, AUTO_INCREMENT, ON UPDATE, comment) so it is kept.
+  function editableDefault(engine,value){return value===null||value===undefined||(engine==='mariadb'&&String(value).toUpperCase()==='NULL')?'':String(value);}
+  function alterSql(engine,table,draft){
+    const pg=engine==='postgres',q=name=>quoteIdent(engine,name),T=q(table.schema)+'.'+q(table.name),out=[],errors=[];
+    const original=new Map((table.columns||[]).map(c=>[c.name,c]));
+    const keep=(draft.columns||[]).filter(c=>!c.drop),names=keep.map(c=>c.name.trim());
+    keep.forEach((c,i)=>{if(!c.name.trim())errors.push((i+1)+'번째 컬럼 이름이 비어 있습니다.');else if(names.indexOf(c.name.trim())!==i)errors.push('컬럼 이름이 중복됩니다: '+c.name.trim());if(!c.type.trim())errors.push((c.name||(i+1)+'번째')+' 컬럼의 타입이 비어 있습니다.');});
+    const indexNames=(draft.indexes||[]).filter(x=>!x.drop).map(x=>x.name.trim());
+    (draft.indexes||[]).filter(x=>!x.original&&!x.drop).forEach(x=>{if(!x.name.trim()||!x.columns.length)errors.push('새 인덱스는 이름과 컬럼이 필요합니다.');else if(indexNames.filter(n=>n===x.name.trim()).length>1)errors.push('인덱스 이름이 중복됩니다: '+x.name.trim());});
+    if(!String(draft.name||'').trim())errors.push('테이블 이름이 비어 있습니다.');
+    if(errors.length)return {statements:[],errors};
+    const definition=(c,before)=>{
+      let text=q(c.name.trim())+' '+c.type.trim();
+      if(!pg&&before&&before.collation&&before.characterSet&&/char|text|enum|set/i.test(c.type))text+=' CHARACTER SET '+before.characterSet+' COLLATE '+before.collation;
+      text+=c.nullable?' NULL':' NOT NULL';if(c.default.trim())text+=' DEFAULT '+c.default.trim();
+      if(!pg&&before){if(/auto_increment/i.test(before.extra||''))text+=' AUTO_INCREMENT';const update=/on update (.+)$/i.exec(before.extra||'');if(update)text+=' ON UPDATE '+update[1];}
+      if(!pg&&c.comment)text+=' COMMENT '+sqlString(engine,c.comment);
+      return text;
+    };
+    const comment=(name,text)=>'COMMENT ON COLUMN '+T+'.'+q(name)+' IS '+sqlString(engine,text||'');
+    for(const x of draft.indexes||[])if(x.original&&x.drop)out.push(pg?'DROP INDEX '+q(table.schema)+'.'+q(x.original):'ALTER TABLE '+T+' DROP INDEX '+q(x.original));
+    for(const c of draft.columns||[])if(c.original&&c.drop)out.push('ALTER TABLE '+T+' DROP COLUMN '+q(c.original));
+    for(const c of keep)if(c.original&&c.name.trim()!==c.original)out.push('ALTER TABLE '+T+' RENAME COLUMN '+q(c.original)+' TO '+q(c.name.trim()));
+    for(const c of keep){
+      const before=c.original&&original.get(c.original);if(!before||before.generated)continue;
+      const type=c.type.trim()!==(before.columnType||before.type),nullable=c.nullable!==before.nullable,dflt=c.default.trim()!==editableDefault(engine,before.default),note=c.comment!==(before.comment||''),name=q(c.name.trim());
+      if(!pg){if(type||nullable||dflt||note)out.push('ALTER TABLE '+T+' MODIFY COLUMN '+definition(c,before));continue;}
+      if(type)out.push('ALTER TABLE '+T+' ALTER COLUMN '+name+' TYPE '+c.type.trim());
+      if(nullable)out.push('ALTER TABLE '+T+' ALTER COLUMN '+name+(c.nullable?' DROP NOT NULL':' SET NOT NULL'));
+      if(dflt)out.push('ALTER TABLE '+T+' ALTER COLUMN '+name+(c.default.trim()?' SET DEFAULT '+c.default.trim():' DROP DEFAULT'));
+      if(note)out.push(comment(c.name.trim(),c.comment));
+    }
+    for(const c of keep)if(!c.original){out.push('ALTER TABLE '+T+' ADD COLUMN '+definition(c,null));if(pg&&c.comment)out.push(comment(c.name.trim(),c.comment));}
+    for(const x of draft.indexes||[])if(!x.original&&!x.drop)out.push('CREATE '+(x.unique?'UNIQUE ':'')+'INDEX '+q(x.name.trim())+' ON '+T+' ('+x.columns.map(q).join(', ')+')');
+    const rename=String(draft.name).trim();
+    if(rename!==table.name)out.push('ALTER TABLE '+T+' RENAME TO '+(pg?q(rename):q(table.schema)+'.'+q(rename)));
+    return {statements:out,errors:[]};
+  }
+  return {buildIndex,suggest,quoteIdent,sqlString,tableSql,tableInfo,alterSql,editableDefault};
 });

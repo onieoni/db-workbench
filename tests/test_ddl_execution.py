@@ -10,8 +10,6 @@ from dbworkbench.database import Database
 from dbworkbench.sql_policy import analyze
 from test_transactions import Connection
 
-class Rollbackable(Connection):
-    def rollback(self):self.raw.rollback()
 
 class DdlPolicy(unittest.TestCase):
     def test_supported_statements(self):
@@ -31,6 +29,14 @@ class DdlPolicy(unittest.TestCase):
                     'CREATE TRIGGER tr BEFORE INSERT ON main.t FOR EACH ROW SET NEW.a=1','DROP TABLE main.a; DROP TABLE main.b']:
             with self.assertRaises(ValueError,msg=sql):analyze(sql,'mariadb',['main'])
 
+    def test_mariadb_modify_is_validated_as_a_column_definition(self):
+        p=analyze("ALTER TABLE main.t MODIFY a VARCHAR(20) NOT NULL DEFAULT 'x' COMMENT 'c'",'mariadb',['main'])
+        self.assertEqual(p['sql'],"ALTER TABLE main.t MODIFY COLUMN a VARCHAR(20) NOT NULL DEFAULT 'x' COMMENT 'c'");self.assertTrue(p['destructive'])
+        self.assertEqual(analyze('ALTER TABLE main.t MODIFY COLUMN at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP','mariadb',['main'])['action'],'ALTER TABLE')
+        for bad in ['ALTER TABLE main.t MODIFY COLUMN a INT DEFAULT SLEEP(1)','ALTER TABLE main.t MODIFY COLUMN a INT, DROP COLUMN b',
+                    'ALTER TABLE other.t MODIFY COLUMN a INT','ALTER TABLE main.t RENAME TO other.t2','CREATE TABLE main.z (a INT DEFAULT LOAD_FILE(\'/etc/passwd\'))']:
+            with self.assertRaises(ValueError,msg=bad):analyze(bad,'mariadb',['main'])
+
 class DdlFlow(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.file=Path(self.tmp.name)/'test.db'
@@ -39,7 +45,7 @@ class DdlFlow(unittest.TestCase):
         self.store=Store(Path(self.tmp.name)/'state');self.db=Database(self.store)
         @contextlib.contextmanager
         def session(*args,**kwargs):
-            conn=Rollbackable(self.file)
+            conn=Connection(self.file)
             try:yield conn
             finally:conn.raw.rollback();conn.raw.close()
         self.patch=patch('dbworkbench.database.session',session);self.patch.start()
@@ -53,7 +59,7 @@ class DdlFlow(unittest.TestCase):
         p=self.db.preview(cid,'DROP TABLE items')
         self.assertEqual((p['kind'],p['rows']),('ddl',[['DROP TABLE','`main`.items',2]]))
         self.assertIn('되돌릴 수 없습니다',p['notice']);self.assertIn('items',self.tables(),'preview does not run DDL')
-        self.assertEqual(self.db.confirm(cid,p['token']),{'affectedRows':0,'ddl':True,'action':'DROP TABLE'})
+        self.assertEqual(self.db.confirm(cid,p['token']),{'affectedRows':0,'ddl':True,'action':'DROP TABLE','statements':1})
         self.assertNotIn('items',self.tables())
         with self.assertRaises(ValueError):self.db.confirm(cid,p['token'])
 
@@ -63,6 +69,11 @@ class DdlFlow(unittest.TestCase):
         self.assertEqual(p['rows'],[['CREATE TABLE','`main`.fresh','-']]);self.db.confirm(cid,p['token'])
         self.assertIn('fresh',self.tables())
         p=self.db.preview(cid,'DROP TABLE IF EXISTS main.ghost');self.assertIn('확인 불가',str(p['rows'][0][2]))
+
+    def test_mariadb_rename_stays_in_the_source_database(self):
+        cid=self.connection()
+        self.assertEqual(self.db.policy(cid,'ALTER TABLE items RENAME TO items2')['sql'],'ALTER TABLE `main`.items RENAME TO `main`.items2')
+        p=self.db.policy(cid,'ALTER TABLE items MODIFY COLUMN id BIGINT');self.assertEqual(p['sql'],'ALTER TABLE `main`.items MODIFY COLUMN id BIGINT')
 
     def test_production_requires_name_and_writes_must_be_allowed(self):
         cid=self.connection(name='운영 DB',environment='production')

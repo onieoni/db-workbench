@@ -16,7 +16,7 @@ import sqlglot
 from . import ddl
 from sqlglot import exp
 from sqlglot.optimizer.scope import traverse_scope
-from .sql_policy import analyze, ddl_nodes
+from .sql_policy import analyze, ddl_nodes, render, MODIFY
 from . import dumps
 from .dialects import profile, normalize_runtime, validate_runtime
 from .cell_edits import CellEdits, row_fingerprint
@@ -189,6 +189,7 @@ MAX_SCRIPT_BYTES=2*1024*1024
 MAX_SCRIPT_STATEMENTS=1000
 MAX_SCRIPT_READS=20
 MAX_SCRIPT_ROWS=1000
+MAX_DDL_STATEMENTS=50
 WRITE_LABELS={'insert':'INSERT','update':'UPDATE','delete':'DELETE'}
 
 class Database:
@@ -249,10 +250,13 @@ class Database:
         if p['kind']=='ddl':
             # Name the DB/schema explicitly so the preview and the run act on the same object.
             nodes=[n for n in ddl_nodes(p['tree']) if not n.args.get('db')]
-            if nodes:
-                if c['engine']=='mariadb' and not c['database']:raise ValueError('기본 데이터베이스가 없습니다. DB명.테이블명으로 지정하세요.')
+            # MariaDB moves a table renamed to an unqualified name into the default DB; keep it in the source DB.
+            renames=[r.this for r in p['tree'].find_all(exp.AlterRename) if isinstance(r.this,exp.Table) and not r.this.args.get('db')] if c['engine']=='mariadb' else []
+            if nodes or renames:
+                if c['engine']=='mariadb' and not c['database'] and nodes:raise ValueError('기본 데이터베이스가 없습니다. DB명.테이블명으로 지정하세요.')
                 for n in nodes:n.set('db',exp.to_identifier(c['database'] if c['engine']=='mariadb' else schemas[0],quoted=True))
-                p=analyze(p['tree'].sql(dialect='mysql' if c['engine']=='mariadb' else 'postgres'),c['engine'],schemas)
+                for n in renames:n.set('db',ddl_nodes(p['tree'])[0].args['db'].copy())
+                p=analyze(render(p['tree'],'mysql' if c['engine']=='mariadb' else 'postgres'),c['engine'],schemas)
         return p
     def test(self,cid):
         return self.test_config(self.config(cid),self.store.password(cid))
@@ -381,15 +385,26 @@ class Database:
             return output
         marks=','.join(['%s']*len(schemas)); result={}
         with session(c,self.store.password(cid)) as conn:
-            cols=records(conn,f'''SELECT col.table_schema,col.table_name,col.column_name,col.data_type,col.is_nullable,col.column_default,col.is_generated,col.character_set_name,col.collation_name
+            # Full type, extra (auto_increment, ON UPDATE) and comment feed the table structure editor.
+            detail=',col.column_type,col.extra,col.column_comment' if c['engine']=='mariadb' else ''
+            cols=records(conn,f'''SELECT col.table_schema,col.table_name,col.column_name,col.data_type,col.is_nullable,col.column_default,col.is_generated,col.character_set_name,col.collation_name{detail}
               FROM information_schema.columns col JOIN information_schema.tables tbl
               ON tbl.table_schema=col.table_schema AND tbl.table_name=col.table_name
               WHERE col.table_schema IN ({marks}) AND tbl.table_type='BASE TABLE'
               ORDER BY col.table_schema,col.table_name,col.ordinal_position''',schemas)
+            if c['engine']=='postgres':
+                pg_types={(r['table_schema'],r['table_name'],r['column_name']):r for r in records(conn,f'''SELECT n.nspname AS table_schema,c.relname AS table_name,a.attname AS column_name,
+                  pg_catalog.format_type(a.atttypid,a.atttypmod) AS column_type,pg_catalog.col_description(c.oid,a.attnum) AS column_comment
+                  FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON a.attrelid=c.oid JOIN pg_catalog.pg_namespace n ON c.relnamespace=n.oid
+                  WHERE n.nspname IN ({marks}) AND a.attnum>0 AND NOT a.attisdropped AND c.relkind IN ('r','p')''',schemas)}
+                for col in cols:
+                    extra=pg_types.get((col['table_schema'],col['table_name'],col['column_name']),{})
+                    col['column_type']=extra.get('column_type');col['column_comment']=extra.get('column_comment')
             for col in cols:
                 key=(col['table_schema'],col['table_name'])
                 t=result.setdefault(key,{'schema':key[0],'name':key[1],'columns':[],'primaryKey':[],'foreignKeys':[],'indexes':[]})
-                t['columns'].append({'name':col['column_name'],'type':col['data_type'],'nullable':col['is_nullable']=='YES','default':col['column_default'],'generated':col.get('is_generated')=='ALWAYS','characterSet':col.get('character_set_name'),'collation':col.get('collation_name')})
+                t['columns'].append({'name':col['column_name'],'type':col['data_type'],'nullable':col['is_nullable']=='YES','default':col['column_default'],'generated':col.get('is_generated')=='ALWAYS','characterSet':col.get('character_set_name'),'collation':col.get('collation_name'),
+                                     'columnType':col.get('column_type'),'extra':col.get('extra') or '','comment':col.get('column_comment') or ''})
             keys=records(conn,f'''SELECT k.table_schema,k.table_name,k.column_name FROM information_schema.table_constraints t
               JOIN information_schema.key_column_usage k ON t.constraint_name=k.constraint_name AND t.table_schema=k.table_schema AND t.table_name=k.table_name
               WHERE t.constraint_type='PRIMARY KEY' AND t.table_schema IN ({marks}) ORDER BY k.ordinal_position''',schemas)
@@ -512,11 +527,19 @@ class Database:
         items=[]
         for index,tree in enumerate(trees,1):
             sql=tree.sql(dialect=dialect)
-            if isinstance(tree,(exp.Create,exp.Comment,exp.Drop,exp.Alter,exp.TruncateTable)):
-                items.append({'index':index,'kind':'skipped','sql':sql,'reason':'스크립트 안의 DDL은 실행하지 않습니다. 한 문장씩 실행하세요'});continue
+            if isinstance(tree,(exp.Create,exp.Comment,exp.Drop,exp.Alter,exp.TruncateTable)) or (c['engine']=='mariadb' and MODIFY.match(sql)):
+                items.append({'index':index,'kind':'skipped','sql':sql,'reason':'조회·데이터 변경과 섞인 DDL은 실행하지 않습니다. DDL만 모아 따로 실행하세요'});continue
             try:p=self.policy(cid,sql)
             except ValueError as error:raise ValueError(str(index)+'번째 문장: '+str(error)) from None
             items.append({'index':index,'kind':'read' if p['kind']=='read' else 'write','sql':p['sql'],'policy':p})
+        if all(x['kind']=='skipped' for x in items):
+            # A script of only DDL statements runs as one ordered structure-change preview.
+            if len(items)>MAX_DDL_STATEMENTS:raise ValueError('DDL은 한 번에 '+str(MAX_DDL_STATEMENTS)+'문장까지 실행할 수 있습니다.')
+            for item in items:
+                try:p=self.policy(cid,item['sql'])
+                except ValueError as error:raise ValueError(str(item['index'])+'번째 문장: '+str(error)) from None
+                item.update(kind='ddl',sql=p['sql'],policy=p);item.pop('reason')
+            return items
         if sum(x['kind']=='read' for x in items)>MAX_SCRIPT_READS:raise ValueError('조회 문장은 한 번에 20개까지 실행할 수 있습니다.')
         if not any(x['kind']!='skipped' for x in items):raise ValueError('실행할 수 있는 문장이 없습니다. DDL(CREATE 등)은 한 문장씩 실행하세요.')
         return items
@@ -597,24 +620,33 @@ class Database:
         token=self.pending.add(cid,c['revision'],payload)
         return {**r,'token':token,'sql':p['sql'],'kind':p['kind'],'requiresConfirmName':self._confirm_name(c) is not None,'expiresAt':(datetime.now(timezone.utc)+timedelta(seconds=300)).isoformat(),
                 'notice':'아직 변경하지 않았습니다. 적용 시 대상을 재확인합니다. INSERT 기본값과 자동 생성 키는 실행 시 결정됩니다.'}
-    def _ddl_preview(self,cid,c,p):
-        rows=[]
+    def ddl_script_preview(self,cid,items):
+        c=self.config(cid)
+        if not c.get('allowWrites'):raise ValueError('연결 설정에서 데이터 변경을 허용해야 합니다.')
+        return self._ddl_preview(cid,c,[item['policy'] for item in items])
+    def _ddl_preview(self,cid,c,policies):
+        if not isinstance(policies,list):policies=[policies]
+        multi=len(policies)>1;rows=[]
         with session(c,self.store.password(cid)) as conn:
             self._runtime(cid,c,conn)
-            for target in p['objects']:
-                count='-'
-                if p['action'] in ('TRUNCATE','DROP TABLE'):
-                    try:count=fetch(conn,'SELECT COUNT(*) FROM '+target,limit=1)['rows'][0][0]
-                    except Exception:
-                        conn.rollback();count='확인 불가(없는 테이블일 수 있음)'
-                rows.append([p['action'],target,count])
-        token=self.pending.add(cid,c['revision'],{'sql':p['sql'],'ddl':True,'requireName':self._confirm_name(c)})
-        lost=' 테이블의 데이터가 모두 사라지며 되돌릴 수 없습니다.' if p['destructive'] else ''
-        auto=' MariaDB는 DDL을 즉시 커밋하므로 실행 뒤 롤백할 수 없습니다.' if c['engine']=='mariadb' else ''
-        return {'token':token,'sql':p['sql'],'kind':'ddl','action':p['action'],'destructive':p['destructive'],'columns':['작업','대상','현재 행 수'],
+            for index,p in enumerate(policies,1):
+                for target in p['objects']:
+                    count='-'
+                    if p['action'] in ('TRUNCATE','DROP TABLE'):
+                        try:count=fetch(conn,'SELECT COUNT(*) FROM '+target,limit=1)['rows'][0][0]
+                        except Exception:
+                            conn.rollback();count='확인 불가(없는 테이블일 수 있음)'
+                    rows.append([index,p['action'],target,count,p['sql'][:300]] if multi else [p['action'],target,count])
+        sqls=[p['sql'] for p in policies];sql=';\n'.join(sqls)
+        token=self.pending.add(cid,c['revision'],{'sql':sql,'ddl':sqls,'requireName':self._confirm_name(c)})
+        wipe=any(p['action'] in ('TRUNCATE','DROP TABLE') for p in policies)
+        lost=' 테이블의 데이터가 모두 사라지며 되돌릴 수 없습니다.' if wipe else ' 삭제하거나 형식을 바꾼 컬럼의 데이터는 되돌릴 수 없습니다.' if any(p['destructive'] for p in policies) else ''
+        auto=(' MariaDB는 DDL을 문장마다 즉시 커밋합니다. 중간 문장이 실패하면 앞 문장은 이미 적용된 상태로 남습니다.' if multi else ' MariaDB는 DDL을 즉시 커밋하므로 실행 뒤 롤백할 수 없습니다.') if c['engine']=='mariadb' else (' 모든 문장을 한 트랜잭션으로 실행하고 하나라도 실패하면 전체를 롤백합니다.' if multi else '')
+        return {'token':token,'sql':sql,'kind':'ddl','action':str(len(sqls))+'개 문장' if multi else policies[0]['action'],'statementCount':len(sqls),
+                'destructive':any(p['destructive'] for p in policies),'columns':['#','작업','대상','현재 행 수','SQL'] if multi else ['작업','대상','현재 행 수'],
                 'rows':rows,'rowCount':len(rows),'requiresConfirmName':self._confirm_name(c) is not None,
                 'expiresAt':(datetime.now(timezone.utc)+timedelta(seconds=300)).isoformat(),
-                'notice':'아직 실행하지 않았습니다. 구조 변경(DDL)은 확인하면 그대로 실행합니다.'+lost+auto}
+                'notice':'아직 실행하지 않았습니다. 구조 변경(DDL)은 확인하면 '+('순서대로 ' if multi else '')+'실행합니다.'+lost+auto}
     def dump_password(self,cid,password):
         # The dialog value wins; an empty one falls back to the saved/in-memory password.
         if password is not None and not isinstance(password,str):raise ValueError('비밀번호를 확인하세요.')
@@ -649,15 +681,22 @@ class Database:
             try:return dumps.restore(c,r['password'],r['schema'],r['path'])
             finally:
                 with contextlib.suppress(OSError):os.unlink(r['path'])
-        p=self.policy(cid,payload['sql'])
         if payload.get('ddl'):
-            if p['kind']!='ddl':raise ValueError('미리보기와 다른 SQL입니다. 다시 미리보기 하세요.')
+            policies=[self.policy(cid,sql) for sql in payload['ddl']]
+            if any(x['kind']!='ddl' for x in policies):raise ValueError('미리보기와 다른 SQL입니다. 다시 미리보기 하세요.')
             with session(c,self.store.password(cid),readonly=False) as conn:
                 self._runtime(cid,c,conn)
-                with conn.cursor() as cur:cur.execute(p['sql'])
+                for index,x in enumerate(policies,1):
+                    try:
+                        with conn.cursor() as cur:cur.execute(x['sql'])
+                    except Exception as e:
+                        if len(policies)>1 and c['engine']=='mariadb' and index>1:
+                            raise ValueError(str(index)+'번째 문장에서 실패했습니다. 앞의 '+str(index-1)+'개 문장은 이미 적용되었습니다(MariaDB DDL은 되돌릴 수 없음). 스키마를 새로고침해 상태를 확인하세요: '+str(e)) from e
+                        raise
                 try:conn.commit()
                 except Exception as e:raise ValueError('커밋 결과를 확인하지 못했습니다. 자동 재실행하지 말고 실제 DB 상태를 먼저 확인하세요.') from e
-            return {'affectedRows':0,'ddl':True,'action':p['action']}
+            return {'affectedRows':0,'ddl':True,'action':policies[0]['action'] if len(policies)==1 else str(len(policies))+'개 문장','statements':len(policies)}
+        p=self.policy(cid,payload['sql'])
         with session(c,self.store.password(cid),readonly=False) as conn:
             self._runtime(cid,c,conn)
             if c['engine']=='postgres':

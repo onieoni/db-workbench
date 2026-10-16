@@ -22,6 +22,8 @@ def predicate(node):
 
 # Structure changes the app may run after an explicit preview: tables, indexes and views only.
 DDL_KINDS={'Create':{'TABLE','INDEX','VIEW'},'Drop':{'TABLE','INDEX','VIEW'},'Alter':{'TABLE'},'Comment':{'TABLE','COLUMN'}}
+# Value generators allowed in column DEFAULT/ON UPDATE besides the read allowlist.
+DEFAULT_FUNCTIONS={'CURRENT_TIMESTAMP','CURRENT_DATE','CURRENT_TIME','LOCALTIMESTAMP','NOW','UUID','GEN_RANDOM_UUID','NEXTVAL','UUID_SHORT','SYS_GUID'}
 DDL_REFUSED='지원하는 DDL은 테이블·인덱스·뷰의 CREATE/ALTER/DROP, TRUNCATE, COMMENT입니다. DB·스키마·함수·프로시저·트리거·사용자 변경은 앱에서 실행하지 않습니다.'
 
 def ddl_action(tree):
@@ -43,7 +45,20 @@ def ddl_nodes(tree):
 def ddl_targets(tree,dialect):
     return [n.sql(dialect=dialect) for n in ddl_nodes(tree)]
 
+# sqlglot has no MariaDB MODIFY COLUMN: the column definition is validated as ADD COLUMN and re-rendered.
+MODIFY=re.compile(r'(?is)^\s*ALTER\s+TABLE\s+(.+?)\s+MODIFY\s+(?:COLUMN\s+)?(.+?)\s*;?\s*$')
+
+def render(tree,dialect):
+    if tree.meta.get('modify'):return 'ALTER TABLE '+tree.this.sql(dialect=dialect)+' MODIFY COLUMN '+tree.args['actions'][0].sql(dialect=dialect)
+    return tree.sql(dialect=dialect)
+
 def analyze(sql, engine, schemas=None, row_cap=501):
+    if engine=='mariadb' and isinstance(sql,str) and len(sql)<=20000 and MODIFY.match(sql):
+        m=MODIFY.match(sql);p=analyze('ALTER TABLE '+m[1]+' ADD COLUMN '+m[2],engine,schemas,row_cap)
+        actions=p['tree'].args.get('actions') or []
+        if p['kind']!='ddl' or len(actions)!=1 or not isinstance(actions[0],exp.ColumnDef):raise ValueError('MODIFY COLUMN은 한 문장에 컬럼 하나만 바꿀 수 있습니다.')
+        p['tree'].meta['modify']=True
+        return {**p,'destructive':True,'sql':render(p['tree'],'mysql')}
     dialect=profile(engine)['parser']
     if engine not in ('mariadb','postgres') or not isinstance(sql,str) or not sql.strip() or len(sql)>20000:
         raise ValueError('SQL과 DB 종류를 확인하세요. SQL은 20,000자까지 지원합니다.')
@@ -62,7 +77,10 @@ def analyze(sql, engine, schemas=None, row_cap=501):
         # visited by tree.walk() and must pass the normal safety checks.
         # Column defaults/generated expressions in DDL (e.g. CURRENT_TIMESTAMP, gen_random_uuid()) are not reads; a
         # SELECT inside DDL (CREATE TABLE … AS SELECT, a view body) still gets the full read checks.
-        if ddl and isinstance(node,exp.Func) and node.find_ancestor(exp.ColumnConstraint,exp.ColumnDef):continue
+        if ddl and isinstance(node,exp.Func) and node.find_ancestor(exp.ColumnConstraint,exp.ColumnDef):
+            name=node.name.upper() if isinstance(node,exp.Anonymous) else node.sql_name().upper()
+            if name not in allowed_functions and name not in DEFAULT_FUNCTIONS:raise ValueError('컬럼 기본값에 지원하지 않는 함수입니다: '+name)
+            continue
         if isinstance(node,exp.Func) and not isinstance(node,(exp.And,exp.Or,exp.Case,exp.Exists)):
             name=node.name.upper() if isinstance(node,exp.Anonymous) else node.sql_name().upper()
             if name not in allowed_functions: raise ValueError('지원하지 않는 함수입니다: '+name)
@@ -73,7 +91,7 @@ def analyze(sql, engine, schemas=None, row_cap=501):
     if ddl:
         if any(isinstance(n,(exp.Insert,exp.Update,exp.Delete)) for n in tree.walk()):raise ValueError('DDL 안에 데이터 변경을 포함할 수 없습니다.')
         destructive=isinstance(tree,(exp.Drop,exp.TruncateTable)) or any(isinstance(n,exp.Drop) for n in tree.walk())
-        return {'kind':'ddl','action':ddl,'destructive':destructive,'objects':ddl_targets(tree,dialect),'sql':tree.sql(dialect=dialect),'tree':tree}
+        return {'kind':'ddl','action':ddl,'destructive':destructive,'objects':ddl_targets(tree,dialect),'sql':render(tree,dialect),'tree':tree}
     if isinstance(tree,(exp.Select,exp.Union,exp.Intersect,exp.Except)):
         if any(isinstance(n,(exp.Insert,exp.Update,exp.Delete,exp.Create,exp.Drop)) for n in tree.walk()):
             raise ValueError('조회 안에 데이터 변경을 포함할 수 없습니다.')
