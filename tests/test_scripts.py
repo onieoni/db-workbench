@@ -44,7 +44,7 @@ class ScriptTests(unittest.TestCase):
         r=self.run_sql(script);p=r['preview']
         self.assertEqual((p['kind'],p['statementCount'],p['rowCount']),('script',3,4))
         self.assertEqual([row[1] for row in p['rows']],['INSERT','UPDATE','DELETE'])
-        self.assertEqual(r['script']['skipped'],[{'index':4,'reason':'DDL은 실행하지 않습니다'}]);self.assertEqual(len(r['script']['reads']),1)
+        self.assertEqual(r['script']['skipped'],[{'index':4,'reason':'스크립트 안의 DDL은 실행하지 않습니다. 한 문장씩 실행하세요'}]);self.assertEqual(len(r['script']['reads']),1)
         self.assertEqual(self.rows(),[('A','에이'),('B','비')],'preview never writes')
         done=self.app.action(self.cid,'confirm',{'token':p['token']})
         self.assertEqual((done['affectedRows'],done['statements']),(4,3))

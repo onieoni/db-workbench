@@ -20,6 +20,29 @@ def predicate(node):
     if isinstance(node,exp.Between): return isinstance(node.this,exp.Column) and literal(node.args['low']) and literal(node.args['high'])
     return False
 
+# Structure changes the app may run after an explicit preview: tables, indexes and views only.
+DDL_KINDS={'Create':{'TABLE','INDEX','VIEW'},'Drop':{'TABLE','INDEX','VIEW'},'Alter':{'TABLE'},'Comment':{'TABLE','COLUMN'}}
+DDL_REFUSED='지원하는 DDL은 테이블·인덱스·뷰의 CREATE/ALTER/DROP, TRUNCATE, COMMENT입니다. DB·스키마·함수·프로시저·트리거·사용자 변경은 앱에서 실행하지 않습니다.'
+
+def ddl_action(tree):
+    """'CREATE TABLE', 'TRUNCATE', … for supported DDL; None for non-DDL; raises for other DDL."""
+    if isinstance(tree,exp.TruncateTable):return 'TRUNCATE'
+    name=type(tree).__name__
+    if name not in DDL_KINDS:return None
+    kind=str(tree.args.get('kind') or '').upper()
+    if kind not in DDL_KINDS[name]:raise ValueError(DDL_REFUSED)
+    return name.upper()+' '+kind
+
+def ddl_nodes(tree):
+    """Table/view/index nodes a DDL statement acts on (the table for CREATE INDEX)."""
+    if isinstance(tree,exp.TruncateTable):nodes=list(tree.expressions)
+    elif isinstance(tree,exp.Create) and str(tree.args.get('kind')).upper()=='INDEX':nodes=[tree.this.args.get('table')]
+    else:nodes=[tree.this.this if isinstance(tree.this,exp.Schema) else tree.this]
+    return [n for n in nodes if isinstance(n,exp.Table)]
+
+def ddl_targets(tree,dialect):
+    return [n.sql(dialect=dialect) for n in ddl_nodes(tree)]
+
 def analyze(sql, engine, schemas=None, row_cap=501):
     dialect=profile(engine)['parser']
     if engine not in ('mariadb','postgres') or not isinstance(sql,str) or not sql.strip() or len(sql)>20000:
@@ -29,7 +52,7 @@ def analyze(sql, engine, schemas=None, row_cap=501):
     try: statements=sqlglot.parse(sql,read=dialect)
     except Exception as e: raise ValueError('SQL 구문을 해석하지 못했습니다: '+str(e)[:200])
     if len(statements)!=1 or statements[0] is None: raise ValueError('한 번에 SQL 한 문장만 실행할 수 있습니다.')
-    tree=statements[0];allowed_functions=functions(engine)
+    tree=statements[0];allowed_functions=functions(engine);ddl=ddl_action(tree)
     for node in tree.walk():
         if isinstance(node,(exp.Into,exp.Lock,exp.Command,exp.Parameter,exp.SessionParameter)):
             raise ValueError('잠금·변수·외부 동작이 포함된 SQL은 지원하지 않습니다.')
@@ -37,6 +60,9 @@ def analyze(sql, engine, schemas=None, row_cap=501):
             raise ValueError('스키마 지정 함수는 지원하지 않습니다.')
         # SQLGlot models logical/conditional syntax as Func subclasses; operands are still
         # visited by tree.walk() and must pass the normal safety checks.
+        # Column defaults/generated expressions in DDL (e.g. CURRENT_TIMESTAMP, gen_random_uuid()) are not reads; a
+        # SELECT inside DDL (CREATE TABLE … AS SELECT, a view body) still gets the full read checks.
+        if ddl and isinstance(node,exp.Func) and node.find_ancestor(exp.ColumnConstraint,exp.ColumnDef):continue
         if isinstance(node,exp.Func) and not isinstance(node,(exp.And,exp.Or,exp.Case,exp.Exists)):
             name=node.name.upper() if isinstance(node,exp.Anonymous) else node.sql_name().upper()
             if name not in allowed_functions: raise ValueError('지원하지 않는 함수입니다: '+name)
@@ -44,6 +70,10 @@ def analyze(sql, engine, schemas=None, row_cap=501):
             if not isinstance(node.this,exp.Identifier) or node.catalog: raise ValueError('지원하지 않는 테이블 참조입니다.')
             if schemas is not None and node.db and node.db not in schemas: raise ValueError('연결에 허용하지 않은 DB/스키마입니다: '+node.db)
         node.comments=None
+    if ddl:
+        if any(isinstance(n,(exp.Insert,exp.Update,exp.Delete)) for n in tree.walk()):raise ValueError('DDL 안에 데이터 변경을 포함할 수 없습니다.')
+        destructive=isinstance(tree,(exp.Drop,exp.TruncateTable)) or any(isinstance(n,exp.Drop) for n in tree.walk())
+        return {'kind':'ddl','action':ddl,'destructive':destructive,'objects':ddl_targets(tree,dialect),'sql':tree.sql(dialect=dialect),'tree':tree}
     if isinstance(tree,(exp.Select,exp.Union,exp.Intersect,exp.Except)):
         if any(isinstance(n,(exp.Insert,exp.Update,exp.Delete,exp.Create,exp.Drop)) for n in tree.walk()):
             raise ValueError('조회 안에 데이터 변경을 포함할 수 없습니다.')

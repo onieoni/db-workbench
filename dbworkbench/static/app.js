@@ -660,7 +660,7 @@ function showPreview(p,cell=null){
   $('preview-confirm-name-row').hidden=!p.requiresConfirmName;$('preview-confirm-name').value='';$('preview-confirm-name-label').textContent='운영 DB입니다. 적용하려면 연결 이름 “'+state.detail.connection.name+'”을 입력하세요.';
   $('cell-preview-change').hidden=!cell||Boolean(cell.grid);
   if(cell&&!cell.grid){$('cell-preview-column').textContent=cell.column;$('cell-before').textContent=cell.original===null?'NULL':cell.original===''?'(빈 문자열)':cell.original;$('cell-after').textContent=cell.value===null?'NULL':cell.value===''?'(빈 문자열)':cell.value;}
-  $('preview-context').textContent=state.detail.connection.name+' · '+(envNames[state.detail.connection.environment]||'')+' · '+(p.kind==='script'?'스크립트 '+p.statementCount+'문장':p.kind)+' · 대상 '+p.rowCount+'행';
+  $('preview-context').textContent=state.detail.connection.name+' · '+(envNames[state.detail.connection.environment]||'')+' · '+(p.kind==='script'?'스크립트 '+p.statementCount+'문장 · 대상 '+p.rowCount+'행':p.kind==='ddl'?'구조 변경 '+p.action+(p.destructive?' · 데이터 삭제':''):p.kind+' · 대상 '+p.rowCount+'행');
   $('preview-sql').textContent=p.sql;$('preview-notice').textContent=p.notice||'표시된 변경 대상을 확인하세요. 적용 시 대상을 다시 검증합니다.';
   renderTable($('preview-rows'),p);$('preview-expiry').textContent='승인 유효 기한: '+formatDate(p.expiresAt);$('preview-error').textContent='';$('preview-dialog').showModal();
 }
@@ -1017,9 +1017,12 @@ $('confirm-write').onclick=()=>{
         catch(error){warning+=(warning?' ':'')+'변경은 저장됐지만 조회 결과를 갱신하지 못했습니다. 다시 조회하세요: '+error.message;}
       }
     }
+    // A structure change refreshes the collected schema so the explorer and completion see it.
+    if(result.ddl){try{state.detail.schema=await api(route('/schema'),{});renderSchema();}catch(err){warning+=(warning?' ':'')+'구조 변경은 실행했지만 스키마를 다시 수집하지 못했습니다: '+err.message;}}
     try{await refreshDetail();}catch(err){warning+=(warning?' ':'')+'변경은 적용되었지만 화면 정보를 갱신하지 못했습니다: '+err.message;}
     // Reads in an applied script run afterwards so their results show the new state.
     if(script?.reads?.length){const results=[];for(const sql of script.reads){try{results.push({sql,result:await api(route('/query'),{sql})});}catch(err){warning+=(warning?' ':'')+'적용 후 조회 실패: '+err.message;}}showScriptResults({results},script.label,'적용 후 조회');}
+    if(result.ddl){notice('구조 변경('+result.action+')을 실행했습니다.'+(warning?' · '+warning:''),Boolean(warning));return;}
     notice('변경을 적용했습니다. '+(result.statements?result.statements+'개 문장 · ':'')+'영향받은 행: '+result.affectedRows+(warning?' · '+warning:''),Boolean(warning));
   });
 };

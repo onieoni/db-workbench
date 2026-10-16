@@ -15,7 +15,7 @@ import sqlglot
 from . import ddl
 from sqlglot import exp
 from sqlglot.optimizer.scope import traverse_scope
-from .sql_policy import analyze
+from .sql_policy import analyze, ddl_nodes
 from .dialects import profile, normalize_runtime, validate_runtime
 from .cell_edits import CellEdits, row_fingerprint
 from .tunnel import target
@@ -238,12 +238,19 @@ class Database:
         schemas=c.get('allowedSchemas',[])
         if not schemas:raise ValueError('왼쪽 탐색기에서 조회할 DB/스키마를 먼저 선택하세요.')
         p=analyze(sql,c['engine'],schemas,row_cap)
-        if p['kind']!='read' and not p['schema']:
+        if p['kind'] not in ('read','ddl') and not p['schema']:
             if c['engine']=='mariadb' and not c['database']:
                 raise ValueError('기본 데이터베이스가 없습니다. DB명.테이블명으로 지정하거나 연결 설정에서 기본 DB를 선택하세요.')
             table=next(p['tree'].find_all(exp.Table))
             table.set('db',exp.to_identifier(c['database'] if c['engine']=='mariadb' else schemas[0],quoted=True))
             p=analyze(p['tree'].sql(dialect='mysql' if c['engine']=='mariadb' else 'postgres'),c['engine'],schemas)
+        if p['kind']=='ddl':
+            # Name the DB/schema explicitly so the preview and the run act on the same object.
+            nodes=[n for n in ddl_nodes(p['tree']) if not n.args.get('db')]
+            if nodes:
+                if c['engine']=='mariadb' and not c['database']:raise ValueError('기본 데이터베이스가 없습니다. DB명.테이블명으로 지정하세요.')
+                for n in nodes:n.set('db',exp.to_identifier(c['database'] if c['engine']=='mariadb' else schemas[0],quoted=True))
+                p=analyze(p['tree'].sql(dialect='mysql' if c['engine']=='mariadb' else 'postgres'),c['engine'],schemas)
         return p
     def test(self,cid):
         return self.test_config(self.config(cid),self.store.password(cid))
@@ -503,13 +510,13 @@ class Database:
         items=[]
         for index,tree in enumerate(trees,1):
             sql=tree.sql(dialect=dialect)
-            if isinstance(tree,(exp.Create,exp.Comment,exp.Drop,exp.Alter)):
-                items.append({'index':index,'kind':'skipped','sql':sql,'reason':'DDL은 실행하지 않습니다'});continue
+            if isinstance(tree,(exp.Create,exp.Comment,exp.Drop,exp.Alter,exp.TruncateTable)):
+                items.append({'index':index,'kind':'skipped','sql':sql,'reason':'스크립트 안의 DDL은 실행하지 않습니다. 한 문장씩 실행하세요'});continue
             try:p=self.policy(cid,sql)
             except ValueError as error:raise ValueError(str(index)+'번째 문장: '+str(error)) from None
             items.append({'index':index,'kind':'read' if p['kind']=='read' else 'write','sql':p['sql'],'policy':p})
         if sum(x['kind']=='read' for x in items)>MAX_SCRIPT_READS:raise ValueError('조회 문장은 한 번에 20개까지 실행할 수 있습니다.')
-        if not any(x['kind']!='skipped' for x in items):raise ValueError('실행할 수 있는 문장이 없습니다. DDL(CREATE 등)은 실행하지 않습니다.')
+        if not any(x['kind']!='skipped' for x in items):raise ValueError('실행할 수 있는 문장이 없습니다. DDL(CREATE 등)은 한 문장씩 실행하세요.')
         return items
 
     def script_preview(self,cid,items):
@@ -569,6 +576,7 @@ class Database:
         if not c.get('allowWrites'): raise ValueError('연결 설정에서 데이터 변경을 허용해야 합니다.')
         p=self.policy(cid,sql)
         if p['kind']=='read':raise ValueError('조회는 실행 버튼을 사용하세요.')
+        if p['kind']=='ddl':return self._ddl_preview(cid,c,p)
         with session(c,self.store.password(cid)) as conn:
             self._runtime(cid,c,conn)
             self._safe_write(c,conn,p)
@@ -587,6 +595,24 @@ class Database:
         token=self.pending.add(cid,c['revision'],payload)
         return {**r,'token':token,'sql':p['sql'],'kind':p['kind'],'requiresConfirmName':self._confirm_name(c) is not None,'expiresAt':(datetime.now(timezone.utc)+timedelta(seconds=300)).isoformat(),
                 'notice':'아직 변경하지 않았습니다. 적용 시 대상을 재확인합니다. INSERT 기본값과 자동 생성 키는 실행 시 결정됩니다.'}
+    def _ddl_preview(self,cid,c,p):
+        rows=[]
+        with session(c,self.store.password(cid)) as conn:
+            self._runtime(cid,c,conn)
+            for target in p['objects']:
+                count='-'
+                if p['action'] in ('TRUNCATE','DROP TABLE'):
+                    try:count=fetch(conn,'SELECT COUNT(*) FROM '+target,limit=1)['rows'][0][0]
+                    except Exception:
+                        conn.rollback();count='확인 불가(없는 테이블일 수 있음)'
+                rows.append([p['action'],target,count])
+        token=self.pending.add(cid,c['revision'],{'sql':p['sql'],'ddl':True,'requireName':self._confirm_name(c)})
+        lost=' 테이블의 데이터가 모두 사라지며 되돌릴 수 없습니다.' if p['destructive'] else ''
+        auto=' MariaDB는 DDL을 즉시 커밋하므로 실행 뒤 롤백할 수 없습니다.' if c['engine']=='mariadb' else ''
+        return {'token':token,'sql':p['sql'],'kind':'ddl','action':p['action'],'destructive':p['destructive'],'columns':['작업','대상','현재 행 수'],
+                'rows':rows,'rowCount':len(rows),'requiresConfirmName':self._confirm_name(c) is not None,
+                'expiresAt':(datetime.now(timezone.utc)+timedelta(seconds=300)).isoformat(),
+                'notice':'아직 실행하지 않았습니다. 구조 변경(DDL)은 확인하면 그대로 실행합니다.'+lost+auto}
     def confirm(self,cid,token,confirm_name=None):
         c=self.config(cid)
         with self.pending.lock:item=self.pending.items.get(token)
@@ -598,6 +624,14 @@ class Database:
         if 'gridPlans' in payload:return self._confirm_grid(cid,c,payload)
         if 'scriptPlans' in payload:return self._confirm_script(cid,c,payload)
         p=self.policy(cid,payload['sql'])
+        if payload.get('ddl'):
+            if p['kind']!='ddl':raise ValueError('미리보기와 다른 SQL입니다. 다시 미리보기 하세요.')
+            with session(c,self.store.password(cid),readonly=False) as conn:
+                self._runtime(cid,c,conn)
+                with conn.cursor() as cur:cur.execute(p['sql'])
+                try:conn.commit()
+                except Exception as e:raise ValueError('커밋 결과를 확인하지 못했습니다. 자동 재실행하지 말고 실제 DB 상태를 먼저 확인하세요.') from e
+            return {'affectedRows':0,'ddl':True,'action':p['action']}
         with session(c,self.store.password(cid),readonly=False) as conn:
             self._runtime(cid,c,conn)
             if c['engine']=='postgres':

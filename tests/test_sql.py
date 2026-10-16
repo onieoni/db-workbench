@@ -11,7 +11,7 @@ class PolicyTests(unittest.TestCase):
         for sql in ['SELECT 1; DELETE FROM t WHERE id=1','WITH x AS (DELETE FROM t RETURNING *) SELECT * FROM x',
                     'SELECT * INTO OUTFILE \'/tmp/a\' FROM t','SELECT sleep(4)','SELECT pg_read_file(\'/etc/passwd\')',
                     'SELECT nextval(\'seq\')','SELECT * FROM t FOR UPDATE','SELECT @x := 1',
-                    'DROP TABLE t','CALL p()','UPDATE t SET x=1','DELETE FROM t','UPDATE t SET x=1 WHERE 1=1',
+                    'CALL p()','UPDATE t SET x=1','DELETE FROM t','UPDATE t SET x=1 WHERE 1=1',
                     'UPDATE t SET x=random() WHERE id=1','INSERT INTO t SELECT * FROM z',
                     'SELECT * FROM t /*! INTO OUTFILE "/tmp/a" */']:
             with self.subTest(sql=sql), self.assertRaises(ValueError): analyze(sql,'postgres' if 'pg_' in sql or 'RETURNING' in sql or 'nextval' in sql else 'mariadb')
