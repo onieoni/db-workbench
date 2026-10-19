@@ -5,7 +5,7 @@ window.Worksheets={attach({input,strip,save,notice,engine}){
   const current=()=>tabs.find(t=>t.id===active),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
   const nextTitle=()=>'SQL '+(Math.max(0,...tabs.map(t=>Number((/^SQL (\d+)$/.exec(t.title)||[])[1])||0))+1);
   function capture(){const t=current();if(t){t.text=input.value;t.cursor=[input.selectionStart,input.selectionEnd];t.scroll=input.scrollTop;}}
-  function show(){const t=current();input.value=t.text;const [a,b]=t.cursor||[t.text.length,t.text.length];input.setSelectionRange(a,b);input.scrollTop=t.scroll||0;render();}
+  function show(){const t=current();input.value=t.text;const [a,b]=t.cursor||[t.text.length,t.text.length];input.setSelectionRange(a,b);input.scrollTop=t.scroll||0;render();input.dispatchEvent(new Event('worksheet'));}
   function persist(){
     clearTimeout(timer);timer=null;if(!owner)return Promise.resolve();capture();
     if(tabs.some(t=>t.text.length>MAX_TEXT)){notice('편집기 탭 하나는 200,000자까지 저장됩니다. 내용을 나누어 주세요.',true);return Promise.resolve();}
@@ -63,7 +63,7 @@ window.Worksheets={attach({input,strip,save,notice,engine}){
       else{from=to=end;insert='\n\n'+block+(rest.trim()&&!/^[ \t]*\r?\n[ \t]*\r?\n/.test(rest)?'\n':'');}
     }
     t.text=text.slice(0,from)+insert+text.slice(to);
-    if(t.id===active){const shift=c=>c>=to?c+insert.length-(to-from):c,[a,b]=t.cursor||[0,0],scroll=input.scrollTop;input.value=t.text;input.setSelectionRange(shift(a),shift(b));input.scrollTop=scroll;}
+    if(t.id===active){const shift=c=>c>=to?c+insert.length-(to-from):c,[a,b]=t.cursor||[0,0],scroll=input.scrollTop;input.value=t.text;input.setSelectionRange(shift(a),shift(b));input.scrollTop=scroll;input.dispatchEvent(new Event('worksheet'));}
     changed();return {found:index>=0,tab:t.title};
   }
   function render(){

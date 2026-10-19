@@ -4,6 +4,7 @@ const state = {connections:[],providers:{},defaultSource:'',active:null,detail:n
 const expandedBranches=new Map();
 const explorerCache=new Map(),explorerLoads=new Map(),explorerErrors=new Map();
 const completion=EditorCompletion.attach($('request-input'),$('sql-completion'),$('sql-suggestions'));
+const highlight=EditorHighlight.attach($('request-input'),$('editor-highlight'),()=>state.detail?.connection?.engine||'mariadb');
 let completionSchema=null,completionConnection=null,completionDialect=null;
 const memoryPanel=MemoryPanel.attach({api,onNotice:notice,thread:requestId=>knowledgeThread(requestId),threadOpened:()=>refreshDetail(),onClarify:async requestId=>{const cid=state.active,version=selectionVersion,revision=state.detail?.connection.revision;await refreshDetail();if(cid!==state.active||version!==selectionVersion||revision!==state.detail?.connection.revision)return;switchToQuery();conversation.follow({contextRequestId:requestId,viewContext:null});notice('오른쪽 대화에서 확인 질문에 답해주세요. 답변으로 정리된 기억은 다시 승인한 뒤 사용합니다.');document.querySelectorAll('[data-memory-request]').forEach(el=>memoryPanel.renderRequest(el.dataset.memoryRequest,el));},isBlocked:()=>state.busy||state.loadingConnection,onSnapshot:(cid,snapshot)=>{if(state.detail?.connection.id===cid)state.detail.memory=snapshot;}});
 // Collapsible side areas: the explorer folds to a thin rail on the left; conversation/history open from a rail on the
@@ -67,7 +68,7 @@ function syncCompletion(){
   if(c===completionConnection&&schema===completionSchema&&dialect===completionDialect)return;
   completionConnection=c;completionSchema=schema;completionDialect=dialect;
   const tables=(schema?.tables||[]).filter(t=>c?.allowedSchemas?.includes(t.schema));
-  completion.setIndex(SqlCompletion.buildIndex({connection:c||{},schema:schema||{},dialectProfile:state.detail?.dialect}));
+  const completionIndex=SqlCompletion.buildIndex({connection:c||{},schema:schema||{},dialectProfile:state.detail?.dialect});completion.setIndex(completionIndex);highlight.setKeywords(completionIndex.keywords);
   $('completion-status').textContent=(state.detail?.dialect?.blockingReason?'자동완성 중지 · SQL 모드 호환 확인 필요 · ':(c?.engine==='postgres'?'PostgreSQL':'MariaDB')+' 문법 · '+(state.detail?.dialect?.runtimeStatus==='collected'?'설정 확인됨':'설정 미확인')+' · ')+tables.length+'개 테이블 · Ctrl + Space로 추천'+(!schema?.collectedAt&&hasScopes()?' · 탐색기에서 테이블을 갱신하세요.':'');
 }
 // History, generated SQL and templates go into the editor as a new block at the end of the tab; nothing runs.

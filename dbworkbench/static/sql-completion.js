@@ -247,5 +247,5 @@
     }
     return pick?{...pick,text:text.slice(pick.from,pick.to),selection:false}:null;
   }
-  return {buildIndex,suggest,quoteIdent,sqlString,tableSql,tableInfo,alterSql,editableDefault,statementRanges,statementAt};
+  return {buildIndex,suggest,quoteIdent,sqlString,tableSql,tableInfo,alterSql,editableDefault,statementRanges,statementAt,scan};
 });

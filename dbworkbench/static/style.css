@@ -526,3 +526,10 @@ main>header .eyebrow{display:none}
 #notice.faded{opacity:0;pointer-events:none}
 .result-card .card-heading{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
 .result-card .card-heading>.result-filter{flex:1 1 260px;margin:0;min-width:0;order:2}
+/* Syntax colors: the textarea text is transparent over a colored copy of the visible lines. */
+.request-card .editor-wrap .editor-highlight{position:absolute;inset:0;margin:0;border:0;border-radius:0;background:transparent;overflow:hidden;white-space:pre;pointer-events:none;color:#e8eaed}
+.editor-highlight>div{will-change:transform}
+.request-card .editor-wrap #request-input{position:relative;background:transparent;color:transparent;caret-color:#e8eaed}
+.request-card .editor-wrap #request-input::selection{background:#3b82f666;color:transparent}
+.editor-highlight .tk-keyword{color:#7cb7ff;font-weight:600}.editor-highlight .tk-string{color:#e5c07b}.editor-highlight .tk-comment{color:#7f8c98;font-style:italic}
+.editor-highlight .tk-number{color:#d19a66}.editor-highlight .tk-ident{color:#9ad1a8}
