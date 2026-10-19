@@ -539,3 +539,14 @@ main>header .eyebrow{display:none}
 /* WebKit lays textarea lines out at whole pixels (13px × 1.6 = 20.8px became 20px) while the color layer kept
    20.8px, so text drifted further from its colors on every line. A whole-pixel line height keeps both identical. */
 .request-card .editor-wrap #request-input,.request-card .editor-wrap .editor-highlight{line-height:21px}
+/* Right panel: its content wraps to the panel width (no sideways scrolling); the width is adjustable. */
+#request-side-panel{overflow-x:hidden}
+#request-history-panel{overflow-x:hidden}.request-entry{min-width:0;max-width:100%}
+.request-entry .history-sql-load pre{white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:hidden}
+#query-work-grid{position:relative}
+.side-resize{grid-column:2;grid-row:1;justify-self:start;align-self:stretch;width:9px;margin-left:-13px;z-index:6;cursor:col-resize;touch-action:none;border-radius:4px}
+.side-resize:hover,.side-resize:focus-visible{background:#4c9bdf55;outline:none}
+#query-work-grid.side-closed .side-resize{display:none}
+@media(min-width:901px){#query-work-grid.side-sized:not(.side-closed){grid-template-columns:minmax(0,1fr) var(--side-width)}}
+@media(max-width:900px){.side-resize{display:none}}
+@media(min-width:901px){#query-work-grid>.query-column{grid-column:1;grid-row:1}#query-work-grid>#request-side-panel{grid-column:2;grid-row:1}}

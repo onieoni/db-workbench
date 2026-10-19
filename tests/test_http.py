@@ -42,6 +42,10 @@ class HTTPTests(unittest.TestCase):
   # Panel layout flags merge with the width; anything else is refused.
   self.request('/api/preferences',{'explorerCollapsed':True});self.request('/api/preferences',{'sidePanel':'history'})
   self.assertEqual(json.load(self.request('/api/state'))['preferences'],{'sidebarWidth':360,'explorerCollapsed':True,'sidePanel':'history'})
+  self.request('/api/preferences',{'sidePanelWidth':480});self.assertEqual(json.load(self.request('/api/state'))['preferences']['sidePanelWidth'],480)
+  for bad in [200,1000,'480',True]:
+   with self.subTest(side=bad),self.assertRaises(urllib.error.HTTPError) as e:self.request('/api/preferences',{'sidePanelWidth':bad})
+   self.assertEqual(e.exception.code,400)
   self.request('/api/preferences',{'sidePanel':None});self.assertIsNone(json.load(self.request('/api/state'))['preferences']['sidePanel'])
   for bad in [{'explorerCollapsed':'yes'},{'sidePanel':'chat'},{'password':'x'},{}]:
    with self.subTest(bad=bad),self.assertRaises(urllib.error.HTTPError) as e:self.request('/api/preferences',bad)
