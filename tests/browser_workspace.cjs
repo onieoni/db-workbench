@@ -178,7 +178,7 @@ const path=require('node:path');
   assert.equal(await page.locator('#results tbody td').innerText(),first);
   await page.click('#run-request');await idle();
   assert.notEqual(await page.locator('#results tbody td').innerText(),first);
-  assert(await endsWith('최근 주문 보여줘'),'running keeps the editor text');
+  assert.match(await page.inputValue('#request-input'),/\n\n최근 주문 보여줘\n\n-- ↳ AI SQL · [^\n]*\nSELECT/,'running keeps the editor text and writes the AI SQL under the question');
   await submit('SELEC * FROM orders');
   assert.match(await page.locator('#notice').innerText(),/SQL/);
   assert.equal(await page.locator('#results tbody tr').count(),1); // Failed input preserves the previous result.

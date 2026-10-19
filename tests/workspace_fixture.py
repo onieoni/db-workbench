@@ -99,6 +99,10 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
                 if knowledge_call[0] is history:return {'text':'자동 조회로 확인했습니다.','sql':None}
                 knowledge_call[0]=history;return {'text':'주문 1을 확인합니다.','sql':'SELECT id FROM main.orders WHERE id=1','lookup':True}
         if question=='없는 컬럼 조회해줘':return {'text':'조회합니다.','sql':'SELECT missing FROM main.orders'}
+        if question=='매출 상위 고객 보여줘':return {'text':'기간은 어떻게 할까요?','sql':None}
+        if question=='전체 기간으로':
+            if any('기간은 어떻게' in m.get('text','') for m in history):return {'text':'금액 상위 3명을 조회합니다.','sql':'SELECT customer, amount FROM main.orders ORDER BY amount DESC LIMIT 3'}
+            return {'text':'어떤 질문의 기간인지 알려주세요.','sql':None}
         if question=='사용자 삭제해줘':return {'text':'id가 1인 사용자만 삭제할까요?','sql':None}
         if question=='응 그 사용자만':
             if any('id가 1인 사용자' in m.get('text','') for m in history):return {'text':'삭제 대상을 미리보기로 확인해 주세요.','sql':'DELETE FROM main.orders WHERE id=1'}

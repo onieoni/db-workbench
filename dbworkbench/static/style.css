@@ -514,3 +514,5 @@ main>header .eyebrow{display:none}
 .request-card .compose-caption{flex-wrap:nowrap;overflow:hidden;white-space:nowrap;margin-top:3px}.request-card .compose-caption small{overflow:hidden;text-overflow:ellipsis}
 .request-card .compose-help{margin-top:1px}
 .query-column{gap:4px}.query-column .editor-splitter{margin:0}
+.editor-run-info .editor-run-action{font-size:10px;padding:1px 6px;color:#8fb6d9;text-decoration:underline}
+.request-card .compose-caption .editor-run-info{flex:none;overflow:visible}

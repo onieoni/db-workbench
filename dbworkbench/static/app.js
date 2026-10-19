@@ -24,7 +24,7 @@ const panels=(()=>{
   return {setSide,setExplorer,side:()=>side,last:()=>last,
     restore(prefs){setExplorer(prefs?.explorerCollapsed===true,false);setSide(prefs?.sidePanel||null,false);}};
 })();
-const sheets=Worksheets.attach({input:$('request-input'),strip:$('worksheet-tabs'),notice:(m,e)=>notice(m,e),save:(cid,body)=>api('/connections/'+encodeURIComponent(cid)+'/worksheets',body)});
+const sheets=Worksheets.attach({input:$('request-input'),strip:$('worksheet-tabs'),notice:(m,e)=>notice(m,e),engine:()=>state.detail?.connection?.engine||'mariadb',save:(cid,body)=>api('/connections/'+encodeURIComponent(cid)+'/worksheets',body)});
 const conversation=ConversationPanel.attach({
   onLayout:()=>{},
   onShow:mode=>{if(panels.side()!==mode)panels.setSide(mode);},
@@ -765,7 +765,19 @@ $('export-download').onclick=()=>{
 // The selection, or else the statement under the cursor, in the active editor tab.
 function currentStatement(){const input=$('request-input');return SqlCompletion.statementAt(state.detail?.connection?.engine||'mariadb',input.value,input.selectionStart,input.selectionEnd);}
 const lineOf=(text,index)=>text.slice(0,index).split('\n').length;
-function markRun(statement){const text=$('request-input').value,a=lineOf(text,statement.from),b=lineOf(text,statement.to);$('editor-run-info').textContent=(statement.selection?'선택 영역':'문장')+' 실행: '+(a===b?a+'행':a+'–'+b+'행')+' · '+sheets.title();}
+function markRun(statement,label,action=null){
+  const text=$('request-input').value,a=lineOf(text,statement.from),b=lineOf(text,statement.to),info=$('editor-run-info');
+  info.replaceChildren((label||(statement.selection?'선택 영역':'문장')+' 실행')+': '+(a===b?a+'행':a+'–'+b+'행')+' · '+sheets.title());
+  if(action){const button=node('button',action.label,'quiet editor-run-action');button.type='button';button.onclick=action.run;info.append(' ',button);}
+}
+// Natural-language blocks run from the editor: the question's tab and position, so its final SQL (now, or after the
+// right-hand conversation) is written under it. Kept per conversation for this session only.
+const editorQuestions=new Map();
+function writeAnswer(origin,sql){
+  const at=new Date().toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+  const r=sheets.writeBack(origin.tabId,origin.question,origin.near,sql,at+' · '+(origin.turns>1?'대화 '+origin.turns+'회':'바로 생성'));
+  if(r)$('editor-run-info').textContent=r.found?'AI SQL을 질문 아래에 적었습니다 · '+r.tab+' · 같은 질문을 다시 실행하면 이 SQL을 씁니다':'질문을 찾지 못해 질문과 AI SQL을 '+r.tab+' 끝에 붙였습니다';
+}
 // Replace a range of the editor as one edit so ⌘/Ctrl+Z restores the original.
 function replaceRange(from,to,text){const input=$('request-input');input.focus();input.setSelectionRange(from,to);if(!document.execCommand('insertText',false,text))input.setRangeText(text,from,to,'end');sheets.changed();}
 // Formatting only: the server pretty-prints in the connection's dialect and never validates or runs the SQL.
@@ -875,7 +887,7 @@ function endRequestProgress(label,failed=false){
     requestProgressDismiss=setTimeout(()=>{if(generation===requestProgressGeneration)root.hidden=true;},200);
   },1800);
 }
-async function performRequest(button,action,payload){
+async function performRequest(button,action,payload,origin=null){
   await busy(button,'요청을 처리하는 중… 필요한 대상 확인 후 최종 결과까지 이어갑니다.',async()=>{
     resetOutput();switchToQuery();const input=payload.input;conversation.begin(input,payload,button.id==='run-conversation');const progressId=beginRequestProgress(payload.inputType);
     try{
@@ -884,6 +896,8 @@ async function performRequest(button,action,payload){
       if(response.needsInputType){$('input-choice').hidden=false;notice(response.message);return;}
       if(response.inputType==='natural'&&response.message){
         state.detail.messages=[...(state.detail.messages||[]),{role:'user',text:input,requestId:response.requestId},response.message];syncConversation();
+        const conversationId=response.message.conversationId,question=origin||(button.id==='run-conversation'?editorQuestions.get(conversationId):null);
+        if(question){if(!origin)question.turns++;if(conversationId)editorQuestions.set(conversationId,question);if(response.message.sql)writeAnswer(question,response.formattedSql||response.message.sql);}
       }
       if(response.script){
         if(response.results)showScriptResults(response,input);
@@ -928,15 +942,25 @@ function presentExistingExport(input,side){
   conversation.presentExport(input,error?null:tab.id,error);
   notice(error||'기존 INSERT 원문을 표시했습니다. 새 조회나 AI 호출은 하지 않았습니다.',Boolean(error));return true;
 }
-function submitRequest(inputType='auto',side=false,text=null){
+function submitRequest(inputType='auto',side=false,text=null,origin=null){
   if(state.busy||state.loadingConnection)return;
   if(!hasScopes()){notice('탐색기에서 조회할 DB 또는 스키마를 먼저 선택하세요.',true);return;}
   let input=side?$('conversation-input').value:text;
-  if(input===null){const statement=currentStatement();if(!statement){notice('실행할 문장이 없습니다. 커서를 문장 안에 두거나 실행할 부분을 선택하세요.',true);return;}input=statement.text;markRun(statement);}
+  if(input===null){
+    const statement=currentStatement();if(!statement){notice('실행할 문장이 없습니다. 커서를 문장 안에 두거나 실행할 부분을 선택하세요.',true);return;}
+    input=statement.text;origin={tabId:sheets.activeId(),question:input,near:statement.from,turns:1};
+    // A question that already has its AI SQL right below it runs that SQL (as edited) without calling the AI.
+    const saved=inputType==='auto'&&sheets.answerAfter($('request-input').value,input,statement.to);
+    if(saved){
+      markRun(saved,'저장된 AI SQL 실행 · AI 호출 없음',{label:'AI에 새로 질문',run:()=>submitRequest('natural',false,origin.question,{...origin,turns:1})});
+      return performRequest($('run-request'),'execute',{input:saved.text,provider:$('provider').value,inputType:'sql',connectionRevision:state.detail.connection.revision,contextRequestId:null,viewContext:null});
+    }
+    markRun(statement);
+  }
   if(inputType!=='sql'&&presentExistingExport(input,side))return;
   const context=side?conversation.context:{contextRequestId:null,viewContext:inputType!=='sql'&&!mainFresh?currentView():null};
   state.selectedTable=null;renderSchema();
-  return performRequest($(side?'run-conversation':'run-request'),'execute',{input,provider:$('provider').value,inputType:side?'natural':inputType,connectionRevision:state.detail.connection.revision,contextRequestId:context.contextRequestId,viewContext:context.viewContext});
+  return performRequest($(side?'run-conversation':'run-request'),'execute',{input,provider:$('provider').value,inputType:side?'natural':inputType,connectionRevision:state.detail.connection.revision,contextRequestId:context.contextRequestId,viewContext:context.viewContext},side?null:origin);
 }
 
 function browseTable(table,button){

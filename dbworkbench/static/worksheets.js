@@ -1,6 +1,6 @@
 /* SQL worksheets: editor tabs per connection, saved to app data shortly after each change. One textarea is the
    editor; switching tabs swaps its text, cursor and scroll position. */
-window.Worksheets={attach({input,strip,save,notice}){
+window.Worksheets={attach({input,strip,save,notice,engine}){
   const MAX_TABS=20,MAX_TEXT=200000;let tabs=[],active=null,owner=null,timer=null;
   const current=()=>tabs.find(t=>t.id===active),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
   const nextTitle=()=>'SQL '+(Math.max(0,...tabs.map(t=>Number((/^SQL (\d+)$/.exec(t.title)||[])[1])||0))+1);
@@ -36,6 +36,36 @@ window.Worksheets={attach({input,strip,save,notice}){
     if(!document.execCommand('insertText',false,join+text))input.value=(blank?'':value+join)+text;
     const end=input.value.length;input.setSelectionRange(end,end);input.scrollTop=input.scrollHeight;changed();return {from:end-text.length,to:end};
   }
+  // AI answers live in the editor right under their question, as a marked SQL block:
+  //   매출 상위 고객 보여줘
+  //
+  //   -- ↳ AI SQL · 10. 19. 14:02 · 대화 3회 · q:1a2b3c4d
+  //   SELECT …
+  // q: is a key of the question text, so the block is found again only for that exact question.
+  const MARK='-- ↳ AI SQL';
+  function questionKey(question){let h=0x811c9dc5;for(const ch of question.trim().replace(/\s+/g,' ')){h^=ch.codePointAt(0);h=Math.imul(h,0x01000193)>>>0;}return h.toString(16).padStart(8,'0');}
+  // The saved answer block directly after a question (only whitespace between), or null.
+  function answerAfter(text,question,end){
+    const next=SqlCompletion.statementRanges(engine(),text).find(r=>r.from>=end);if(!next||text.slice(end,next.from).trim())return null;
+    const body=text.slice(next.from,next.to),first=body.split('\n')[0];
+    return first.startsWith(MARK)&&first.includes('q:'+questionKey(question))?{from:next.from,to:next.to,text:body}:null;
+  }
+  // Writes (or replaces) the answer under the question nearest `near` in tab `tabId`; appends both if the question is gone.
+  function writeBack(tabId,question,near,sql,detail){
+    capture();const t=tabs.find(x=>x.id===tabId);if(!t)return null;
+    const text=t.text,block=MARK+' · '+detail+' · q:'+questionKey(question)+'\n'+sql.trim();let index=-1,best=Infinity;
+    for(let i=text.indexOf(question);i>=0;i=text.indexOf(question,i+1))if(Math.abs(i-near)<best){best=Math.abs(i-near);index=i;}
+    let from,to,insert;
+    if(index<0){from=to=text.length;insert=(!text.trim()?'':text.endsWith('\n\n')?'':text.endsWith('\n')?'\n':'\n\n')+question+'\n\n'+block;}
+    else{
+      const end=index+question.length,old=answerAfter(text,question,end),rest=text.slice(end);
+      if(old){from=old.from;to=old.to;insert=block;}
+      else{from=to=end;insert='\n\n'+block+(rest.trim()&&!/^[ \t]*\r?\n[ \t]*\r?\n/.test(rest)?'\n':'');}
+    }
+    t.text=text.slice(0,from)+insert+text.slice(to);
+    if(t.id===active){const shift=c=>c>=to?c+insert.length-(to-from):c,[a,b]=t.cursor||[0,0],scroll=input.scrollTop;input.value=t.text;input.setSelectionRange(shift(a),shift(b));input.scrollTop=scroll;}
+    changed();return {found:index>=0,tab:t.title};
+  }
   function render(){
     strip.replaceChildren();
     for(const t of tabs){
@@ -48,5 +78,5 @@ window.Worksheets={attach({input,strip,save,notice}){
     const plus=document.createElement('button');plus.type='button';plus.className='worksheet-add';plus.textContent='+';plus.title='새 편집기 탭';plus.setAttribute('aria-label','새 편집기 탭');plus.onclick=()=>add();strip.append(plus);
   }
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&timer)persist();});
-  return {load,add,select,close,insertBlock,changed,persist,detach(){if(timer)persist();owner=null;},title:()=>current()?.title||'SQL'};
+  return {load,add,select,close,insertBlock,changed,persist,answerAfter,writeBack,detach(){if(timer)persist();owner=null;},title:()=>current()?.title||'SQL',activeId:()=>active};
 }};
