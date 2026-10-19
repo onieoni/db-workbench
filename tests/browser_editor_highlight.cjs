@@ -11,6 +11,8 @@ assert.deepEqual(await spans('tk-comment'),['-- 메모','/* x */']);assert.deepE
 assert.deepEqual(await spans('tk-string'),["'a;b'"]);assert.deepEqual(await spans('tk-ident'),['`customer`']);assert.deepEqual(await spans('tk-number'),['12']);
 assert.equal(await layer.innerText(),await editor.inputValue(),'the layer shows exactly the editor text');
 assert.equal(await editor.evaluate(e=>getComputedStyle(e).color),'rgba(0, 0, 0, 0)','editor text itself is transparent');
+// WebKit (the macOS app) lays textarea lines out at whole pixels; a fractional line height drifts from the layer.
+{const [a,b]=await Promise.all([editor,layer].map(l=>l.evaluate(e=>getComputedStyle(e).lineHeight)));assert.equal(a,b);assert.match(a,/^\d+px$/,'whole-pixel line height: '+a);}
 // Long text: only visible lines are drawn and the layer follows scrolling.
 await editor.fill(Array.from({length:400},(_,i)=>'SELECT '+i+' AS line_'+i).join('\n'));await editor.evaluate(e=>{e.scrollTop=200*20.8;e.dispatchEvent(new Event('scroll'));});await frame();
 const drawn=await layer.innerText();assert(drawn.split('\n').length<40,'only visible lines are drawn');assert.match(drawn,/SELECT 200 AS line_200/);

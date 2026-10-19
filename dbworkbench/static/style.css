@@ -536,3 +536,6 @@ main>header .eyebrow{display:none}
 .request-card .sql-completion{z-index:70;max-width:none}
 /* A thin gap under the results and side panel (the query tab otherwise zeroes main's bottom padding). */
 @media (min-width:901px) and (min-height:560px){main:has(#workspace:not([hidden]) #tab-query:not([hidden])),main{padding-bottom:16px}}
+/* WebKit lays textarea lines out at whole pixels (13px × 1.6 = 20.8px became 20px) while the color layer kept
+   20.8px, so text drifted further from its colors on every line. A whole-pixel line height keeps both identical. */
+.request-card .editor-wrap #request-input,.request-card .editor-wrap .editor-highlight{line-height:21px}
