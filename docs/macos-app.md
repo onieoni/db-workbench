@@ -6,7 +6,7 @@
 
 - DMG를 열고 `DB Workbench.app`을 Applications 폴더에 복사한다. 디스크 이미지를 추출한 뒤 복사한 앱을 실행한다.
 - 2026-10-12 로컬 산출물은 Apple Silicon, macOS 26 이상이다. macOS 26.6.2에서 확인했다. `Info.plist`의 최소 버전은 내장 Mach-O 파일의 실제 배포 대상 중 가장 높은 값이다. 이전 macOS·Intel 지원은 호환 Python/라이브러리로 별도 빌드·검증해야 한다.
-- 릴리스(0.4.0부터)는 고정된 **자체 서명 코드 서명 인증서** "DB Workbench Code Signing"으로 앱·백엔드(`Resources/backend/db-workbench-server`)·업데이트 도우미를 서명한다. 빌드마다 서명 요구 조건(식별자 + 인증서)이 같아서, macOS 키체인이 저장된 DB 비밀번호에 준 "항상 허용"을 업데이트 후에도 유지한다. 키체인을 읽는 프로세스는 백엔드라서 백엔드에도 고정 식별자 `com.onieoni.dbworkbench.backend`로 서명한다. 처음 이 서명으로 바뀐 버전에서는 기존 항목에 대해 한 번 더 허용해야 할 수 있다.
+- 릴리스(0.4.0부터)는 고정된 **자체 서명 코드 서명 인증서** "DB Workbench Code Signing"으로 앱·백엔드(`Resources/backend/db-workbench-server`)·업데이트 도우미를 서명한다. 키체인을 읽는 프로세스는 백엔드라서 백엔드에도 고정 식별자 `com.onieoni.dbworkbench.backend`로 서명한다. 빌드마다 서명 요구 조건(식별자 + 인증서)은 같지만, 이 인증서에는 Apple Team ID가 없다. macOS는 Team ID가 없는 앱이 만든 키체인 항목을 빌드 해시(`cdhash`) 단위로 묶기 때문에, **업데이트할 때마다 저장된 DB 비밀번호를 처음 읽을 때 Mac 암호를 한 번 묻는다.** 입력하면 그 버전에서는 다시 묻지 않는다. 묻지 않게 하려면 Apple Developer ID 서명(Team ID)이 필요하며, 2026-10-19 이 방식(업데이트 후 한 번 입력)을 유지하기로 했다. `/usr/bin/security`로 바꾸면 묻지 않지만 같은 사용자의 다른 프로그램도 확인 없이 읽을 수 있어 쓰지 않는다.
   - 인증서 비밀 키(.p12)와 암호는 만든 사람의 `~/.db-workbench-signing/`(본인만 읽기)과 GitHub 저장소 비밀값 `DBW_CODESIGN_P12`, `DBW_CODESIGN_P12_PASSWORD`에만 있다. 저장소·앱 데이터에는 넣지 않는다. 비밀값이 없으면 릴리스 빌드는 이전처럼 ad-hoc 서명으로 진행한다.
   - 인증서를 바꾸면 서명 신원이 바뀌어 사용자에게 키체인 허용을 다시 묻는다. 만료(2036-10) 전에는 교체하지 않는다.
   - 로컬 빌드에서 같은 서명을 쓰려면 .p12를 임시 키체인에 가져와 검색 목록에 잠시 추가한 뒤 `DBW_CODESIGN_IDENTITY`(인증서 SHA-1 또는 이름)와 `DBW_CODESIGN_KEYCHAIN`을 지정해 `tools/build_macos.py`를 실행한다. 지정하지 않으면 ad-hoc 서명이다.

@@ -39,9 +39,9 @@ BUNDLE_ID = 'com.onieoni.dbworkbench'
 def codesign_args(identity=None, keychain=None):
     """codesign flags for a fixed identity (DBW_CODESIGN_IDENTITY: certificate name or SHA-1), else ad-hoc.
 
-    A fixed self-signed certificate gives every build the same designated requirement
-    (identifier + certificate leaf), so macOS Keychain keeps the user's "Always Allow" across updates;
-    ad-hoc signatures change with every build. The certificate does not make the app trusted by Gatekeeper.
+    A fixed self-signed certificate gives every build the same designated requirement (identifier +
+    certificate leaf). It has no Apple Team ID, so Keychain items stay bound to the build hash and macOS asks
+    once per update; only Developer ID signing avoids that. It does not make the app trusted by Gatekeeper.
     """
     identity = identity if identity is not None else os.environ.get('DBW_CODESIGN_IDENTITY', '').strip()
     keychain = keychain if keychain is not None else os.environ.get('DBW_CODESIGN_KEYCHAIN', '').strip()
