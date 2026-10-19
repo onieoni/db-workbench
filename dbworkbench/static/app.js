@@ -5,15 +5,6 @@ const expandedBranches=new Map();
 const explorerCache=new Map(),explorerLoads=new Map(),explorerErrors=new Map();
 const completion=EditorCompletion.attach($('request-input'),$('sql-completion'),$('sql-suggestions'));
 let completionSchema=null,completionConnection=null,completionDialect=null;
-// Runs on every keystroke: resetting the height to 'auto' relayouts the whole page (slow with a large result grid),
-// so do it only when text got shorter; growing just reads scrollHeight. Unchanged heights write nothing.
-let requestInputLength=0;
-function resizeRequestInput(){
-  const editor=$('request-input');if(!editor.getClientRects().length)return;
-  if(editor.value.length<requestInputLength||!editor.style.height)editor.style.height='auto';requestInputLength=editor.value.length;
-  const height=Math.min(280,Math.max(52,editor.scrollHeight)),px=height+'px';  // two lines when empty; grows with the SQL
-  if(editor.style.height!==px)editor.style.height=px;const overflow=editor.scrollHeight>height?'auto':'hidden';if(editor.style.overflowY!==overflow)editor.style.overflowY=overflow;
-}
 const memoryPanel=MemoryPanel.attach({api,onNotice:notice,thread:requestId=>knowledgeThread(requestId),threadOpened:()=>refreshDetail(),onClarify:async requestId=>{const cid=state.active,version=selectionVersion,revision=state.detail?.connection.revision;await refreshDetail();if(cid!==state.active||version!==selectionVersion||revision!==state.detail?.connection.revision)return;switchToQuery();conversation.follow({contextRequestId:requestId,viewContext:null});notice('오른쪽 대화에서 확인 질문에 답해주세요. 답변으로 정리된 기억은 다시 승인한 뒤 사용합니다.');document.querySelectorAll('[data-memory-request]').forEach(el=>memoryPanel.renderRequest(el.dataset.memoryRequest,el));},isBlocked:()=>state.busy||state.loadingConnection,onSnapshot:(cid,snapshot)=>{if(state.detail?.connection.id===cid)state.detail.memory=snapshot;}});
 // Collapsible side areas: the explorer folds to a thin rail on the left; conversation/history open from a rail on the
 // right and stay closed until wanted (an AI follow-up question opens them). Both states are saved in app preferences.
@@ -33,8 +24,9 @@ const panels=(()=>{
   return {setSide,setExplorer,side:()=>side,last:()=>last,
     restore(prefs){setExplorer(prefs?.explorerCollapsed===true,false);setSide(prefs?.sidePanel||null,false);}};
 })();
+const sheets=Worksheets.attach({input:$('request-input'),strip:$('worksheet-tabs'),notice:(m,e)=>notice(m,e),save:(cid,body)=>api('/connections/'+encodeURIComponent(cid)+'/worksheets',body)});
 const conversation=ConversationPanel.attach({
-  onLayout:resizeRequestInput,
+  onLayout:()=>{},
   onShow:mode=>{if(panels.side()!==mode)panels.setSide(mode);},
   onResult:id=>{if(state.busy||state.loadingConnection)return;const _rt=state.resultTabs.find(t=>t.id===id);if(_rt&&_rt.connectionId!==state.active)return;state.activeResultId=id;renderResultTabs();},
   onNew:()=>startFreshQuestion()
@@ -56,12 +48,10 @@ function renderMainContext(){
 }
 function startFreshQuestion(){
   if(state.busy||state.loadingConnection)return;
-  mainFresh=true;conversation.reset();renderMainContext();$('request-input').value='';resizeRequestInput();$('request-input').focus();
+  mainFresh=true;conversation.reset();renderMainContext();$('request-input').focus();
 }
 $('main-new-question').onclick=startFreshQuestion;
 $('main-use-result').onclick=()=>{if(state.busy||state.loadingConnection)return;mainFresh=false;renderMainContext();$('request-input').focus();};
-let composerWidth=0;
-new ResizeObserver(entries=>{const width=entries[0].contentRect.width;if(width&&width!==composerWidth){composerWidth=width;resizeRequestInput();}}).observe($('request-form'));
 // Sticky only pins when content is taller than the screen, so the query column is stretched to the viewport and the composer sits at its bottom.
 // Default result height ends just above the composer so its resize grip stays reachable; a user drag sets an inline height and wins.
 // One-screen layout (desktop): CSS flex sizes the grid, so clear the measured heights used by the scrolling layout.
@@ -80,11 +70,11 @@ function syncCompletion(){
   completion.setIndex(SqlCompletion.buildIndex({connection:c||{},schema:schema||{},dialectProfile:state.detail?.dialect}));
   $('completion-status').textContent=(state.detail?.dialect?.blockingReason?'자동완성 중지 · SQL 모드 호환 확인 필요 · ':(c?.engine==='postgres'?'PostgreSQL':'MariaDB')+' 문법 · '+(state.detail?.dialect?.runtimeStatus==='collected'?'설정 확인됨':'설정 미확인')+' · ')+tables.length+'개 테이블 · Ctrl + Space로 추천'+(!schema?.collectedAt&&hasScopes()?' · 탐색기에서 테이블을 갱신하세요.':'');
 }
+// History, generated SQL and templates go into the editor as a new block at the end of the tab; nothing runs.
 function loadEditor(text){
   if(state.busy||state.loadingConnection)return;
-  completion.close();$('request-input').value=text;state.preview=null;$('input-choice').hidden=true;
-  state.selectedTable=null;renderSchema();switchToQuery();applyPermissions();$('request-input').focus();
-  $('request-input').setSelectionRange(text.length,text.length);resizeRequestInput();
+  completion.close();state.preview=null;$('input-choice').hidden=true;
+  state.selectedTable=null;renderSchema();switchToQuery();applyPermissions();sheets.insertBlock(text);
 }
 const hasScopes=()=>Boolean(state.detail?.connection?.allowedSchemas?.length);
 const envNames = {development:'개발',staging:'스테이징',production:'운영'};
@@ -107,7 +97,7 @@ function disconnectConnection(){
   if(state.busy||state.loadingConnection||!state.active)return;
   for(const tab of state.resultTabs)if(tab.connectionId===state.active&&!discardGridPrompt(tab))return;
   selectionVersion++;const name=state.detail?.connection?.name||'';
-  state.active=null;state.detail=null;state.preview=null;state.selectedTable=null;
+  sheets.detach();state.active=null;state.detail=null;state.preview=null;state.selectedTable=null;
   $('workspace').hidden=true;$('welcome').hidden=false;$('connection-title').textContent='데이터와 대화를 시작하세요';$('connection-meta').textContent='회사와 프로젝트별로 연결을 관리합니다.';
   renderConnections();applyPermissions();notice(name+' 연결을 해제했습니다. 저장한 비밀번호와 열린 결과 탭은 유지됩니다.');
 }
@@ -143,7 +133,7 @@ async function selectConnection(id){
   try{
     notice('연결 정보를 불러오는 중…');const detail=await api('/connections/'+encodeURIComponent(id));
     if(version!==selectionVersion)return;
-    state.active=id;state.detail=detail;renderConnections();renderDetail();notice('');
+    state.active=id;state.detail=detail;sheets.load(id,detail.worksheets);renderConnections();renderDetail();notice('');
     if(hasScopes()&&!detail.schema?.collectedAt){
       notice('자동완성을 위해 테이블·컬럼 정보를 수집하는 중…');
       try{
@@ -156,7 +146,7 @@ async function selectConnection(id){
   }catch(err){if(version===selectionVersion)notice(err.message,true);}
   finally{if(version===selectionVersion){state.loadingConnection=false;renderConnections();applyPermissions();}}
 }
-function renderDetail(){requestProgressGeneration++;clearTimeout(requestProgressPoll);clearInterval(requestProgressTimer);clearTimeout(requestProgressDismiss);requestProgressTimer=null;$('request-progress').hidden=true;const d=state.detail,c=d.connection;$('welcome').hidden=true;$('workspace').hidden=false;$('connection-title').textContent=c.name;$('connection-meta').replaceChildren(node('span',envNames[c.environment]||c.environment,'badge '+c.environment),document.createTextNode('  '+(c.engine==='postgres'?'PostgreSQL':'MariaDB')+'  ·  '+c.host+':'+c.port+' / '+(c.database||'기본 DB 미지정')));$('write-status').textContent=c.allowWrites?'변경 허용 · 적용 전 확인':'읽기 전용';$('request-input').value='';resizeRequestInput();state.selectedTable=null;const _dc=c.id,_dr=c.revision;for(const tab of state.resultTabs){if(tab.connectionId===_dc&&tab.connectionRevision!==_dr&&tab.response?.result?.edit){delete tab.response.result.edit;tab.editStale=true;}}state.activeResultId=[...state.resultTabs].reverse().find(t=>t.connectionId===_dc)?.id||null;resetOutput();renderResultTabs();$('table-sidebar').hidden=false;renderRequestHistory();renderAnalysis(true);renderSchema();renderSources();renderNotes();renderHistory();syncConversation();applyPermissions();}
+function renderDetail(){requestProgressGeneration++;clearTimeout(requestProgressPoll);clearInterval(requestProgressTimer);clearTimeout(requestProgressDismiss);requestProgressTimer=null;$('request-progress').hidden=true;const d=state.detail,c=d.connection;$('welcome').hidden=true;$('workspace').hidden=false;$('connection-title').textContent=c.name;$('connection-meta').replaceChildren(node('span',envNames[c.environment]||c.environment,'badge '+c.environment),document.createTextNode('  '+(c.engine==='postgres'?'PostgreSQL':'MariaDB')+'  ·  '+c.host+':'+c.port+' / '+(c.database||'기본 DB 미지정')));$('write-status').textContent=c.allowWrites?'변경 허용 · 적용 전 확인':'읽기 전용';state.selectedTable=null;const _dc=c.id,_dr=c.revision;for(const tab of state.resultTabs){if(tab.connectionId===_dc&&tab.connectionRevision!==_dr&&tab.response?.result?.edit){delete tab.response.result.edit;tab.editStale=true;}}state.activeResultId=[...state.resultTabs].reverse().find(t=>t.connectionId===_dc)?.id||null;resetOutput();renderResultTabs();$('table-sidebar').hidden=false;renderRequestHistory();renderAnalysis(true);renderSchema();renderSources();renderNotes();renderHistory();syncConversation();applyPermissions();}
 function renderTable(target,data,tab=null){
   target.gridFinish?.();target.gridUpdate=null;target.gridFinish=null;
   if(tab&&data.rows?.length){ResultGrid.render(target,data,tab,{sort:sortable(tab)?column=>sortResult(tab,column):null,filterValue:sortable(tab)&&!data.explain?(column,value,exclude)=>filterByValue(tab,data,column,value,exclude):null,references:data.source?row=>referenceItems(tab,data,row):null,record:r=>showRecord(tab,r),canEdit:()=>tab.connectionId===state.active&&tab.connectionRevision===state.detail?.connection.revision&&state.detail?.connection.allowWrites&&!tab.editStale,blocked:()=>state.busy||state.loadingConnection,notice,preview:previewGrid});return;}
@@ -465,9 +455,8 @@ async function useTableConnection(connectionId){if(state.busy||state.loadingConn
 // Templates only fill the input; nothing runs until the user presses 실행.
 async function fillTableSql(connectionId,kind,sql){
   if(!await useTableConnection(connectionId))return;const input=$('request-input');
-  if(input.value.trim()&&input.value!==sql&&!window.confirm('입력창의 내용을 생성한 '+kind+' 문으로 바꿀까요?'))return;
-  input.value=sql;resizeRequestInput();input.focus();input.setSelectionRange(sql.length,sql.length);
-  notice(kind+' 문을 입력창에 넣었습니다. 아직 실행하지 않았습니다.'+(kind==='SELECT'?'':' ? 자리를 실제 값으로 바꾼 뒤 실행하세요.'));
+  sheets.insertBlock(sql);
+  notice(kind+' 문을 편집기 끝에 넣었습니다. 아직 실행하지 않았습니다.'+(kind==='SELECT'?'':' ? 자리를 실제 값으로 바꾼 뒤 실행하세요.'));
 }
 // Schema compare: the server diffs the stored snapshots of two scopes (or this scope's previous collection).
 let compareSource=null;
@@ -532,9 +521,8 @@ $('structure-name').oninput=()=>{structure.draft.name=$('structure-name').value;
 $('structure-add-column').onclick=()=>{structure.draft.columns.push({original:null,name:'',type:'',nullable:true,default:'',comment:'',drop:false});renderStructure();const inputs=$('structure-columns').querySelectorAll('tbody tr:last-child input');inputs[0]?.focus();};
 $('structure-add-index').onclick=()=>{structure.draft.indexes.push({original:null,name:'',columns:[],unique:false,drop:false});renderStructure();$('structure-indexes').querySelector('tbody tr:last-child input')?.focus();};
 $('structure-preview').onclick=()=>{
-  const r=updateStructureSql();if(r.errors.length||!r.statements.length)return;const sql=r.statements.join(';\n')+(r.statements.length>1?';':''),input=$('request-input');
-  if(input.value.trim()&&input.value!==sql&&!window.confirm('입력창의 내용을 생성한 구조 변경 SQL로 바꿀까요?'))return;
-  $('structure-dialog').close();input.value=sql;resizeRequestInput();$('run-request').click();
+  const r=updateStructureSql();if(r.errors.length||!r.statements.length)return;const sql=r.statements.join(';\n')+(r.statements.length>1?';':'');
+  $('structure-dialog').close();sheets.insertBlock(sql);submitRequest('sql',false,sql);
 };
 // COUNT(*) goes through the normal validated read path (read-only session, timeout, audit).
 async function countTableRows(connectionId,table,sql){
@@ -774,21 +762,25 @@ $('export-download').onclick=()=>{
   const url=URL.createObjectURL(new Blob([output.script],{type:'application/sql;charset=utf-8'}));
   const link=document.createElement('a');link.href=url;link.download=output.filename||'db-workbench-export.sql';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
-// Replace the composer text as one edit so ⌘/Ctrl+Z restores the original.
-function replaceInput(text){const input=$('request-input');input.focus();input.select();if(!document.execCommand('insertText',false,text))input.value=text;resizeRequestInput();}
+// The selection, or else the statement under the cursor, in the active editor tab.
+function currentStatement(){const input=$('request-input');return SqlCompletion.statementAt(state.detail?.connection?.engine||'mariadb',input.value,input.selectionStart,input.selectionEnd);}
+const lineOf=(text,index)=>text.slice(0,index).split('\n').length;
+function markRun(statement){const text=$('request-input').value,a=lineOf(text,statement.from),b=lineOf(text,statement.to);$('editor-run-info').textContent=(statement.selection?'선택 영역':'문장')+' 실행: '+(a===b?a+'행':a+'–'+b+'행')+' · '+sheets.title();}
+// Replace a range of the editor as one edit so ⌘/Ctrl+Z restores the original.
+function replaceRange(from,to,text){const input=$('request-input');input.focus();input.setSelectionRange(from,to);if(!document.execCommand('insertText',false,text))input.setRangeText(text,from,to,'end');sheets.changed();}
 // Formatting only: the server pretty-prints in the connection's dialect and never validates or runs the SQL.
 $('format-request').onclick=async()=>{
-  const input=$('request-input'),sql=input.value;if(state.busy||state.loadingConnection||!state.active)return;
-  if(!sql.trim()){notice('정렬할 SQL을 입력하세요.',true);return;}
-  try{const r=await api(route('/format'),{sql});if(input.value!==sql)return;if(r.sql===sql){notice('이미 정렬된 SQL입니다.');return;}
-    replaceInput(r.sql);notice('SQL을 정렬했습니다. 실행하지 않았습니다. ⌘ / Ctrl + Z로 되돌릴 수 있습니다.');}
+  const input=$('request-input'),statement=currentStatement();if(state.busy||state.loadingConnection||!state.active)return;
+  if(!statement){notice('정렬할 SQL에 커서를 두거나 선택하세요.',true);return;}const before=input.value;
+  try{const r=await api(route('/format'),{sql:statement.text});if(input.value!==before)return;if(r.sql===statement.text){notice('이미 정렬된 SQL입니다.');return;}
+    replaceRange(statement.from,statement.to,r.sql);notice('SQL을 정렬했습니다. 실행하지 않았습니다. ⌘ / Ctrl + Z로 되돌릴 수 있습니다.');}
   catch(error){notice(error.message,true);}
 };
 $('request-input').addEventListener('keydown',e=>{if(!e.isComposing&&(e.metaKey||e.ctrlKey)&&e.shiftKey&&e.key.toLowerCase()==='f'){e.preventDefault();$('format-request').click();}});
 $('save-sql').onclick=()=>{
-  const sql=$('request-input').value;if(!sql.trim()){notice('저장할 SQL을 입력하세요.',true);return;}
-  const url=URL.createObjectURL(new Blob([sql.endsWith('\n')?sql:sql+'\n'],{type:'application/sql;charset=utf-8'})),link=document.createElement('a'),stamp=new Date().toISOString().slice(0,19).replace(/[-:T]/g,'');
-  link.href=url;link.download='db-workbench-'+stamp+'.sql';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);notice('입력한 내용을 .sql 파일로 저장했습니다.');
+  const sql=$('request-input').value;if(!sql.trim()){notice('저장할 내용이 없습니다.',true);return;}
+  const url=URL.createObjectURL(new Blob([sql.endsWith('\n')?sql:sql+'\n'],{type:'application/sql;charset=utf-8'})),link=document.createElement('a'),name=sheets.title().replace(/[\\/:*?"<>|]+/g,'_');
+  link.href=url;link.download=(/\.sql$/i.test(name)?name:name+'.sql');link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);notice('“'+sheets.title()+'” 탭을 .sql 파일로 저장했습니다.');
 };
 // Cancel bypasses the server's connection lock; the running read then fails with a cancellation message.
 $('cancel-query').onclick=async()=>{
@@ -798,8 +790,8 @@ $('cancel-query').onclick=async()=>{
 };
 // EXPLAIN without ANALYZE: the server validates the SQL like a read and returns the optimizer plan in a new tab.
 $('explain-request').onclick=()=>{
-  const sql=$('request-input').value.trim();if(state.busy||state.loadingConnection)return;
-  if(!sql){notice('실행 계획을 볼 조회 SQL을 입력하세요.',true);return;}if(!hasScopes()){notice('탐색기에서 조회할 DB 또는 스키마를 먼저 선택하세요.',true);return;}
+  const statement=currentStatement(),sql=statement?.text||'';if(state.busy||state.loadingConnection)return;
+  if(!sql){notice('실행 계획을 볼 조회 SQL에 커서를 두거나 선택하세요.',true);return;}markRun(statement);if(!hasScopes()){notice('탐색기에서 조회할 DB 또는 스키마를 먼저 선택하세요.',true);return;}
   return busy($('explain-request'),'실행 계획을 확인하는 중… 조회는 실행하지 않습니다.',async()=>{
     resetOutput();switchToQuery();const tab=newResultTab(sql);tab.scriptLabel='실행 계획 '+tab.number;tab.title=tab.scriptLabel;
     try{
@@ -848,7 +840,9 @@ $('open-sql-file').onclick=()=>{if(state.busy||state.loadingConnection)return;if
 $('sql-file-input').onchange=async()=>{
   const file=$('sql-file-input').files[0];if(!file)return;
   if(file.size>2*1024*1024){notice('SQL 파일은 2MB까지 실행할 수 있습니다.',true);return;}
-  const sql=await file.text();
+  const sql=await file.text();$('sql-file-input').value='';
+  // Files that fit a tab open for editing; larger ones run directly as before (preview before any write).
+  if(sql.length<=200000){if(sheets.add(file.name.replace(/\.sql$/i,''),sql))notice(file.name+'을 새 편집기 탭으로 열었습니다. 아직 실행하지 않았습니다.');return;}
   return performRequest($('open-sql-file'),'script-file',{input:'[SQL 파일] '+file.name,sql,filename:file.name,inputType:'sql',connectionRevision:state.detail.connection.revision});
 };
 $('page-next').onclick=()=>pageResult(1);$('page-prev').onclick=()=>pageResult(-1);
@@ -902,9 +896,7 @@ async function performRequest(button,action,payload){
         if(response.preview)showPreview(response.preview);
         notice(response.historyWarning||(response.preview?'변경 미리보기입니다. 아직 적용하지 않았습니다.':'대화에 답변이 도착했습니다.'));
       }
-      if(response.inputType==='natural'&&(button.id==='run-conversation'||!response.result)){
-        const editor=button.id==='run-conversation'?$('conversation-input'):$('request-input');editor.value='';resizeRequestInput();
-      }
+      if(response.inputType==='natural'&&button.id==='run-conversation')$('conversation-input').value='';
       conversation.received(response);
     }catch(error){endRequestProgress('요청을 완료하지 못했습니다. 오류 안내를 확인해 주세요.',true);conversation.end();conversation.fail(input,error.message);throw error;}
     finally{try{await refreshDetail();}catch(error){notice('대화와 히스토리를 갱신하지 못했습니다: '+error.message,true);}}
@@ -933,13 +925,14 @@ function presentExistingExport(input,side){
   }else if(!mainFresh)tab=activeResult();
   if(tab&&!tab.response?.export){if(!text.includes('INSERT'))return false;tab=null;}
   const error=validExportTab(tab)?null:'참조할 INSERT 결과가 없거나 대상이 변경되었습니다. 사용할 INSERT 결과에서 “이 결과로 이어서 질문”을 선택하세요.';
-  conversation.presentExport(input,error?null:tab.id,error);if(!side){$('request-input').value='';resizeRequestInput();}
+  conversation.presentExport(input,error?null:tab.id,error);
   notice(error||'기존 INSERT 원문을 표시했습니다. 새 조회나 AI 호출은 하지 않았습니다.',Boolean(error));return true;
 }
-function submitRequest(inputType='auto',side=false){
+function submitRequest(inputType='auto',side=false,text=null){
   if(state.busy||state.loadingConnection)return;
   if(!hasScopes()){notice('탐색기에서 조회할 DB 또는 스키마를 먼저 선택하세요.',true);return;}
-  const input=$(side?'conversation-input':'request-input').value;
+  let input=side?$('conversation-input').value:text;
+  if(input===null){const statement=currentStatement();if(!statement){notice('실행할 문장이 없습니다. 커서를 문장 안에 두거나 실행할 부분을 선택하세요.',true);return;}input=statement.text;markRun(statement);}
   if(inputType!=='sql'&&presentExistingExport(input,side))return;
   const context=side?conversation.context:{contextRequestId:null,viewContext:inputType!=='sql'&&!mainFresh?currentView():null};
   state.selectedTable=null;renderSchema();
@@ -1062,16 +1055,28 @@ $('conversation-input').addEventListener('keydown',event=>{if(!event.isComposing
 $('request-form').onsubmit=event=>{event.preventDefault();submitRequest();};
 $('request-input').addEventListener('keydown',event=>{const input=$('request-input'),ghost=input.dataset.ghost;if(event.defaultPrevented||event.isComposing||!ghost||input.value||!((event.key==='Tab'&&!event.shiftKey)||event.key==='ArrowRight'))return;event.preventDefault();input.value=ghost;input.setSelectionRange(ghost.length,ghost.length);input.dispatchEvent(new Event('input'));});
 // Typing only invalidates an old preview; the full applyPermissions() (which repaints the result grid) is not needed.
-$('request-input').addEventListener('input',()=>{resizeRequestInput();if(state.preview){state.preview=null;$('confirm-write').disabled=true;}$('input-choice').hidden=true;});
-$('request-input').addEventListener('keydown',event=>{if(!completion.composing&&!event.isComposing&&event.keyCode!==229&&!event.defaultPrevented&&event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();submitRequest();}});
+// Whole tab as one script (reads run, writes preview together); larger tabs go through the .sql file path.
+function runScript(){
+  if(state.busy||state.loadingConnection)return;const text=$('request-input').value;
+  // Same statement boundaries as ⌘/Ctrl+Enter (`;` or a blank line), sent as one `;`-separated script.
+  const sql=SqlCompletion.statementRanges(state.detail?.connection?.engine||'mariadb',text).map(r=>text.slice(r.from,r.to)).join(';\n');if(!sql){notice('실행할 내용이 없습니다.',true);return;}
+  $('editor-run-info').textContent='전체 실행: '+sheets.title();
+  if(sql.length<=20000)return submitRequest('sql',false,sql);
+  return performRequest($('run-script'),'script-file',{input:'[편집기 탭] '+sheets.title(),sql,filename:sheets.title()+'.sql',inputType:'sql',connectionRevision:state.detail.connection.revision});
+}
+$('run-script').onclick=runScript;
+$('request-input').addEventListener('input',()=>{sheets.changed();if(state.preview){state.preview=null;$('confirm-write').disabled=true;}$('input-choice').hidden=true;});
+$('request-input').addEventListener('keydown',event=>{if(!completion.composing&&!event.isComposing&&event.keyCode!==229&&!event.defaultPrevented&&event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();if(event.altKey)runScript();else submitRequest();}});
+// Tab inserts two spaces in the editor (completion and ghost text handle Tab first when they are open).
+$('request-input').addEventListener('keydown',event=>{if(event.defaultPrevented||event.isComposing||event.key!=='Tab'||event.shiftKey||event.metaKey||event.ctrlKey||event.altKey)return;event.preventDefault();document.execCommand('insertText',false,'  ');});
 $('choose-sql').onclick=()=>submitRequest('sql');$('choose-natural').onclick=()=>submitRequest('natural');
 $('edit-generated').onclick=()=>loadEditor(state.generatedSql);
-$('refresh-table').onclick=async()=>{const tab=activeResult();if(!tab?.table||state.busy||state.loadingConnection)return;if(!discardGridPrompt(tab))return;if(tab.connectionId!==state.active){await selectConnection(tab.connectionId);if(state.active!==tab.connectionId||state.activeResultId!==tab.id)return;}tab.connectionRevision=state.detail.connection.revision;tab.connectionName=state.detail.connection.name;tab.editStale=false;tab.grid?.discard();state.preview=null;state.previewCell=null;if(tab.response?.result?.edit)delete tab.response.result.edit;state.selectedTable=tab.table;renderSchema();await busy($('refresh-table'),'테이블의 처음 100행을 읽는 중…',async()=>{tab.status='loading';renderResultTabs();try{const response=await api(route('/browse'),{schema:tab.table.schema,table:tab.table.name});$('request-input').value=response.sql;resizeRequestInput();tab.input=response.sql;displayResponse(response,tab);conversation.received(response);}catch(error){tab.status='error';tab.error=error.message;renderResultTabs();throw error;}finally{try{await refreshDetail();}catch(error){notice('히스토리를 갱신하지 못했습니다: '+error.message,true);}}});};
+$('refresh-table').onclick=async()=>{const tab=activeResult();if(!tab?.table||state.busy||state.loadingConnection)return;if(!discardGridPrompt(tab))return;if(tab.connectionId!==state.active){await selectConnection(tab.connectionId);if(state.active!==tab.connectionId||state.activeResultId!==tab.id)return;}tab.connectionRevision=state.detail.connection.revision;tab.connectionName=state.detail.connection.name;tab.editStale=false;tab.grid?.discard();state.preview=null;state.previewCell=null;if(tab.response?.result?.edit)delete tab.response.result.edit;state.selectedTable=tab.table;renderSchema();await busy($('refresh-table'),'테이블의 처음 100행을 읽는 중…',async()=>{tab.status='loading';renderResultTabs();try{const response=await api(route('/browse'),{schema:tab.table.schema,table:tab.table.name});$('request-input').value=response.sql;tab.input=response.sql;displayResponse(response,tab);conversation.received(response);}catch(error){tab.status='error';tab.error=error.message;renderResultTabs();throw error;}finally{try{await refreshDetail();}catch(error){notice('히스토리를 갱신하지 못했습니다: '+error.message,true);}}});};
 $('refresh-requests').onclick=()=>busy($('refresh-requests'),'히스토리를 가져오는 중…',async()=>{await refreshDetail();notice('히스토리를 갱신했습니다.');});
 $('revoke-knowledge-lookup').onclick=async()=>{await revokeKnowledgeLookup();$('knowledge-lookup-setting').hidden=Boolean(!state.detail?.knowledgeLookup?.always);};
 $('add-connection').onclick=$('welcome-add').onclick=()=>openConnection();
 for(const button of document.querySelectorAll('[data-close]'))button.onclick=()=>{$(button.dataset.close).close();if(button.dataset.close==='preview-dialog'){state.preview=null;applyPermissions();}};
-for(const button of document.querySelectorAll('[data-tab]'))button.onclick=()=>{for(const b of document.querySelectorAll('[data-tab]'))b.classList.toggle('active',b===button);for(const panel of document.querySelectorAll('.tab-panel'))panel.hidden=panel.id!=='tab-'+button.dataset.tab;resizeRequestInput();};
+for(const button of document.querySelectorAll('[data-tab]'))button.onclick=()=>{for(const b of document.querySelectorAll('[data-tab]'))b.classList.toggle('active',b===button);for(const panel of document.querySelectorAll('.tab-panel'))panel.hidden=panel.id!=='tab-'+button.dataset.tab;};
 function updateEngineFields(){
   const f=$('connection-form'),postgres=f.elements.engine.value==='postgres';
   f.elements.database.required=postgres;
@@ -1188,6 +1193,14 @@ function paintThread(requestId){
 }
 async function revokeKnowledgeLookup(){try{await api(route('/knowledge-lookup-permission'),{always:false});await refreshDetail();notice('읽기 조회 자동 허용을 해제했습니다.');}catch(err){notice(err.message,true);}}
 // Explorer width is stored in the app data folder: the desktop app uses a new port (origin) each launch, so localStorage would not survive.
+// Editor height: drag the bar under the editor or use ↑ ↓; saved as a layout preference.
+const editorHeight=(()=>{const handle=$('editor-splitter'),column=document.querySelector('.query-column'),min=96,max=()=>Math.max(min,Math.min(1200,window.innerHeight-260));
+  const apply=(h,save)=>{h=Math.round(Math.max(min,Math.min(max(),h)));column.style.setProperty('--editor-height',h+'px');handle.setAttribute('aria-valuenow',String(h));if(save)api('/preferences',{editorHeight:h}).catch(err=>notice('편집기 높이를 저장하지 못했습니다: '+err.message,true));};
+  const height=()=>$('request-input').getBoundingClientRect().height;let drag=null;
+  handle.onpointerdown=e=>{if(e.button!==0)return;drag={y:e.clientY,h:height()};handle.setPointerCapture(e.pointerId);e.preventDefault();};
+  handle.onpointermove=e=>{if(drag)apply(drag.h+e.clientY-drag.y,false);};handle.onpointerup=e=>{if(!drag)return;apply(drag.h+e.clientY-drag.y,true);drag=null;};
+  handle.onkeydown=e=>{if(!['ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();apply(height()+(e.key==='ArrowDown'?24:-24),true);};
+  return {restore(prefs){if(prefs?.editorHeight)apply(prefs.editorHeight,false);}};})();
 const sidebarWidth=(()=>{const handle=$('sidebar-resize'),min=220,max=()=>Math.max(min,Math.min(640,Math.floor(window.innerWidth*.5)));
   const apply=(w,save)=>{w=Math.round(Math.max(min,Math.min(max(),w)));document.documentElement.style.setProperty('--sidebar-width',w+'px');handle.setAttribute('aria-valuenow',String(w));if(save)api('/preferences',{sidebarWidth:w}).catch(err=>notice('탐색기 너비를 저장하지 못했습니다: '+err.message,true));};
   let drag=null;handle.onpointerdown=e=>{if(e.button!==0)return;drag={x:e.clientX,w:handle.parentElement.getBoundingClientRect().width};handle.setPointerCapture(e.pointerId);e.preventDefault();};
@@ -1200,4 +1213,4 @@ for(const name of ['conversation','history'])$('rail-'+name).onclick=()=>{if(pan
 $('explorer-collapse').onclick=()=>{panels.setExplorer(true);$('explorer-expand').focus();};
 $('explorer-expand').onclick=()=>{panels.setExplorer(false);$('explorer-collapse').focus();};
 document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='b'&&!document.querySelector('dialog[open]')){e.preventDefault();const collapsed=!document.querySelector('.shell').classList.contains('explorer-collapsed');panels.setExplorer(collapsed);}});
-(async()=>{try{await loadState();sidebarWidth.restore(state.preferences);panels.restore(state.preferences);}catch(err){notice('앱을 불러오지 못했습니다: '+err.message,true);}finally{document.documentElement.dataset.loaded='true';}})();
+(async()=>{try{await loadState();sidebarWidth.restore(state.preferences);editorHeight.restore(state.preferences);panels.restore(state.preferences);}catch(err){notice('앱을 불러오지 못했습니다: '+err.message,true);}finally{document.documentElement.dataset.loaded='true';}})();

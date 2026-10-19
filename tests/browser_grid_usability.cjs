@@ -13,11 +13,11 @@ assert.equal(await page.locator('#grid-expand-dialog').isVisible(),true,'read-on
 await page.evaluate(()=>{window.copied=[];navigator.clipboard.writeText=async text=>window.copied.push(text);});await page.getByRole('button',{name:'전체 값 복사',exact:true}).focus();await page.getByRole('button',{name:'전체 값 복사',exact:true}).click();assert.equal(await page.evaluate(()=>window.copied.at(-1)),rows[29][1]);await page.keyboard.press('Escape');
 for(const [id,label] of [['grid-undo','실행 취소'],['grid-redo','다시 실행'],['grid-null','NULL로 설정'],['grid-discard','변경 취소'],['grid-preview','변경 미리보기']]){assert.equal(await page.locator('#'+id).getAttribute('aria-label'),label);assert.equal(await page.locator('#'+id).getAttribute('title'),label);assert(!((await page.locator('#'+id).innerText()).includes(label)));}
 assert.equal((await page.locator('#grid-null').innerText()).trim(),'NULL');for(const id of ['grid-undo','grid-redo','grid-discard','grid-preview'])assert.equal(await page.locator('#'+id+' svg').count(),1);
-// Main composer stays in the viewport while the page scrolls; sidebar footer stays visible with a long tree.
-await page.evaluate(()=>window.scrollTo(0,0));{const r=await page.locator('#results').boundingBox(),c=await page.locator('#composer-home').boundingBox();assert(r.y+r.height<=c.y+1,'default result height must end above the pinned composer');}
+// The editor sits above the results and stays in view; sidebar footer stays visible with a long tree.
+await page.evaluate(()=>window.scrollTo(0,0));{const r=await page.locator('#results').boundingBox(),c=await page.locator('#composer-home').boundingBox();assert(c.y+c.height<=r.y+1,'the editor sits above the results');}
 await page.evaluate(()=>{const spacer=document.createElement('div');spacer.id='scroll-spacer';spacer.style.height='2000px';document.querySelector('#results').before(spacer);window.scrollTo(0,0);});
 const inView=async sel=>{const b=await page.locator(sel).boundingBox(),h=page.viewportSize().height;return b&&b.y>=0&&b.y+b.height<=h+1;};
-assert(await inView('#run-request'),'composer must be pinned to the viewport bottom');
+assert(await inView('#run-request'),'the run button stays in view');
 await page.evaluate(()=>{const s=document.querySelector('#schema');const filler=document.createElement('div');filler.id='tree-filler';filler.style.height='3000px';s.append(filler);});
 assert(await inView('#check-updates'),'update bar must stay visible with a long tree');
 await page.evaluate(()=>{document.querySelector('#scroll-spacer').remove();document.querySelector('#tree-filler').remove();});

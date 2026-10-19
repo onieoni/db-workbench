@@ -31,8 +31,8 @@ const path=require('node:path');
   // Folding does not switch back.
   await root(maria).locator(':scope > summary').click();assert.equal(await C.active(page),pg);await root(maria).locator(':scope > summary').click();await idle();
   assert.equal(await C.active(page),maria,'expanding again selects it');await expandTables(maria);
-  // Switching the target clears the input exactly like the top dropdown; nothing is executed.
-  assert.equal(await page.inputValue('#request-input'),'');assert.equal(executions.length,0);
+  // Each connection has its own editor tabs: switching back shows what was typed for this DB; nothing is executed.
+  assert.equal(await page.inputValue('#request-input'),'입력 중인 질문을 유지합니다');assert.equal(executions.length,0);
   assert.equal(await root(maria).locator('.table-select').first().isVisible(),true);
   assert.equal(await root(pg).locator('.table-select').first().isVisible(),true);
   await C.pick(page,pg);await idle();
@@ -77,9 +77,9 @@ const path=require('node:path');
   await page.evaluate(()=>{window.copied=[];navigator.clipboard.writeText=async text=>window.copied.push(text);});
   await menu('이름 복사');await menu('전체 이름 복사');assert.deepEqual(await page.evaluate(()=>window.copied),['orders','`main`.`orders`']);
   let runs=0;const countRuns=r=>{if(/\/(execute|query|preview|script-preview)$/.test(new URL(r.url()).pathname))runs++;};page.on('request',countRuns);
-  await menu('SELECT 문 만들기');assert.equal(await page.inputValue('#request-input'),'SELECT `id`, `customer`, `amount`\nFROM `main`.`orders`');assert.equal(await page.evaluate(()=>document.activeElement.id),'request-input');
-  page.once('dialog',d=>d.dismiss());await menu('DELETE 문 만들기');assert.match(await page.inputValue('#request-input'),/^SELECT/,'declining keeps the typed input');
-  page.once('dialog',d=>d.accept());await menu('UPDATE 문 만들기');assert.equal(await page.inputValue('#request-input'),'UPDATE `main`.`orders`\nSET `customer` = ?, `amount` = ?\nWHERE `id` = ?');
+  await page.fill('#request-input','');await menu('SELECT 문 만들기');assert.equal(await page.inputValue('#request-input'),'SELECT `id`, `customer`, `amount`\nFROM `main`.`orders`');assert.equal(await page.evaluate(()=>document.activeElement.id),'request-input');
+  // Templates add a block at the end of the editor; existing text stays and nothing asks to replace it.
+  await menu('UPDATE 문 만들기');assert.equal(await page.inputValue('#request-input'),'SELECT `id`, `customer`, `amount`\nFROM `main`.`orders`\n\nUPDATE `main`.`orders`\nSET `customer` = ?, `amount` = ?\nWHERE `id` = ?');
   assert.match(await page.locator('#notice').innerText(),/아직 실행하지 않았습니다/);assert.equal(runs,0,'templates never run');
   await menu('행 수 조회');await page.waitForFunction(()=>/main\.orders: 150행/.test(document.querySelector('#notice').textContent));assert.equal(runs,1,'row count is one validated query');
   await ordersRow.locator('.table-select').focus();await page.keyboard.press('Shift+F10');await page.keyboard.press('ArrowDown');await page.keyboard.press('End');

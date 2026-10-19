@@ -7,7 +7,8 @@ await page.goto('http://127.0.0.1:'+Number(String(data).trim()));await require('
 const idle=()=>page.waitForFunction(()=>document.querySelector('#workspace').getAttribute('aria-busy')==='false');
 const cid=await C.active(page);
 const call=async(action,body)=>{const r=await page.request.post(new URL('/api/connections/'+cid+'/'+action,page.url()).href,{headers:{'X-DB-Workbench':'1'},data:body});assert(r.ok(),await r.text());return r.json();};
-const submit=async text=>{await page.fill('#request-input',text);await page.click('#run-request');await idle();};
+// 전체 실행 runs the whole editor tab as one script.
+const submit=async text=>{await page.fill('#request-input',text);await page.click('#run-script');await idle();};
 const tabTitles=()=>page.locator('#result-tabs [role="tab"]').allInnerTexts();
 // Several SELECTs: one tab each.
 await submit("SELECT customer FROM main.orders WHERE id=2; SELECT customer FROM main.orders WHERE id=3");
@@ -22,10 +23,12 @@ assert.equal((await call('query',{sql:'SELECT COUNT(*) FROM main.orders WHERE id
 await page.click('#confirm-write');await idle();
 assert.equal((await call('query',{sql:'SELECT amount FROM main.orders WHERE id=3'})).rows[0][0],5);
 assert((await tabTitles()).some(t=>/적용 후 조회 1\/1/.test(t)));assert.match(await page.locator('#results').innerText(),/스크립트 고객/);
-// Local .sql file: read in the browser, recorded by name only.
-await page.setInputFiles('#sql-file-input',{name:'codes.sql',mimeType:'application/sql',buffer:Buffer.from("-- codes\nSELECT customer FROM main.orders WHERE id=900;\nSELECT COUNT(*) AS n FROM main.orders;")});
-// Reading the file is async, so wait for its result tabs rather than an idle state that may precede the request.
-await page.waitForFunction(()=>[...document.querySelectorAll('#result-tabs [role="tab"]')].filter(t=>/SQL [12]\/2/.test(t.innerText)).length>=4);await idle();
-assert.match(await page.locator('#request-history').innerText(),/\[SQL 파일\] codes\.sql/);
-assert.deepEqual(errors,[]);console.log('Script browser checks passed: multi-SELECT tabs, single preview for writes, DDL skipped, reads after apply, .sql file');
+// Local .sql file: opens in a new editor tab without running; 전체 실행 then runs it.
+const file="-- codes\nSELECT customer FROM main.orders WHERE id=900;\nSELECT COUNT(*) AS n FROM main.orders;";
+await page.setInputFiles('#sql-file-input',{name:'codes.sql',mimeType:'application/sql',buffer:Buffer.from(file)});
+await page.waitForFunction(()=>document.querySelector('.worksheet-tab.active .worksheet-label')?.textContent==='codes');
+assert.equal(await page.inputValue('#request-input'),file);assert.match(await page.locator('#notice').innerText(),/아직 실행하지 않았습니다/);
+await page.click('#run-script');await idle();
+assert.equal((await page.locator('#result-tabs [role="tab"]').allInnerTexts()).filter(t=>/SQL [12]\/2/.test(t)).length,4);
+assert.deepEqual(errors,[]);console.log('Script browser checks passed: multi-SELECT tabs, single preview for writes, DDL skipped, reads after apply, .sql file opens in a tab');
 }finally{if(browser)await browser.close();child.kill();}})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -31,15 +31,14 @@ await page.click('#rail-history');await page.reload();await page.waitForFunction
 // With no DB selected the explorer shows even when folded (otherwise nothing could be picked); it folds again after.
 assert.equal(await page.locator('#table-sidebar').isVisible(),true);await C.pick(page,{index:1});await idle();
 assert.equal(await page.locator('#explorer-expand').isVisible(),true);assert.equal(await page.locator('#request-history-panel').isVisible(),true);
-// Typing stays cheap with a result open: no grid repaint per keystroke; the box still grows and shrinks.
+// Typing stays cheap with a result open: no grid repaint per keystroke; the editor keeps its height.
 await page.fill('#request-input','SELECT * FROM main.orders');await page.click('#run-request');await idle();
 await page.evaluate(()=>{const r=document.getElementById('results'),paint=r.gridUpdate;window.paints=0;r.gridUpdate=()=>{window.paints++;paint();};});
 await page.fill('#request-input','');await page.locator('#request-input').focus();await page.keyboard.type('SELECT id');
 assert.equal(await page.evaluate(()=>window.paints),0,'typing must not repaint the result grid');
 const boxHeight=()=>page.locator('#request-input').evaluate(e=>e.getBoundingClientRect().height);const small=await boxHeight();
 for(let i=0;i<5;i++){await page.keyboard.press('Shift+Enter');await page.keyboard.type('line '+i);}
-const tall=await boxHeight();assert(tall>small+60,'grows with lines: '+small+' → '+tall);
-await page.keyboard.press('ControlOrMeta+a');await page.keyboard.press('Backspace');assert(Math.abs(await boxHeight()-small)<2,'shrinks back when cleared');
+assert(small>=96,'the editor is a large box, not a one-line input: '+small);assert(Math.abs(await boxHeight()-small)<1,'the editor does not resize while typing');
 // Narrow windows keep the old stacked layout: no rails, panel visible.
 await page.setViewportSize({width:820,height:900});await page.click('#explorer-expand').catch(()=>{});
 assert.equal(await page.locator('#side-rail').isVisible(),false);

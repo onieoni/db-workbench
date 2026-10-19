@@ -12,10 +12,10 @@ await page.keyboard.press('ControlOrMeta+Shift+F');await page.waitForFunction(r=
 await page.click('#format-request');await page.waitForFunction(()=>/이미 정렬된/.test(document.querySelector('#notice').textContent));
 await page.fill('#request-input','주문 목록 보여줘');await page.click('#format-request');await page.waitForFunction(()=>/정렬하지 않았습니다/.test(document.querySelector('#notice').textContent));
 assert.equal(await page.inputValue('#request-input'),'주문 목록 보여줘');assert.equal(runs,0,'formatting never runs anything');
-// Save writes exactly the composer text (with a final newline).
+// Save writes exactly the tab text (with a final newline), named after the tab.
 await page.fill('#request-input','SELECT 1;\nSELECT 2;');const [download]=await Promise.all([page.waitForEvent('download'),page.click('#save-sql')]);
-assert.match(download.suggestedFilename(),/^db-workbench-\d{14}\.sql$/);assert.equal(fs.readFileSync(await download.path(),'utf8'),'SELECT 1;\nSELECT 2;\n');
-await page.fill('#request-input','');await page.click('#save-sql');assert.match(await page.locator('#notice').innerText(),/저장할 SQL을 입력/);
+assert.equal(download.suggestedFilename(),'SQL 1.sql');assert.equal(fs.readFileSync(await download.path(),'utf8'),'SELECT 1;\nSELECT 2;\n');
+await page.fill('#request-input','');await page.click('#save-sql');assert.match(await page.locator('#notice').innerText(),/저장할 내용이 없습니다/);
 assert.deepEqual(errors,[]);
 console.log('Format/save browser checks passed: dialect format with comments, single undo, shortcut, already-formatted and NL refusal, no execution, .sql save.');
 }finally{if(browser)await browser.close();child.kill();}

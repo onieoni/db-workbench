@@ -171,7 +171,7 @@ th{background:#30373e;color:#b9c9d8}td{border-color:#3a4046}tr:hover td{backgrou
 .request-card .sql-editor{display:block;min-height:88px;max-height:280px;width:100%;padding:15px 16px 10px;border:0;border-radius:18px 18px 0 0;background:transparent;box-shadow:none;resize:none;font-size:13px;line-height:1.75;color:#e8eaed;tab-size:2}
 .request-card .sql-editor:focus{outline:none}
 .request-card .sql-editor::placeholder{font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#a4a7af;font-size:14px}
-.request-card .compose-footer{margin:0;padding:4px 6px 6px;gap:12px;align-items:center;flex-wrap:nowrap}
+.request-card .compose-footer{margin:0;padding:2px 6px 3px;gap:12px;align-items:center;flex-wrap:nowrap}
 .compose-tools{display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap}
 .request-card .model-picker{border:1px solid transparent;border-radius:18px;background:transparent;padding:0 7px;gap:6px;max-width:100%;color:#c6cbd3}
 .request-card .model-picker:hover{background:#3c3f45;border-color:#4c5057}
@@ -494,3 +494,23 @@ main>header .eyebrow{display:none}
 .grid-expand-dialog{width:min(900px,92vw);max-width:none}.grid-expand-dialog .dialog-heading{margin-bottom:12px}
 .grid-expand-dialog .grid-editor-expanded{display:block;width:100%;height:min(55vh,520px);font:12px/1.6 'SFMono-Regular',Consolas,monospace;white-space:pre-wrap;user-select:text;resize:vertical}
 .grid-expand-dialog .dialog-actions{align-items:center}.grid-expand-dialog .dialog-actions .quiet{margin-right:auto}
+
+/* SQL editor: worksheet tabs above a large free-text editor, results below a draggable bar (DB-tool layout). */
+.query-column #composer-home{order:-2;position:static;margin-top:0;padding:0 0 2px;flex:none}
+.query-column .editor-splitter{order:-1;flex:none;height:8px;margin:0 0 4px;cursor:row-resize;touch-action:none;border-radius:4px;background:linear-gradient(#3a4046,#3a4046) center/48px 2px no-repeat}
+.editor-splitter:hover,.editor-splitter:focus-visible{background-color:#4c9bdf44;outline:none}
+.request-card .sql-editor,.request-card .sql-editor.ghost-sql{height:var(--editor-height,34vh);min-height:96px!important;max-height:none!important;resize:none;overflow:auto;white-space:pre;overflow-wrap:normal;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:2;border-radius:0}
+.request-card .sql-editor::placeholder{font:12px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;color:#7f8994}
+.worksheet-tabs{display:flex;align-items:stretch;gap:2px;overflow-x:auto;padding:4px 6px 0;border-bottom:1px solid var(--line);scrollbar-width:thin}
+.worksheet-tab{display:flex;align-items:center;flex:none;max-width:220px;border:1px solid transparent;border-bottom:0;border-radius:6px 6px 0 0;color:var(--muted)}
+.worksheet-tab.active{background:#22262b;border-color:var(--line);color:#e8eaed;margin-bottom:-1px}
+.worksheet-tab button{border:0;background:transparent;color:inherit;font-size:12px;border-radius:5px}
+.worksheet-label{padding:5px 4px 5px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:190px}
+.worksheet-close{padding:2px 7px;opacity:.55}.worksheet-close:hover{opacity:1;background:#3a4046}
+.worksheet-add{flex:none;border:0;background:transparent;color:var(--muted);font-size:15px;padding:2px 10px}
+.request-card .run-script{font-size:12px;white-space:nowrap}
+.editor-run-info{color:#8fb6d9;font-size:10px}
+.request-card .sql-editor,.request-card .sql-editor.ghost-sql{height:var(--editor-height,22vh)}
+.request-card .compose-caption{flex-wrap:nowrap;overflow:hidden;white-space:nowrap;margin-top:3px}.request-card .compose-caption small{overflow:hidden;text-overflow:ellipsis}
+.request-card .compose-help{margin-top:1px}
+.query-column{gap:4px}.query-column .editor-splitter{margin:0}

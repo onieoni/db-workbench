@@ -223,5 +223,29 @@
     if(rename!==table.name)out.push('ALTER TABLE '+T+' RENAME TO '+(pg?q(rename):q(table.schema)+'.'+q(rename)));
     return {statements:out,errors:[]};
   }
-  return {buildIndex,suggest,quoteIdent,sqlString,tableSql,tableInfo,alterSql,editableDefault};
+  // Worksheet statements, DB-tool style: `;` or a blank line (outside strings and comments) ends a statement.
+  // Comment-only pieces are not statements. Ranges cover the text without the trailing `;`.
+  function statementRanges(engine,text){
+    const ranges=[];let group=[],previous=null;
+    const close=()=>{const body=group.filter(t=>t.kind!=='comment');if(body.length)ranges.push({from:group[0].from,to:group[group.length-1].to});group=[];};
+    for(const token of scan(text,engine)){
+      if(previous&&/\n[ \t]*\r?\n/.test(text.slice(previous.to,token.from)))close();
+      if(token.kind==='punct'&&token.value===';')close();else group.push(token);
+      previous=token;
+    }
+    close();return ranges;
+  }
+  // The selection if there is one, else the statement under the cursor (or right before it on the same block).
+  function statementAt(engine,text,start,end=start){
+    if(end>start){const raw=text.slice(start,end),lead=raw.length-raw.trimStart().length,body=raw.trim();return body?{from:start+lead,to:start+lead+body.length,text:body,selection:true}:null;}
+    const ranges=statementRanges(engine,text);let pick=ranges.find(r=>r.from<=start&&start<=r.to);
+    if(!pick){
+      // The statement just above (no blank line between) wins; the one below counts only from the same line.
+      const lineStart=text.lastIndexOf('\n',start-1)+1,lineEnd=text.indexOf('\n',start),blankLine=!text.slice(lineStart,lineEnd<0?text.length:lineEnd).trim();
+      const before=[...ranges].reverse().find(r=>r.to<=start),after=ranges.find(r=>r.from>=start),near=gap=>!/\n[ \t]*\r?\n/.test(gap);
+      pick=before&&near(text.slice(before.to,start))?before:!blankLine&&after&&near(text.slice(start,after.from))?after:null;
+    }
+    return pick?{...pick,text:text.slice(pick.from,pick.to),selection:false}:null;
+  }
+  return {buildIndex,suggest,quoteIdent,sqlString,tableSql,tableInfo,alterSql,editableDefault,statementRanges,statementAt};
 });

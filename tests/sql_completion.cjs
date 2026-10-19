@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {buildIndex,suggest}=require('../dbworkbench/static/sql-completion.js');
+const {buildIndex,suggest,statementAt,statementRanges}=require('../dbworkbench/static/sql-completion.js');
 const schema={tables:[
   {schema:'main',name:'orders',primaryKey:['id'],columns:[{name:'id',type:'integer'},{name:'customer',type:'text'},{name:'total',type:'decimal'}]},
   {schema:'archive',name:'orders',columns:[{name:'old_id',type:'integer'}]},
@@ -178,3 +178,19 @@ assert(!get('SELECT QUO',{index:pg}).some(s=>s.label==='QUOTE'));
 for(const value of [index,pg])for(const text of ['SHO','EXPL','SELECT RETUR'])assert.equal(get(text,{index:value}).length,0);
 const unknown=buildIndex({connection:{engine:'sqlite',allowedSchemas:['main']},schema});assert.equal(get('SEL',{index:unknown}).length,0);
 const blocked=buildIndex({connection:{engine:'mariadb',allowedSchemas:['main']},schema,dialectProfile:{engine:'mariadb',blockingReason:'incompatible'}});assert.equal(get('SEL',{index:blocked}).length,0);
+
+// Worksheet statements: `;` and blank lines split, quotes/comments do not; the cursor picks one, a selection wins.
+{
+  const text="SELECT 1;\nSELECT ';' AS x\n  FROM t -- not; here\n\n\n-- only a comment\n\nUPDATE t SET a = 'x\n\ny' WHERE id = 1;  \n매출 상위 고객 보여줘\n";
+  const ranges=statementRanges('mariadb',text).map(r=>text.slice(r.from,r.to));
+  assert.deepEqual(ranges,['SELECT 1',"SELECT ';' AS x\n  FROM t -- not; here","UPDATE t SET a = 'x\n\ny' WHERE id = 1",'매출 상위 고객 보여줘']);
+  const at=pos=>statementAt('mariadb',text,pos)?.text??null;
+  assert.equal(at(3),'SELECT 1');assert.equal(at(text.indexOf(';')+1),'SELECT 1','right after `;` runs the statement it ends');
+  assert.equal(at(text.indexOf('FROM')),ranges[1]);assert.equal(at(text.indexOf('\n\n\n')+2),null,'blank lines between blocks pick nothing');
+  assert.equal(at(text.indexOf("'x")+3),ranges[2],'a blank line inside a string does not split');assert.equal(at(text.length),'매출 상위 고객 보여줘');
+  assert.deepEqual(statementAt('mariadb',text,0,text.indexOf(';')+1),{from:0,to:9,text:'SELECT 1;',selection:true});
+  assert.deepEqual(statementAt('mariadb',text,4,4),statementAt('mariadb',text,4),'collapsed selection = cursor');
+  assert.equal(statementAt('mariadb','  \n ',1),null);
+  const pg='CREATE FUNCTION f() RETURNS int AS $$ SELECT 1; $$ LANGUAGE sql;\nSELECT 2';
+  assert.deepEqual(statementRanges('postgres',pg).map(r=>pg.slice(r.from,r.to)),['CREATE FUNCTION f() RETURNS int AS $$ SELECT 1; $$ LANGUAGE sql','SELECT 2']);
+}

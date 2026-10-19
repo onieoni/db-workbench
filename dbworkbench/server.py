@@ -56,7 +56,7 @@ class App:
     def detail(self,cid):
         s=self.store
         self.memory_jobs.recover(cid)
-        return {'connection':s.connection(cid),'notes':s.notes(cid),'sources':s.read(cid,'sources',{}),
+        return {'connection':s.connection(cid),'worksheets':s.read(cid,'worksheets',None),'notes':s.notes(cid),'sources':s.read(cid,'sources',{}),
                 'schema':s.read(cid,'schema',{}),'catalog':s.read(cid,'catalog',{}),'messages':s.read(cid,'messages',[]),'history':s.read(cid,'history',[]),'requests':s.read(cid,'requests',[]),'analysis':self.analysis.status(cid),'memory':self.memory.status(cid),'knowledgeLookup':self.knowledge_lookups.status(cid),'ddl':self.ddl_summary(cid),'documents':self.documents.status(cid),'dialect':connection_profile(s.connection(cid),s.read(cid,'dialect-runtime',{}))}
     def ddl_summary(self,cid):
         snap=self.store.read(cid,'ddl',{});tables=snap.get('tables',{})
@@ -155,6 +155,7 @@ class App:
             document=next((d for d in self.analysis.documents(cid) if d['id']==data.get('id')),None)
             if document is None:raise ValueError('분석 문서를 찾을 수 없습니다.')
             return {'title':document['title'],'body':document['body']}
+        if action=='worksheets':s.write(cid,'worksheets',worksheets(data));return {'saved':True}
         if action=='test':return self.db.test(cid)
         if action=='restore-preview':
             item=self.uploads.pop(data.get('upload',''),None)
@@ -468,6 +469,23 @@ class App:
     def safe_error(self,cid,error):
         return self.safe_text(cid,error)[:1500]
 
+MAX_WORKSHEETS=20
+MAX_WORKSHEET_TEXT=200000
+def worksheets(data):
+    """Validated editor tabs for one connection: [{id,title,text}] and the active id (personal app data, like history)."""
+    tabs=data.get('tabs')
+    if not isinstance(tabs,list) or not 1<=len(tabs)<=MAX_WORKSHEETS:raise ValueError('편집기 탭은 1~20개까지 저장할 수 있습니다.')
+    clean=[]
+    for tab in tabs:
+        if not isinstance(tab,dict):raise ValueError('편집기 탭 형식을 확인하세요.')
+        ident,title,text=tab.get('id'),tab.get('title'),tab.get('text')
+        if not isinstance(ident,str) or not 1<=len(ident)<=40 or not isinstance(title,str) or not 1<=len(title.strip())<=60 or not isinstance(text,str):raise ValueError('편집기 탭 형식을 확인하세요.')
+        if len(text)>MAX_WORKSHEET_TEXT:raise ValueError('편집기 탭 하나는 200,000자까지 저장할 수 있습니다.')
+        clean.append({'id':ident,'title':title.strip(),'text':text})
+    if len({t['id'] for t in clean})!=len(clean):raise ValueError('편집기 탭 id가 중복됩니다.')
+    active=data.get('active')
+    return {'tabs':clean,'active':active if any(t['id']==active for t in clean) else clean[0]['id']}
+
 class Handler(BaseHTTPRequestHandler):
     server_version='DBWorkbench/0.1'
     def log_message(self,*args):pass
@@ -571,7 +589,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.respond(200,result);return
                 raise LookupError('API를 찾지 못했습니다.')
             if self.command!='GET':raise LookupError('페이지를 찾지 못했습니다.')
-            asset={'/':'index.html','/static/app.js':'app.js','/static/result-grid.js':'result-grid.js','/static/sql-completion.js':'sql-completion.js','/static/editor-completion.js':'editor-completion.js','/static/style.css':'style.css','/static/conversation.js':'conversation.js','/static/updates.js':'updates.js','/static/memory.js':'memory.js','/static/documents.js':'documents.js','/static/diagnostics.js':'diagnostics.js','/static/er-diagram.js':'er-diagram.js'}.get(path)
+            asset={'/':'index.html','/static/app.js':'app.js','/static/result-grid.js':'result-grid.js','/static/sql-completion.js':'sql-completion.js','/static/editor-completion.js':'editor-completion.js','/static/style.css':'style.css','/static/conversation.js':'conversation.js','/static/updates.js':'updates.js','/static/memory.js':'memory.js','/static/documents.js':'documents.js','/static/diagnostics.js':'diagnostics.js','/static/er-diagram.js':'er-diagram.js','/static/worksheets.js':'worksheets.js'}.get(path)
             if not asset:raise LookupError('페이지를 찾지 못했습니다.')
             file=STATIC/asset
             self.respond(200,file.read_bytes(),(mimetypes.guess_type(file.name)[0] or 'text/plain')+'; charset=utf-8')

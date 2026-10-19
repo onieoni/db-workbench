@@ -23,7 +23,7 @@ assert.match(await page.locator('#result-tabs [aria-selected="true"]').innerText
 assert(await page.locator('#results tbody tr').count()>0);assert.equal(await page.locator('thead th.grid-sortable').count(),0);assert.equal(await page.locator('#result-pager').isVisible(),false);
 assert.equal(await page.locator('#results').evaluate(e=>e.classList.contains('explain-result')),true);assert.equal(runs,0,'EXPLAIN does not run the query');
 await page.fill('#request-input','DELETE FROM main.orders WHERE id=1');await page.click('#explain-request');await idle();assert.match(await page.locator('#notice').innerText(),/실행 계획은 조회 SQL만/);
-await page.fill('#request-input','');await page.click('#explain-request');assert.match(await page.locator('#notice').innerText(),/조회 SQL을 입력/);
+await page.fill('#request-input','');await page.click('#explain-request');assert.match(await page.locator('#notice').innerText(),/조회 SQL에 커서를 두거나 선택/);
 await page.fill('#request-input','SELECT * FROM main.orders');await page.click('#run-request');await idle();assert.equal(await page.locator('#results').evaluate(e=>e.classList.contains('explain-result')),false);
 assert.deepEqual(errors,[]);
 console.log('Cancel/EXPLAIN browser checks passed: busy-only cancel on MariaDB and PostgreSQL doubles, no-op cancel, plan tab without execution/sort/paging, write and empty input rejected.');
