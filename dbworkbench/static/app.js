@@ -80,7 +80,9 @@ const hasScopes=()=>Boolean(state.detail?.connection?.allowedSchemas?.length);
 const envNames = {development:'개발',staging:'스테이징',production:'운영'};
 function node(tag,text,className){const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);if(className)e.className=className;return e;}
 function empty(el,text){el.replaceChildren(node('div',text,'empty'));}
-function notice(text,error=false){$('notice').textContent=text;$('notice').className=error?'error':'';$('notice').hidden=!text;}
+// Floating status: plain notices fade after a few seconds, errors stay until clicked.
+let noticeTimer=null;
+function notice(text,error=false){const n=$('notice');clearTimeout(noticeTimer);n.textContent=text;n.className=error?'error':'';n.hidden=!text;if(text&&!error)noticeTimer=setTimeout(()=>n.classList.add('faded'),6000);}
 async function api(path,body,method){const opts={headers:{'X-DB-Workbench':'1'}};if(body!==undefined){opts.method=method||'POST';opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(body);}else if(method)opts.method=method;const response=await fetch('/api'+path,opts);let value;try{value=await response.json();}catch{throw new Error('서버 응답을 읽지 못했습니다. 앱 실행 상태를 확인하세요.');}if(!response.ok)throw new Error(value.error||'요청을 처리하지 못했습니다.');return value;}
 const route = suffix => '/connections/'+encodeURIComponent(state.active)+(suffix||'');
 async function busy(button,message,action){if(state.busy||state.loadingConnection)return;state.busy=true;applyPermissions();const old=button.textContent,iconButton=['run-request','refresh-table','open-sql-file'].includes(button.id);button.disabled=true;if(!iconButton)button.textContent='처리 중…';notice(message);try{await action();}catch(err){notice(err.message,true);}finally{state.busy=false;button.disabled=false;if(!iconButton)button.textContent=old;applyPermissions();}}
@@ -1079,6 +1081,9 @@ $('conversation-input').addEventListener('keydown',event=>{if(!event.isComposing
 $('request-form').onsubmit=event=>{event.preventDefault();submitRequest();};
 $('request-input').addEventListener('keydown',event=>{const input=$('request-input'),ghost=input.dataset.ghost;if(event.defaultPrevented||event.isComposing||!ghost||input.value||!((event.key==='Tab'&&!event.shiftKey)||event.key==='ArrowRight'))return;event.preventDefault();input.value=ghost;input.setSelectionRange(ghost.length,ghost.length);input.dispatchEvent(new Event('input'));});
 // Typing only invalidates an old preview; the full applyPermissions() (which repaints the result grid) is not needed.
+$('notice').onclick=()=>{$('notice').hidden=true;};
+// The edit hint is one line; its full text stays available on hover.
+new MutationObserver(()=>{$('result-edit-hint').title=$('result-edit-hint').textContent;}).observe($('result-edit-hint'),{childList:true,characterData:true,subtree:true});
 // Whole tab as one script (reads run, writes preview together); larger tabs go through the .sql file path.
 function runScript(){
   if(state.busy||state.loadingConnection)return;const text=$('request-input').value;
@@ -1219,11 +1224,14 @@ async function revokeKnowledgeLookup(){try{await api(route('/knowledge-lookup-pe
 // Explorer width is stored in the app data folder: the desktop app uses a new port (origin) each launch, so localStorage would not survive.
 // Editor height: drag the bar under the editor or use ↑ ↓; saved as a layout preference.
 const editorHeight=(()=>{const handle=$('editor-splitter'),column=document.querySelector('.query-column'),min=96,max=()=>Math.max(min,Math.min(1200,window.innerHeight-260));
-  const apply=(h,save)=>{h=Math.round(Math.max(min,Math.min(max(),h)));column.style.setProperty('--editor-height',h+'px');handle.setAttribute('aria-valuenow',String(h));if(save)api('/preferences',{editorHeight:h}).catch(err=>notice('편집기 높이를 저장하지 못했습니다: '+err.message,true));};
+  const apply=(h,save)=>{h=Math.round(Math.max(min,Math.min(max(),h)));column.style.setProperty('--editor-height',h+'px');handle.setAttribute('aria-valuenow',String(h));$('editor-collapse').textContent=h<=min+4?'편집기 펼치기':'결과 크게';if(save)api('/preferences',{editorHeight:h}).catch(err=>notice('편집기 높이를 저장하지 못했습니다: '+err.message,true));};
   const height=()=>$('request-input').getBoundingClientRect().height;let drag=null;
   handle.onpointerdown=e=>{if(e.button!==0)return;drag={y:e.clientY,h:height()};handle.setPointerCapture(e.pointerId);e.preventDefault();};
   handle.onpointermove=e=>{if(drag)apply(drag.h+e.clientY-drag.y,false);};handle.onpointerup=e=>{if(!drag)return;apply(drag.h+e.clientY-drag.y,true);drag=null;};
-  handle.onkeydown=e=>{if(!['ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();apply(height()+(e.key==='ArrowDown'?24:-24),true);};
+  handle.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();toggle();return;}if(!['ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();apply(height()+(e.key==='ArrowDown'?24:-24),true);};
+  // Shrink the editor to its minimum to give the results the room; the same button brings the last height back.
+  let restore=null;const toggle=()=>{const h=height();if(h>min+4){restore=h;apply(min,true);}else apply(restore||Math.round(window.innerHeight*.22),true);};
+  handle.ondblclick=toggle;$('editor-collapse').onclick=toggle;
   return {restore(prefs){if(prefs?.editorHeight)apply(prefs.editorHeight,false);}};})();
 const sidebarWidth=(()=>{const handle=$('sidebar-resize'),min=220,max=()=>Math.max(min,Math.min(640,Math.floor(window.innerWidth*.5)));
   const apply=(w,save)=>{w=Math.round(Math.max(min,Math.min(max(),w)));document.documentElement.style.setProperty('--sidebar-width',w+'px');handle.setAttribute('aria-valuenow',String(w));if(save)api('/preferences',{sidebarWidth:w}).catch(err=>notice('탐색기 너비를 저장하지 못했습니다: '+err.message,true));};

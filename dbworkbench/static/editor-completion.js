@@ -26,7 +26,20 @@ window.EditorCompletion={attach(editor,popup,list){
       const detail=document.createElement('small');detail.textContent=item.detail;option.title=item.detail;
       option.append(kind,label,detail);option.addEventListener('pointerdown',event=>event.preventDefault());option.onclick=()=>accept(i);list.append(option);
     });
-    if(items.length)highlight();else editor.removeAttribute('aria-activedescendant');
+    if(items.length){place();highlight();}else editor.removeAttribute('aria-activedescendant');
+  }
+  // Below the cursor's line when that fits inside the editor box (so it never covers the run buttons), else above
+  // it when the window has room, else below. The editor never soft-wraps, so the line index gives the position.
+  function place(){
+    const style=getComputedStyle(editor),line=parseFloat(style.lineHeight)||20,pad=parseFloat(style.paddingTop)||0;
+    list.style.maxHeight='';const box=editor.getBoundingClientRect(),wrap=editor.offsetParent.getBoundingClientRect();
+    const row=editor.value.slice(0,editor.selectionStart).split('\n').length;
+    const lineTop=Math.min(Math.max(box.top+pad+(row-1)*line-editor.scrollTop,box.top),box.bottom-line),lineBottom=lineTop+line;
+    const below=box.bottom-lineBottom-4,above=lineTop-4,chrome=popup.offsetHeight-list.offsetHeight;
+    const up=popup.offsetHeight>below&&above>below,room=up?above:below;
+    // Too tall for the chosen side: the list scrolls instead of spilling over the toolbar.
+    if(popup.offsetHeight>room)list.style.maxHeight=Math.max(48,room-chrome)+'px';
+    popup.style.bottom='auto';popup.style.top=Math.round((up?lineTop-popup.offsetHeight-4:lineBottom+4)-wrap.top)+'px';
   }
   editor.addEventListener('input',()=>update());
   editor.addEventListener('compositionstart',()=>{composing=true;close();});

@@ -25,6 +25,13 @@ assert.match(await page.locator('#notice').innerText(),/실행할 문장이 없�
 // ⌥/Alt+⌘/Ctrl+Enter runs the whole tab as a script.
 await page.keyboard.press('Alt+ControlOrMeta+Enter');await idle();assert.equal(sent.at(-1),'SELECT customer FROM main.orders WHERE id = 1;\nSELECT customer FROM main.orders WHERE id = 2;\nSELECT customer FROM main.orders WHERE id = 3','blank lines split statements for the script too');
 assert.equal((await page.locator('#result-tabs [role="tab"]').allInnerTexts()).filter(t=>/SQL [123]\/3/.test(t)).length,3);
+// Completion opens next to the cursor line, on screen, and never covers the run button.
+for(const text of ['SELECT * FROM main.','SELECT 1;\n\n\n\n\n\n\n\nSELECT * FROM main.']){
+  await editor.fill(text);await editor.press('ControlOrMeta+End');await page.keyboard.type('o');await page.locator('#sql-completion').waitFor();
+  const p=await page.locator('#sql-completion').boundingBox(),run=await page.locator('#run-request').boundingBox();
+  assert(p.y>=0&&p.y+p.height<=900,'popup on screen: '+JSON.stringify(p));
+  assert(p.y+p.height<=run.y||p.y>=run.y+run.height,'popup must not cover the run button');await page.keyboard.press('Escape');
+}
 // Tab indents (no completion open).
 await editor.fill('');await page.keyboard.press('Tab');assert.equal(await editor.inputValue(),'  ');
 // Worksheet tabs: new tab is empty, switching keeps each tab's text, rename by double-click.
