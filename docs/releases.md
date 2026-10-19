@@ -33,6 +33,16 @@ See [macOS packaging](macos-app.md). A build emits the app, update ZIP, exact-na
 
 Runner architecture reference: [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Official artifact actions are pinned to verified release commits. Development pushes do not advance `release`, create tags, publish binaries, or update an installed app.
 
+## 한 번에 릴리스 (tools/release.sh)
+
+변경을 모두 커밋하고 `docs/release-notes/<버전>.md`를 쓴 뒤 실행한다. 아래 수동 절차를 그대로 자동으로 진행한다: 버전 수정 → 단위 테스트 → 커밋·푸시 → CI 대기 → `release` 브랜치 fast-forward → 태그 → Release 워크플로 대기 → 노트 등록 → 앱 내려받아 체크섬·서명 확인. 강제 푸시하지 않으며 실패하면 그 자리에서 멈춘다.
+
+```sh
+tools/release.sh 0.7.4
+```
+
+전체 시간은 대부분 GitHub Actions 대기다(CI 약 3분, Release 약 4~5분: 태그 기준으로 테스트를 다시 돌리고 앱을 빌드·서명·검증). 명령 자체는 몇 초면 끝난다.
+
 ## 수동 릴리스 예시
 
 프로젝트 폴더에서 Git 및 GitHub CLI(`gh`) 인증을 마친 뒤 진행한다. 아래 `0.2.2`는 예시이며 다음 릴리스에서는 **아직 게시하지 않은 새 버전**으로 바꾼다.
