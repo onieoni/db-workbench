@@ -32,6 +32,12 @@ for(const text of ['SELECT * FROM main.','SELECT 1;\n\n\n\n\n\n\n\nSELECT * FROM
   assert(p.y>=0&&p.y+p.height<=900,'popup on screen: '+JSON.stringify(p));
   assert(p.y+p.height<=run.y||p.y>=run.y+run.height,'popup must not cover the run button');await page.keyboard.press('Escape');
 }
+// With the editor shrunk to its minimum (results maximized), the full list is still entirely visible and on top.
+await page.click('#editor-collapse');await editor.fill('SELECT 1;\n\n');await editor.press('ControlOrMeta+End');await page.keyboard.press('Control+Space');await page.locator('#sql-completion').waitFor();
+{const r=await page.evaluate(()=>{const p=document.getElementById('sql-completion'),b=p.getBoundingClientRect(),inside=(x,y)=>p.contains(document.elementFromPoint(x,y));return {b:b.toJSON(),n:p.querySelectorAll('[role=option]').length,ok:[inside(b.left+12,b.top+4),inside(b.left+12,b.bottom-4),inside(b.right-12,b.top+b.height/2)]};});
+  assert(r.n>=5,'a long list: '+r.n);assert(r.b.top>=0&&r.b.bottom<=900,'on screen: '+JSON.stringify(r.b));assert.deepEqual(r.ok,[true,true,true],'nothing clips or covers the popup');
+  const run=await page.locator('#run-request').boundingBox();assert(r.b.bottom<=run.y||r.b.top>=run.y+run.height,'does not cover the run button');}
+await page.keyboard.press('Escape');await page.click('#editor-collapse');
 // Tab indents (no completion open).
 await editor.fill('');await page.keyboard.press('Tab');assert.equal(await editor.inputValue(),'  ');
 // Worksheet tabs: new tab is empty, switching keeps each tab's text, rename by double-click.

@@ -533,3 +533,6 @@ main>header .eyebrow{display:none}
 .request-card .editor-wrap #request-input::selection{background:#3b82f666;color:transparent}
 .editor-highlight .tk-keyword{color:#7cb7ff;font-weight:600}.editor-highlight .tk-string{color:#e5c07b}.editor-highlight .tk-comment{color:#7f8c98;font-style:italic}
 .editor-highlight .tk-number{color:#d19a66}.editor-highlight .tk-ident{color:#9ad1a8}
+.request-card .sql-completion{z-index:70;max-width:none}
+/* A thin gap under the results and side panel (the query tab otherwise zeroes main's bottom padding). */
+@media (min-width:901px) and (min-height:560px){main:has(#workspace:not([hidden]) #tab-query:not([hidden])),main{padding-bottom:16px}}

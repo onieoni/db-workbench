@@ -4,7 +4,7 @@ try{const [data]=await once(child.stdout,'data');browser=await chromium.launch({
 await page.goto('http://127.0.0.1:'+Number(String(data).trim()));await require('./browser_start.cjs')(page);
 const idle=()=>page.waitForFunction(()=>document.querySelector('#workspace').getAttribute('aria-busy')==='false');await idle();
 // Editor on top, results filling the rest down to the window bottom (one-screen layout).
-const pinned=async label=>{await page.waitForTimeout(100);const e=await page.locator('#composer-home').boundingBox(),r=await page.locator('.result-card').boundingBox();assert(e.y+e.height<=r.y+1,label+': editor must sit above the results');assert(Math.abs(r.y+r.height-page.viewportSize().height)<=12,label+': results must reach the window bottom, got '+(r.y+r.height));};
+const pinned=async label=>{await page.waitForTimeout(100);const e=await page.locator('#composer-home').boundingBox(),r=await page.locator('.result-card').boundingBox();assert(e.y+e.height<=r.y+1,label+': editor must sit above the results');assert(Math.abs(r.y+r.height+16-page.viewportSize().height)<=4,label+': results end 16px above the window bottom, got '+(r.y+r.height));};
 await pinned('before any result');
 await page.fill('#request-input','SELECT * FROM main.orders WHERE id IN (1,2) ORDER BY id');await page.click('#run-request');await idle();
 await pinned('short result');await page.click('[data-tab="knowledge"]');await page.click('[data-tab="query"]');await pinned('after tab switch');

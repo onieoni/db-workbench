@@ -32,19 +32,22 @@ window.EditorCompletion={attach(editor,popup,list){
   // it when the window has room, else below. The editor never soft-wraps, so the line index gives the position.
   function place(){
     const style=getComputedStyle(editor),line=parseFloat(style.lineHeight)||20,pad=parseFloat(style.paddingTop)||0;
-    list.style.maxHeight='';const box=editor.getBoundingClientRect(),wrap=editor.offsetParent.getBoundingClientRect();
+    // Fixed to the window so no scrolling/overflow-hidden container (the one-screen layout has several) can clip it.
+    list.style.maxHeight='';const box=editor.getBoundingClientRect();
+    popup.style.position='fixed';popup.style.left=Math.round(box.left+8)+'px';popup.style.width=Math.round(Math.min(650,box.width-16))+'px';
     const row=editor.value.slice(0,editor.selectionStart).split('\n').length;
     const lineTop=Math.min(Math.max(box.top+pad+(row-1)*line-editor.scrollTop,box.top),box.bottom-line),lineBottom=lineTop+line;
     const below=box.bottom-lineBottom-4,above=lineTop-4,chrome=popup.offsetHeight-list.offsetHeight;
     const up=popup.offsetHeight>below&&above>below,room=up?above:below;
     // Too tall for the chosen side: the list scrolls instead of spilling over the toolbar.
     if(popup.offsetHeight>room)list.style.maxHeight=Math.max(48,room-chrome)+'px';
-    popup.style.bottom='auto';popup.style.top=Math.round((up?lineTop-popup.offsetHeight-4:lineBottom+4)-wrap.top)+'px';
+    popup.style.bottom='auto';popup.style.top=Math.round(Math.max(0,up?lineTop-popup.offsetHeight-4:lineBottom+4))+'px';
   }
   editor.addEventListener('input',()=>update());
   editor.addEventListener('compositionstart',()=>{composing=true;close();});
   editor.addEventListener('compositionend',()=>{composing=false;update();});
   editor.addEventListener('blur',close);
+  editor.addEventListener('scroll',()=>{if(!popup.hidden)place();});window.addEventListener('resize',()=>{if(!popup.hidden)place();});
   editor.addEventListener('click',()=>{if(!popup.hidden)update();});
   editor.addEventListener('keydown',event=>{
     if(event.isComposing||composing||event.keyCode===229)return;
