@@ -1079,3 +1079,12 @@ dialog{border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.25)}
 :root[data-theme="light"] .sidebar{background:#fff}
 :root[data-theme="light"] main{background:#f5f6f8}
 .side-rail button:not(.active){color:var(--muted-text)}
+/* Left menu (작업 화면): a fixed icon bar outside the layout grid; the old top tabs live here as icon buttons. */
+body{padding-left:60px}
+.app-rail{position:fixed;left:0;top:0;bottom:0;z-index:40;width:60px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:14px 0;background:var(--surface);border-right:1px solid var(--border)}
+.app-rail button{display:flex;flex-direction:column;align-items:center;gap:3px;width:48px;padding:8px 0 6px;border:0;border-radius:8px;background:transparent;color:var(--muted-text);font-size:9.5px;line-height:1.2;letter-spacing:-.2px}
+.app-rail button:hover{background:color-mix(in srgb,var(--text) 7%,transparent);color:var(--text)}
+.app-rail button.active{background:color-mix(in srgb,var(--primary) 14%,transparent);color:var(--primary);font-weight:600}
+.app-rail button span{white-space:nowrap}
+.app-rail-bottom{margin-top:auto}
+@media(max-width:700px){body{padding-left:0}.app-rail{position:static;width:auto;height:auto;flex-direction:row;justify-content:flex-start;padding:6px 10px;border-right:0;border-bottom:1px solid var(--border)}.app-rail-bottom{margin:0 0 0 auto}}
