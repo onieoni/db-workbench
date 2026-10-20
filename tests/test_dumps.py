@@ -97,11 +97,11 @@ class RestoreFlow(unittest.TestCase):
             cid=store.save_connection({'host':'localhost','engine':'mariadb','database':'app','name':'운영','environment':'production','allowWrites':True})['id']
             f=Path(tmp)/'up';f.write_bytes(b'CREATE TABLE a (id int);\n')
             with patch.object(db,'test_config',return_value={'version':'10.11.9-MariaDB'}),patch.object(dumps,'tool'),patch.object(dumps,'restore',return_value={'affectedRows':0,'restored':True}) as run:
-                p=db.restore_preview(cid,'app',str(f),'d.sql','pw')
-                self.assertEqual((p['kind'],p['requiresConfirmName']),('restore',True));self.assertNotIn('pw',json.dumps(p))
+                p=db.restore_preview(cid,'app',str(f),'d.sql','dummy-secret-value')
+                self.assertEqual((p['kind'],p['requiresConfirmName']),('restore',True));self.assertNotIn('dummy-secret-value',json.dumps(p))
                 with self.assertRaisesRegex(ValueError,'연결 이름'):db.confirm(cid,p['token'],'x')
                 self.assertEqual(db.confirm(cid,p['token'],'운영'),{'affectedRows':0,'restored':True})
-                self.assertEqual(run.call_args.args[1:],('pw','app',str(f),10));self.assertFalse(f.exists())
+                self.assertEqual(run.call_args.args[1:],('dummy-secret-value','app',str(f),10));self.assertFalse(f.exists())
             readonly=store.save_connection({'host':'localhost','engine':'mariadb','database':'app','allowWrites':False})['id']
             with self.assertRaisesRegex(ValueError,'변경을 허용'):db.restore_preview(readonly,'app',str(f),'d.sql','pw')
 
