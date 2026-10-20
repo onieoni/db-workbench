@@ -185,7 +185,7 @@ class Analysis:
         valid={s['name'] for s in scopes if not s['stale'] and not s['needsQualityUpdate']}
         needed=not config['allowedSchemas'] or any(s not in valid for s in config['allowedSchemas'])
         deferred=self.app.store.read(cid,'analysis-guidance',{}).get('deferredKey')==key
-        return {'scopes':scopes,'job':job,'interviews':interviews,
+        return {'scopes':scopes,'job':job,'interviews':interviews,'runs':list(reversed(self.app.store.read(cid,'analysis-runs',[])))[:20],
                 'guidance':{'key':key,'show':needed and not deferred and job['state']!='running','needsScopes':not bool(config['allowedSchemas'])}}
     def defer(self,cid,data):
         if data.get('connectionRevision')!=self.app.store.connection(cid)['revision']:raise ValueError('DB 설정이 변경되었습니다.')
@@ -260,5 +260,13 @@ class Analysis:
         except Exception as error:
             with self.lock:self.jobs[cid].update(state='cancelled' if isinstance(error,InterruptedError) else 'error',error=self.app.safe_error(cid,error))
         finally:
+            # Run history for the 스키마 분석 screen (newest 50); never blocks or fails the run itself.
+            try:
+                with self.lock:job=dict(self.jobs.get(cid,{}))
+                with self.app.store.lock:
+                    runs=self.app.store.read(cid,'analysis-runs',[])
+                    runs.append({'at':datetime.now(timezone.utc).isoformat(),'scopes':scopes,'provider':provider,'state':job.get('state'),'tables':job.get('total') or 0,**({'error':job['error']} if job.get('error') else {})})
+                    self.app.store.write(cid,'analysis-runs',runs[-50:])
+            except Exception:pass
             with self.lock:
                 if self.workers.get(cid) is threading.current_thread():self.workers.pop(cid,None)

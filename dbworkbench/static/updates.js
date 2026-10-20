@@ -8,11 +8,14 @@ function parseReleaseNotes(text){
     while((m=re.exec(s))){if(m.index>at)out.push({text:s.slice(at,m.index)});out.push(m[1]!==undefined?{text:m[1],bold:true}:m[2]!==undefined?{text:m[2],code:true}:{text:m[3],href:m[4]});at=re.lastIndex;}
     if(at<s.length)out.push({text:s.slice(at)});return out;
   };
-  let para=null,list=null;
+  let para=null,list=null,fence=null;
   const close=()=>{para=null;list=null;};
   for(const raw of String(text||'').replace(/\r\n?/g,'\n').split('\n')){
     const line=raw.trim();let m;
+    if(fence){if(/^```/.test(line))fence=null;else fence.text+=(fence.text?'\n':'')+raw;continue;}
+    if(/^```/.test(line)){close();fence={type:'pre',text:''};blocks.push(fence);continue;}
     if(!line){close();continue;}
+    if((m=/^>\s?(.*)$/.exec(line))){if(!para||para.type!=='quote'){close();para={type:'quote',content:[]};blocks.push(para);}else para.content.push({text:' '});para.content.push(...inline(m[1]));continue;}
     if((m=/^(#{1,6})\s+(.*)$/.exec(line))){close();blocks.push({type:'heading',level:m[1].length,content:inline(m[2])});continue;}
     if((m=/^(?:[-*+]|(\d+)[.)])\s+(.*)$/.exec(line))){const type=m[1]?'ol':'ul';para=null;
       if(!list||list.type!==type){list={type,items:[]};blocks.push(list);}list.items.push(inline(m[2]));continue;}
@@ -28,6 +31,8 @@ function renderReleaseNotes(target,text){
   target.replaceChildren(...parseReleaseNotes(text).map(block=>{
     if(block.type==='heading')return fill(make(block.level<=1?'h3':'h4'),block.content);
     if(block.type==='p')return fill(make('p'),block.content);
+    if(block.type==='quote')return fill(make('blockquote'),block.content);
+    if(block.type==='pre'){const pre=make('pre');pre.textContent=block.text;return pre;}
     const list=make(block.type);for(const item of block.items)list.append(fill(make('li'),item));return list;
   }));
 }

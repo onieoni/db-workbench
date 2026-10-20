@@ -11,4 +11,6 @@ assert.deepEqual(blocks[3],{type:'ul',items:[
 assert.deepEqual(blocks[4],{type:'ol',items:[[{text:'하나'}],[{text:'둘'}]]});
 assert.deepEqual(blocks[5],{type:'p',content:[{text:'<script>alert(1)</script> **안 닫힘'}]},'markup and unmatched markers stay literal text');
 assert.deepEqual(parseNotes(''),[]);assert.deepEqual(parseNotes(null),[]);
-console.log('Update notes: headings, paragraphs, lists, bold/code/link inlines, literal markup passed');
+{const fenced=parseNotes('## 구조\n```json\n{\n  "a": 1\n}\n```\n뒤 문단');
+assert.deepEqual(fenced.map(b=>b.type),['heading','pre','p']);assert.deepEqual(parseNotes('> 미확인\n> 확인 필요'),[{type:'quote',content:[{text:'미확인'},{text:' '},{text:'확인 필요'}]}]);assert.equal(fenced[1].text,'{\n  "a": 1\n}');}
+console.log('Update notes: headings, paragraphs, lists, fenced code, bold/code/link inlines, literal markup passed');

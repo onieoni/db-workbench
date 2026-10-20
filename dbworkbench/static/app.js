@@ -1032,13 +1032,12 @@ function renderAnalysis(reset=false){
       const result=await api('/connections/'+encodeURIComponent(cid)+'/analysis-interview',{id:question.id,connectionRevision:revision});
       if(cid!==state.active||version!==selectionVersion)return;await refreshDetail();
       if(cid!==state.active||version!==selectionVersion||revision!==state.detail.connection.revision)return;
-      switchToQuery();conversation.follow({contextRequestId:result.requestId,viewContext:null});document.querySelectorAll('[data-memory-request]').forEach(el=>memoryPanel.renderRequest(el.dataset.memoryRequest,el));
-      notice('업무 의미를 답해주세요. 조회는 아래 입력창에서 새 요청으로 실행할 수 있습니다.');
+      openSchemaThread(result.requestId);notice('질문에 답해주세요. 확인한 내용은 DB 기억 후보로 제안됩니다.');
     });row.append(button);interviewRoot.append(row);
   }
   const choices=$('analysis-scopes');
   if(reset){
-    choices.replaceChildren();$('analysis-viewer').hidden=true;$('analysis-document-body').textContent='';
+    choices.replaceChildren();$('analysis-viewer').hidden=true;$('analysis-document-body').textContent='';$('analysis-doc-empty').hidden=false;$('schema-thread').replaceChildren();schemaThread=null;
     for(const name of state.detail.connection.allowedSchemas){const label=node('label',undefined,'check');const box=node('input');box.type='checkbox';box.value=name;box.checked=true;label.append(box,document.createTextNode(name));choices.append(label);}
   }
   const running=analysis.job.state==='running';choices.inert=running;
@@ -1051,12 +1050,57 @@ function renderAnalysis(reset=false){
   for(const scope of analysis.scopes){
     const group=node('div',undefined,'analysis-scope');
     group.append(node('strong',scope.name),node('small',formatDate(scope.at)+' · '+scope.provider+(scope.stale?' · 구조 변경됨: 재분석 필요':scope.needsQualityUpdate?' · 관계·범위·예외 보완 권장':''),scope.stale?'error':''));
-    for(const file of scope.files){const button=node('button',file.title,'quiet');button.onclick=()=>busy(button,'분석 문서를 읽는 중…',async()=>{const result=await api(route('/analysis-document'),{id:file.id});$('analysis-document-title').textContent=result.title;$('analysis-document-body').textContent=result.body;$('analysis-viewer').hidden=false;$('analysis-viewer').open=true;notice('분석 문서를 열었습니다. 수정할 업무 규칙은 개인 노트에 기록하세요.');});group.append(button);}
+    for(const file of scope.files){const button=node('button',file.title,'quiet');button.onclick=()=>busy(button,'분석 문서를 읽는 중…',async()=>{const result=await api(route('/analysis-document'),{id:file.id});$('analysis-document-title').textContent=result.title;renderReleaseNotes($('analysis-document-body'),result.body);$('analysis-viewer').hidden=false;$('analysis-doc-empty').hidden=true;showAnalysisView('doc');notice('분석 문서를 열었습니다. 확인한 업무 규칙은 오른쪽 분석 대화로 정리하세요.');});group.append(button);}
     root.append(group);
   }
   if(!analysis.scopes.length)empty(root,'아직 분석 문서가 없습니다.');
+  const runs=$('analysis-runs');runs.replaceChildren();const states={success:'완료',error:'실패',cancelled:'중단',running:'진행 중'};
+  for(const run of analysis.runs||[]){const item=node('div',undefined,'analysis-run-item'+(run.state==='error'?' error':''));item.append(node('strong',formatDate(run.at)),node('small',(states[run.state]||run.state)+' · '+run.scopes.join(', ')+' · '+run.provider+(run.tables?' · '+run.tables+'개 테이블':'')));if(run.error)item.title=run.error;runs.append(item);}
+  if(!(analysis.runs||[]).length)empty(runs,'아직 분석한 기록이 없습니다.');
+  renderSchemaThreads();
   if(running){const cid=state.active,version=selectionVersion,epoch=analysisEpoch;analysisTimer=setTimeout(()=>pollAnalysis(cid,version,epoch),2000);}
 }
+// 스키마 분석 screen: schema conversations (free questions and AI interview questions) use the knowledge chat — no data
+// queries without approval; confirmed knowledge comes back as DB 기억 candidates in the 정리 문서 view.
+let schemaThread=null;
+function openSchemaThread(requestId){schemaThread=requestId;$('schema-thread').replaceChildren(knowledgeThread(requestId));renderSchemaThreads();document.querySelector('[data-tab="analysis"]').click();$('schema-thread').querySelector('textarea')?.focus();}
+function renderSchemaThreads(){
+  const root=$('schema-threads');if(!root)return;root.replaceChildren();
+  const roots=(state.detail?.messages||[]).filter(m=>m.role==='assistant'&&(m.kind==='schema_chat'||m.kind==='schema_interview')).reverse();
+  for(const m of roots.slice(0,30)){
+    const first=(state.detail.messages.find(x=>x.role==='user'&&x.conversationId===m.conversationId)||{}).text;
+    const button=node('button',undefined,'schema-thread-item'+(m.requestId===schemaThread?' active':''));button.type='button';
+    button.append(node('strong',m.kind==='schema_interview'?m.text.split('\n')[0].replace('스키마 업무 확인 · ','')+' · '+(m.text.split('\n')[1]||'확인 질문'):(first||'새 스키마 대화')),node('small',formatDate(m.at)+(m.kind==='schema_interview'?' · AI 확인 질문':' · 스키마 대화')));
+    button.onclick=()=>openSchemaThread(m.requestId);root.append(button);
+  }
+  if(!roots.length)empty(root,'아직 대화가 없습니다. 위에서 질문해 보세요.');
+  if(schemaThread)paintThread(schemaThread);
+}
+$('schema-question-form').onsubmit=e=>{e.preventDefault();const question=$('schema-question').value.trim();if(!question||state.busy||state.loadingConnection||!state.active)return;
+  return busy($('schema-question-send'),'스키마 질문을 보내는 중… 데이터는 조회하지 않습니다.',async()=>{
+    const cid=state.active,result=await api(route('/schema-chat'),{question,provider:$('provider').value});$('schema-question').value='';
+    if(cid!==state.active)return;await refreshDetail();openSchemaThread(result.requestId);notice('스키마 대화를 시작했습니다. 확인한 내용은 DB 기억 후보로 제안됩니다.');
+  });};
+$('schema-question').onkeydown=e=>{if((e.metaKey||e.ctrlKey)&&e.key==='Enter'&&!e.isComposing){e.preventDefault();$('schema-question-form').requestSubmit();}};
+function showAnalysisView(view){
+  for(const b of document.querySelectorAll('[data-analysis-view]')){const on=b.dataset.analysisView===view;b.classList.toggle('active',on);b.setAttribute('aria-selected',String(on));}
+  $('analysis-doc-view').hidden=view!=='doc';$('analysis-er-view').hidden=view!=='er';if(view==='er')renderAnalysisEr();
+}
+for(const b of document.querySelectorAll('[data-analysis-view]'))b.onclick=()=>showAnalysisView(b.dataset.analysisView);
+function renderAnalysisEr(){
+  const c=state.detail?.connection,schema=state.detail?.schema||{},select=$('analysis-er-scope');if(!c)return;
+  const scopes=c.allowedSchemas||[];if(select.options.length!==scopes.length||[...select.options].some((o,i)=>o.value!==scopes[i])){select.replaceChildren(...scopes.map(s=>Object.assign(document.createElement('option'),{value:s,textContent:s})));}
+  const model=ErDiagram.layout((schema.tables||[]).filter(t=>t.schema===select.value),{hops:1}),canvas=$('analysis-er');
+  if(model.tooMany){canvas.replaceChildren(node('div','테이블이 '+model.tooMany+'개라 한 화면에 그리지 않습니다(최대 '+model.limit+'개). 탐색기에서 테이블 우클릭 → 주변 보기를 사용하세요.','empty'));return;}
+  if(!model.nodes.length){canvas.replaceChildren(node('div','표시할 테이블이 없습니다. 탐색기 ↻로 구조를 수집하세요.','empty'));return;}
+  const byKey=new Map((schema.tables||[]).map(t=>[t.schema+'.'+t.name,t]));
+  ErDiagram.mount(canvas,model,{onOpen:k=>{const t=byKey.get(k);if(t)showTableProperties(c,t,schema);}});
+}
+$('analysis-er-scope').onchange=renderAnalysisEr;
+$('export-schema-doc').onclick=()=>busy($('export-schema-doc'),'정리 문서를 만드는 중…',async()=>{
+  const r=await api(route('/schema-document'),{}),url=URL.createObjectURL(new Blob([r.markdown],{type:'text/markdown;charset=utf-8'})),link=document.createElement('a');
+  link.href=url;link.download=r.filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);notice('분석 문서와 승인한 DB 기억을 '+r.filename+'로 저장했습니다.');
+});
 async function pollAnalysis(cid,version,epoch){
   try{
     const analysis=await api('/connections/'+encodeURIComponent(cid)+'/analysis-status',{});
@@ -1065,15 +1109,15 @@ async function pollAnalysis(cid,version,epoch){
     if(analysis.job.state==='success'){await refreshDetail();if(cid===state.active&&version===selectionVersion)renderSchema();}
   }catch(error){if(cid===state.active&&version===selectionVersion&&epoch===analysisEpoch){$('analysis-progress').textContent='진행 상태를 확인하지 못했습니다: '+error.message;analysisTimer=setTimeout(()=>pollAnalysis(cid,version,epoch),5000);}}
 }
-$('review-analysis').onclick=()=>{if(state.busy||state.loadingConnection)return;if(!hasScopes()){openScopes();return;}document.querySelector('[data-tab="knowledge"]').click();$('start-analysis').focus();};
+$('review-analysis').onclick=()=>{if(state.busy||state.loadingConnection)return;if(!hasScopes()){openScopes();return;}document.querySelector('[data-tab="analysis"]').click();$('start-analysis').focus();};
 $('defer-analysis').onclick=()=>busy($('defer-analysis'),'분석 안내를 나중으로 미룹니다.',async()=>{state.detail.analysis=await api(route('/analysis-defer'),{connectionRevision:state.detail.connection.revision,key:state.detail.analysis.guidance.key});renderAnalysis();notice('필요할 때 탐색기의 자동 분석에서 시작할 수 있습니다.');});
-$('open-analysis').onclick=()=>{document.querySelector('[data-tab="knowledge"]').click();$('start-analysis').focus();};
+$('open-analysis').onclick=()=>{document.querySelector('[data-tab="analysis"]').click();$('start-analysis').focus();};
 $('start-analysis').onclick=()=>busy($('start-analysis'),'스키마 자동 분석을 시작합니다.',async()=>{
   const scopes=Array.from($('analysis-scopes').querySelectorAll('input:checked'),x=>x.value);
   if(!scopes.length)throw new Error('분석할 스키마를 선택하세요.');
   analysisEpoch++;clearTimeout(analysisTimer);$('analysis-progress').textContent='분석 시작 중…';
   $('analysis-viewer').hidden=true;
-  state.detail.analysis=await api(route('/analysis-start'),{scopes,provider:$('provider').value});renderAnalysis();notice('분석을 시작했습니다. 진행 상태는 참조 & 개인 노트에서 확인할 수 있습니다.');
+  state.detail.analysis=await api(route('/analysis-start'),{scopes,provider:$('provider').value});renderAnalysis();notice('분석을 시작했습니다. 진행 상태는 스키마 분석 화면에서 확인할 수 있습니다.');
 });
 $('cancel-analysis').onclick=()=>busy($('cancel-analysis'),'분석 중단을 요청합니다.',async()=>{state.detail.analysis=await api(route('/analysis-cancel'),{});renderAnalysis();notice('현재 AI 응답 이후 분석을 중단합니다.');});
 $('continue-result').onclick=()=>{if(!state.busy&&!state.loadingConnection&&(currentView()||validExportTab(activeResult())))conversation.follow(resultContext());};

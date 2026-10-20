@@ -10,6 +10,6 @@ assert.equal(await page.locator('#run-conversation').isDisabled(),true);assert.e
 await page.fill('#request-input','SELECT * FROM main.orders WHERE id=1');await page.click('#run-request');await idle();assert.match(await page.locator('#results').innerText(),/고객 1/,'SQL still runs');
 await page.fill('#request-input','주문 목록 보여줘');await page.click('#run-request');await idle();
 assert.match(await page.locator('#notice').innerText()+await page.locator('#results').innerText(),/AI 모델이 연결되지 않아/);
-await page.click('[data-tab="knowledge"]');assert.equal(await page.locator('#start-analysis').isDisabled(),true);
+await page.click('[data-tab="analysis"]');assert.equal(await page.locator('#start-analysis').isDisabled(),true);
 assert.deepEqual(errors,[]);console.log('No-model browser checks passed: SQL-only picker, guidance, disabled AI features, SQL execution');
 }finally{if(browser)await browser.close();child.kill();}})().catch(e=>{console.error(e);process.exitCode=1;});

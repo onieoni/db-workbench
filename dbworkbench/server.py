@@ -3,6 +3,7 @@ import contextlib
 import json
 import mimetypes
 import os
+import re
 from pathlib import Path
 import threading
 import time
@@ -150,6 +151,16 @@ class App:
         if action=='analysis-interview':return self.analysis.interview(cid,data)
         if action=='analysis-start':return self.analysis.start(cid,data)
         if action=='analysis-status':return self.analysis.status(cid)
+        if action=='schema-chat':
+            # A free-form schema question starts its own knowledge conversation (no data queries; answers become
+            # DB 기억 candidates to approve), shown on the 스키마 분석 screen.
+            question=data.get('question')
+            if not isinstance(question,str) or not 1<=len(question.strip())<=10000:raise ValueError('스키마 질문을 1~10,000자로 입력하세요.')
+            rid=str(uuid.uuid4())
+            self.message(cid,{'role':'assistant','kind':'schema_chat','requestId':rid,'conversationId':rid,'at':now(),
+                              'text':'스키마 대화 · 테이블 의미·관계·업무 규칙을 함께 정리합니다. 확인한 내용은 DB 기억 후보로 제안되며 승인한 것만 사용합니다.'})
+            return {**self.action(cid,'knowledge-chat',{'contextRequestId':rid,'question':question.strip(),'provider':data.get('provider','codex')}),'requestId':rid}
+        if action=='schema-document':return self.schema_document(cid)
         if action=='analysis-cancel':return self.analysis.cancel(cid)
         if action=='analysis-document':
             document=next((d for d in self.analysis.documents(cid) if d['id']==data.get('id')),None)
@@ -458,6 +469,18 @@ class App:
                 f.write(chunk);left-=len(chunk)
         self.uploads[upload]=(cid,str(path),name,schema)
         return {'upload':upload}
+    def schema_document(self,cid):
+        """One Markdown file: the current analysis documents per schema plus the approved DB 기억 (read-only export)."""
+        c=self.store.connection(cid);docs=self.analysis.documents(cid);memories=self.memory.active(cid)
+        lines=['# '+(c['name'] or c['host'])+' 스키마 정리 문서','','- 생성: '+now(),'- 범위: '+', '.join(c['allowedSchemas']),'']
+        for scope in sorted({d['scope'] for d in docs}):
+            lines+=['## '+scope,'']
+            for d in sorted((d for d in docs if d['scope']==scope),key=lambda d:d['title']):lines+=[d['body'].strip(),'']
+        if memories:
+            lines+=['## 확인한 업무 지식 (DB 기억)','']
+            for m in memories:lines+=['### '+str(m.get('title') or '기억'),'',m['body'].strip(),'']
+        if not docs and not memories:lines+=['아직 분석 문서나 승인한 기억이 없습니다.','']
+        return {'filename':re.sub(r'[^\w.-]+','_',(c['name'] or 'db'))+'-schema.md','markdown':'\n'.join(lines)}
     def safe_text(self,cid,text):
         text=str(text)
         # Drivers do not normally include passwords, but do not rely on that.

@@ -11,10 +11,10 @@ const assert=require('node:assert/strict'),path=require('node:path');
   const answer=()=>page.locator('#conversation-messages').getByRole('button',{name:'질문에 답하기',exact:true}).first();
   // Knowledge tab: the answer conversation opens under the card; reads wait for approval.
   const mainContext=await page.evaluate(()=>conversation.context.contextRequestId);
-  await page.click('[data-tab="knowledge"]');const card=page.locator('#memory-candidates .memory-card').first();
+  await page.click('[data-tab="analysis"]');const card=page.locator('#memory-candidates .memory-card').first();
   await card.getByRole('button',{name:'질문에 답하기',exact:true}).click();
   const thread=card.locator('.knowledge-thread');await thread.waitFor();
-  assert.equal(await page.locator('#tab-query').isHidden(),true,'stays on the knowledge tab');
+  assert.equal(await page.locator('#tab-query').isHidden(),true,'stays on the analysis screen');
   assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('aria-label')),'기억 확인 답변');
   assert.match(await thread.innerText(),/확인 질문: 고객 조회 위치는 항상 orders인가요\?/);
   assert.equal(await card.locator('.memory-details').evaluate(d=>d.open),false,'evidence is folded');
