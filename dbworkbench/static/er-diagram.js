@@ -7,7 +7,7 @@
   'use strict';
   const MAX_TABLES=150,MAX_ROWS=14,HEADER=26,ROW=18,PAD=10,RANK_GAP=110,NODE_GAP=28;
   // Dark theme colors are written as attributes so a downloaded SVG looks the same outside the app.
-  const COLORS={bg:'#202326',box:'#2c3035',header:'#363d45',line:'#4a525b',text:'#d9dee5',muted:'#a2abb5',key:'#e9b37d',fk:'#7aa6cd',edge:'#6f8396',active:'#5ca4e3'};
+  const DEFAULTS={bg:'#202326',box:'#2c3035',header:'#363d45',line:'#4a525b',text:'#d9dee5',muted:'#a2abb5',key:'#e9b37d',fk:'#7aa6cd',edge:'#6f8396',active:'#5ca4e3'};
   const key=t=>t.schema+'.'+t.name;
   const xml=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   // Monospace estimate: Hangul/CJK glyphs are about twice as wide as Latin ones.
@@ -91,7 +91,13 @@
     return {nodes,edges:routed,width,height,external,focus,hops:focus?hops:null};
   }
 
+  // Colors follow the app theme (--er-* variables); node tests get the dark defaults. SVG export keeps concrete values.
+  function themeColors(){
+    if(typeof document==='undefined')return DEFAULTS;const style=getComputedStyle(document.documentElement),out={};
+    for(const [key,value] of Object.entries(DEFAULTS))out[key]=style.getPropertyValue('--er-'+key).trim()||value;return out;
+  }
   function svg(model){
+    const COLORS=themeColors();
     const m=24,parts=[`<svg xmlns="http://www.w3.org/2000/svg" class="er-svg" width="${model.width+2*m}" height="${model.height+2*m}" viewBox="${-m} ${-m} ${model.width+2*m} ${model.height+2*m}" font-family="SFMono-Regular, Consolas, monospace" font-size="11" role="img" aria-label="ER 다이어그램: 테이블 ${model.nodes.length}개, 관계 ${model.edges.length}개">`,
       `<defs><marker id="er-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="${COLORS.edge}"/></marker></defs>`,
       `<rect x="${-m}" y="${-m}" width="${model.width+2*m}" height="${model.height+2*m}" fill="${COLORS.bg}"/>`];
@@ -117,7 +123,7 @@
 
   // Browser view: pan by dragging, zoom with the wheel or buttons, click a table to highlight its relations.
   function mount(container,model,{onOpen,onSelect}={}){
-    container.innerHTML=svg(model);
+    const COLORS=themeColors();container.innerHTML=svg(model);
     const el=container.firstElementChild,full={x:-24,y:-24,w:model.width+48,h:model.height+48};let view={...full};
     el.removeAttribute('width');el.removeAttribute('height');
     const apply=()=>el.setAttribute('viewBox',`${view.x} ${view.y} ${view.w} ${view.h}`);

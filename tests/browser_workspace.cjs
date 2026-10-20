@@ -39,7 +39,7 @@ const path=require('node:path');
   assert(providerBox.y>=editorBox.y+editorBox.height);
   assert.equal(await page.locator('#schema > .connection-branch.query-target .database-branch > .tables-branch .table-select').count(),2);
   assert.equal(await page.locator('#schema > .connection-branch.query-target .schema-branch').count(),0);
-  assert.equal(await page.locator('.sidebar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(40, 43, 46)');
+  assert.equal(await page.locator('.sidebar').evaluate(el=>getComputedStyle(el).backgroundColor),await page.evaluate(()=>document.documentElement.dataset.theme==='dark')?'rgb(40, 43, 46)':'rgb(255, 255, 255)','explorer background follows the theme');
   assert.equal(await page.locator('#schema > .connection-branch.query-target .tree-branch[data-scope="main"]').evaluate(el=>el.open),false);
   assert.equal(await page.locator('#schema > .connection-branch.query-target .table-select').first().isVisible(),false);
   await openTables('main');

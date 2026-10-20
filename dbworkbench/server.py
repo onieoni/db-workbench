@@ -589,7 +589,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.respond(200,result);return
                 raise LookupError('API를 찾지 못했습니다.')
             if self.command!='GET':raise LookupError('페이지를 찾지 못했습니다.')
-            asset={'/':'index.html','/static/app.js':'app.js','/static/result-grid.js':'result-grid.js','/static/sql-completion.js':'sql-completion.js','/static/editor-completion.js':'editor-completion.js','/static/style.css':'style.css','/static/conversation.js':'conversation.js','/static/updates.js':'updates.js','/static/memory.js':'memory.js','/static/documents.js':'documents.js','/static/diagnostics.js':'diagnostics.js','/static/er-diagram.js':'er-diagram.js','/static/worksheets.js':'worksheets.js','/static/editor-highlight.js':'editor-highlight.js'}.get(path)
+            asset={'/':'index.html','/static/app.js':'app.js','/static/result-grid.js':'result-grid.js','/static/sql-completion.js':'sql-completion.js','/static/editor-completion.js':'editor-completion.js','/static/style.css':'style.css','/static/conversation.js':'conversation.js','/static/updates.js':'updates.js','/static/memory.js':'memory.js','/static/documents.js':'documents.js','/static/diagnostics.js':'diagnostics.js','/static/er-diagram.js':'er-diagram.js','/static/worksheets.js':'worksheets.js','/static/editor-highlight.js':'editor-highlight.js','/static/theme-boot.js':'theme-boot.js'}.get(path)
             if not asset:raise LookupError('페이지를 찾지 못했습니다.')
             file=STATIC/asset
             self.respond(200,file.read_bytes(),(mimetypes.guess_type(file.name)[0] or 'text/plain')+'; charset=utf-8')

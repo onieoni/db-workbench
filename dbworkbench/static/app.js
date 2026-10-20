@@ -1234,6 +1234,9 @@ const editorHeight=(()=>{const handle=$('editor-splitter'),column=document.query
   let restore=null;const toggle=()=>{const h=height();if(h>min+4){restore=h;apply(min,true);}else apply(restore||Math.round(window.innerHeight*.22),true);};
   handle.ondblclick=toggle;$('editor-collapse').onclick=toggle;
   return {restore(prefs){if(prefs?.editorHeight)apply(prefs.editorHeight,false);}};})();
+// 설정: theme (시스템 설정 따름 / 라이트 / 다크) is applied at once and saved in the app preferences.
+$('open-settings').onclick=()=>{for(const radio of document.querySelectorAll('[name="theme"]'))radio.checked=radio.value===DbwTheme.get();$('settings-version').textContent=$('app-version').textContent?'DB Workbench '+$('app-version').textContent:'';$('settings-dialog').showModal();};
+for(const radio of document.querySelectorAll('[name="theme"]'))radio.onchange=()=>{DbwTheme.set(radio.value);api('/preferences',{theme:radio.value}).catch(err=>notice('테마 설정을 저장하지 못했습니다: '+err.message,true));};
 // Right panel width: drag the bar left of the panel or use ← →; saved as a layout preference.
 const sideWidth=(()=>{const handle=$('side-resize'),grid=$('query-work-grid'),panel=$('request-side-panel'),min=260,max=()=>Math.max(min,Math.min(900,Math.floor(window.innerWidth*.5)));
   const apply=(w,save)=>{w=Math.round(Math.max(min,Math.min(max(),w)));grid.style.setProperty('--side-width',w+'px');grid.classList.add('side-sized');handle.setAttribute('aria-valuenow',String(w));if(save)api('/preferences',{sidePanelWidth:w}).catch(err=>notice('오른쪽 패널 너비를 저장하지 못했습니다: '+err.message,true));};
@@ -1253,4 +1256,4 @@ for(const name of ['conversation','history'])$('rail-'+name).onclick=()=>{if(pan
 $('explorer-collapse').onclick=()=>{panels.setExplorer(true);$('explorer-expand').focus();};
 $('explorer-expand').onclick=()=>{panels.setExplorer(false);$('explorer-collapse').focus();};
 document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='b'&&!document.querySelector('dialog[open]')){e.preventDefault();const collapsed=!document.querySelector('.shell').classList.contains('explorer-collapsed');panels.setExplorer(collapsed);}});
-(async()=>{try{await loadState();sidebarWidth.restore(state.preferences);editorHeight.restore(state.preferences);sideWidth.restore(state.preferences);panels.restore(state.preferences);}catch(err){notice('앱을 불러오지 못했습니다: '+err.message,true);}finally{document.documentElement.dataset.loaded='true';}})();
+(async()=>{try{await loadState();sidebarWidth.restore(state.preferences);editorHeight.restore(state.preferences);sideWidth.restore(state.preferences);if(state.preferences?.theme)DbwTheme.set(state.preferences.theme);panels.restore(state.preferences);}catch(err){notice('앱을 불러오지 못했습니다: '+err.message,true);}finally{document.documentElement.dataset.loaded='true';}})();
