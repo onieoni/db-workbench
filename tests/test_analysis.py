@@ -19,7 +19,7 @@ class AnalysisTests(unittest.TestCase):
         self.app.store.write(self.cid,'schema',self.schema)
     def analyze(self,scopes=None):
         from dbworkbench.analysis import build
-        def describe(provider,tables,relations,engine):
+        def describe(provider,tables,relations,engine,**_):
             self.assertNotIn('DO_NOT_SEND',json.dumps(tables))
             return {t['schema']+'.'+t['name']:{'summary':'상품 당근 가격 정보','notes':'가격 단위는 업무 확인 필요'} for t in tables}
         with patch('dbworkbench.providers.describe_tables',side_effect=describe):
@@ -54,7 +54,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(before,self.app.analysis.documents(self.cid))
     def test_target_change_during_analysis_cannot_publish(self):
         from dbworkbench.analysis import build
-        def changed(*args):
+        def changed(*args,**_):
             self.app.store.save_connection(dict(id=self.cid,host='different'))
             return {t['schema']+'.'+t['name']:{'summary':'old','notes':''} for t in self.schema['tables']}
         with patch('dbworkbench.providers.describe_tables',side_effect=changed):
@@ -139,3 +139,23 @@ class AnalysisTests(unittest.TestCase):
             self.app.analysis._run(self.cid,['public'],'codex',self.app.store.connection(self.cid)['revision'])
         self.assertEqual(self.app.analysis.jobs[self.cid]['state'],'cancelled')
         self.assertEqual(before,self.app.analysis.documents(self.cid))
+
+    def test_stop_ends_running_cli_immediately(self):
+        import subprocess,sys,threading,time
+        from dbworkbench.providers import structured_cli
+        real=subprocess.Popen;stop=threading.Event();threading.Timer(.3,stop.set).start();started=time.monotonic()
+        slow=lambda args,**kw:real([sys.executable,'-c','import time;time.sleep(30)'],**kw)
+        with patch('dbworkbench.providers.require_provider',return_value=sys.executable),patch('dbworkbench.providers.subprocess.Popen',side_effect=slow):
+            with self.assertRaises(InterruptedError):structured_cli('claude','prompt',{},stop)
+        self.assertLess(time.monotonic()-started,5)
+
+    def test_running_job_reports_current_batch(self):
+        seen=[]
+        def describe(provider,tables,relations,engine,stop=None):
+            seen.append(dict(self.app.analysis.jobs[self.cid]));return {t['schema']+'.'+t['name']:{'summary':'s','notes':'n'} for t in tables}
+        self.app.analysis.jobs[self.cid]={'state':'running','cancel':False}
+        with patch.object(self.app.db,'schema',return_value=self.schema),patch('dbworkbench.providers.describe_tables',side_effect=describe):
+            self.app.analysis._run(self.cid,['public'],'codex',self.app.store.connection(self.cid)['revision'])
+        self.assertEqual(seen[0]['phase'],'AI 분석 1/1 묶음')
+        self.assertEqual(seen[0]['current'],['public.PRICE_CURRENT','public.PRODUCT'])
+        self.assertEqual(self.app.analysis.jobs[self.cid]['state'],'success')

@@ -33,6 +33,11 @@ class HTTPTests(unittest.TestCase):
    with self.subTest(bad=bad),self.assertRaises(urllib.error.HTTPError) as e:self.request('/api/connections/order',{'ids':bad})
    self.assertEqual(e.exception.code,400)
   self.assertEqual([c['id'] for c in json.load(self.request('/api/state'))['connections']],order)
+ def test_default_provider_preference(self):
+  self.request('/api/preferences',{'defaultProvider':'claude'});self.assertEqual(json.load(self.request('/api/state'))['preferences']['defaultProvider'],'claude')
+  for bad in ['gpt','',None,1]:
+   with self.subTest(bad=bad),self.assertRaises(urllib.error.HTTPError) as e:self.request('/api/preferences',{'defaultProvider':bad})
+   self.assertEqual(e.exception.code,400)
  def test_sidebar_width_preference(self):
   self.assertEqual(json.load(self.request('/api/state'))['preferences'],{})
   self.request('/api/preferences',{'sidebarWidth':360});self.assertEqual(json.load(self.request('/api/state'))['preferences'],{'sidebarWidth':360})

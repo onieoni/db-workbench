@@ -119,7 +119,7 @@ function renderProviders(){
   const select=$('provider'),catalog=state.providerCatalog||[],previous=select.value;state.noModel=!catalog.some(p=>p.available);
   const none=node('option','모델 없음 · SQL만');none.value='';
   select.replaceChildren(...(state.noModel?[none]:[]),...catalog.map(p=>{const o=node('option',p.label+(p.available?'':' · 미설치'));o.value=p.id;o.disabled=!p.available;return o;}));
-  select.value=catalog.find(p=>p.id===previous&&p.available)?.id||catalog.find(p=>p.available)?.id||'';select.title=state.noModel?NO_MODEL_HINT:'';
+  select.value=catalog.find(p=>p.id===(previous||state.preferences?.defaultProvider)&&p.available)?.id||catalog.find(p=>p.available)?.id||'';select.title=state.noModel?NO_MODEL_HINT:'';
   syncProviderPickers();applyNoModel();renderMainContext();
 }
 function applyNoModel(){
@@ -127,6 +127,8 @@ function applyNoModel(){
   $('conversation-input').placeholder=off?'AI 모델이 연결되지 않아 대화를 사용할 수 없습니다':'현재 요청에 이어서 답변하세요';
   for(const id of ['start-analysis','run-conversation','review-analysis']){if(off)$(id).disabled=true;$(id).title=off?NO_MODEL_HINT:'';}
 }
+// Screens without a model picker use the 설정 default; it falls back to the composer's choice when unset or not installed.
+function defaultProvider(){const id=state.preferences?.defaultProvider;return (state.providerCatalog||[]).some(p=>p.id===id&&p.available)?id:$('provider').value;}
 // One provider setting shared by the bottom and side composers.
 function syncProviderPickers(){const main=$('provider'),side=$('side-provider');side.replaceChildren(...[...main.options].map(o=>{const c=o.cloneNode(true);c.selected=o.value===main.value;return c;}));side.value=main.value;}
 $('provider').addEventListener('change',syncProviderPickers);$('side-provider').onchange=()=>{$('provider').value=$('side-provider').value;syncProviderPickers();};
@@ -1043,9 +1045,13 @@ function renderAnalysis(reset=false){
   const running=analysis.job.state==='running';choices.inert=running;
   $('start-analysis').disabled=!hasScopes()||running||state.busy||state.loadingConnection||Boolean(state.noModel);
   $('cancel-analysis').hidden=!running;$('cancel-analysis').disabled=Boolean(analysis.job.cancel);
-  const job=analysis.job;
-  $('analysis-progress').textContent=running?(job.cancel?'현재 AI 응답 이후 중단합니다.':job.phase+' · '+job.done+' / '+(job.total||'?')+' 테이블'):
-    job.state==='error'?job.error:job.state==='cancelled'?'분석을 중단했습니다. 기존 문서는 유지됩니다.':job.state==='success'?'분석 문서를 생성했습니다.':'분석할 스키마를 선택하세요.';
+  const job=analysis.job,seconds=job.startedAt?Math.max(0,Math.round((Date.now()-Date.parse(job.startedAt))/1000)):0;
+  const elapsed=seconds>=60?Math.floor(seconds/60)+'분 '+seconds%60+'초':seconds+'초';
+  $('analysis-progress').textContent=running?(job.cancel?'중지하는 중…':job.phase+(job.total?' · '+job.done+' / '+job.total+' 테이블':'')+' · '+elapsed+' 경과'):
+    job.state==='error'?job.error:job.state==='cancelled'?'분석을 중지했습니다. 기존 문서는 유지됩니다.':job.state==='success'?'분석 문서를 생성했습니다.':'분석할 스키마를 선택하세요.';
+  $('analysis-current').textContent=running&&job.current?.length?'분석 중: '+job.current.join(', '):'';
+  const bar=$('analysis-bar');bar.hidden=!running;if(job.total){bar.max=job.total;bar.value=job.done;}else bar.removeAttribute('value');
+  document.querySelector('[data-tab="analysis"]').classList.toggle('running',running);
   const root=$('analysis-documents');root.replaceChildren();
   for(const scope of analysis.scopes){
     const group=node('div',undefined,'analysis-scope');
@@ -1078,7 +1084,7 @@ function renderSchemaThreads(){
 }
 $('schema-question-form').onsubmit=e=>{e.preventDefault();const question=$('schema-question').value.trim();if(!question||state.busy||state.loadingConnection||!state.active)return;
   return busy($('schema-question-send'),'스키마 질문을 보내는 중… 데이터는 조회하지 않습니다.',async()=>{
-    const cid=state.active,result=await api(route('/schema-chat'),{question,provider:$('provider').value});$('schema-question').value='';
+    const cid=state.active,result=await api(route('/schema-chat'),{question,provider:defaultProvider()});$('schema-question').value='';
     if(cid!==state.active)return;await refreshDetail();openSchemaThread(result.requestId);notice('스키마 대화를 시작했습니다. 확인한 내용은 DB 기억 후보로 제안됩니다.');
   });};
 $('schema-question').onkeydown=e=>{if((e.metaKey||e.ctrlKey)&&e.key==='Enter'&&!e.isComposing){e.preventDefault();$('schema-question-form').requestSubmit();}};
@@ -1117,9 +1123,9 @@ $('start-analysis').onclick=()=>busy($('start-analysis'),'스키마 자동 분�
   if(!scopes.length)throw new Error('분석할 스키마를 선택하세요.');
   analysisEpoch++;clearTimeout(analysisTimer);$('analysis-progress').textContent='분석 시작 중…';
   $('analysis-viewer').hidden=true;
-  state.detail.analysis=await api(route('/analysis-start'),{scopes,provider:$('provider').value});renderAnalysis();notice('분석을 시작했습니다. 진행 상태는 스키마 분석 화면에서 확인할 수 있습니다.');
+  state.detail.analysis=await api(route('/analysis-start'),{scopes,provider:defaultProvider()});renderAnalysis();notice('분석을 시작했습니다. 진행 상태는 스키마 분석 화면에서 확인할 수 있습니다.');
 });
-$('cancel-analysis').onclick=()=>busy($('cancel-analysis'),'분석 중단을 요청합니다.',async()=>{state.detail.analysis=await api(route('/analysis-cancel'),{});renderAnalysis();notice('현재 AI 응답 이후 분석을 중단합니다.');});
+$('cancel-analysis').onclick=()=>busy($('cancel-analysis'),'분석을 중지합니다.',async()=>{state.detail.analysis=await api(route('/analysis-cancel'),{});renderAnalysis();notice('분석을 중지합니다. 실행 중인 AI 응답도 바로 끝냅니다.');});
 $('continue-result').onclick=()=>{if(!state.busy&&!state.loadingConnection&&(currentView()||validExportTab(activeResult())))conversation.follow(resultContext());};
 $('conversation-form').onsubmit=event=>{event.preventDefault();submitRequest('natural',true);};
 $('conversation-input').addEventListener('keydown',event=>{if(!event.isComposing&&event.keyCode!==229&&event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();submitRequest('natural',true);}});
@@ -1230,7 +1236,7 @@ function knowledgeThread(requestId){
     form.append(input,send);el.append(status,log,form,error);
     t={el,log,status,input,send,error,busy:false,result:null};knowledgeThreads.set(requestId,t);
     const run=async(path,body)=>{if(t.busy||state.busy||state.loadingConnection)return;t.busy=true;t.error.textContent='';paintThread(requestId);
-      const cid=state.active;try{const response=await api('/connections/'+encodeURIComponent(cid)+path,{...body,provider:$('provider').value});t.result=response.lookupResult||null;if(cid===state.active)await refreshDetail();return response;}
+      const cid=state.active;try{const response=await api('/connections/'+encodeURIComponent(cid)+path,{...body,provider:defaultProvider()});t.result=response.lookupResult||null;if(cid===state.active)await refreshDetail();return response;}
       catch(err){t.error.textContent=err.message;if(cid===state.active)await refreshDetail().catch(()=>{});}finally{t.busy=false;paintThread(requestId);}};
     t.ask=()=>{const question=input.value.trim();if(!question)return;input.value='';return run('/knowledge-chat',{contextRequestId:requestId,question});};
     t.decide=(id,decision)=>run('/knowledge-lookup',{requestId:id,decision});
@@ -1279,7 +1285,10 @@ const editorHeight=(()=>{const handle=$('editor-splitter'),column=document.query
   handle.ondblclick=toggle;$('editor-collapse').onclick=toggle;
   return {restore(prefs){if(prefs?.editorHeight)apply(prefs.editorHeight,false);}};})();
 // 설정: theme (시스템 설정 따름 / 라이트 / 다크) is applied at once and saved in the app preferences.
-$('open-settings').onclick=()=>{for(const radio of document.querySelectorAll('[name="theme"]'))radio.checked=radio.value===DbwTheme.get();$('settings-version').textContent=$('app-version').textContent?'DB Workbench '+$('app-version').textContent:'';$('settings-dialog').showModal();};
+$('open-settings').onclick=()=>{for(const radio of document.querySelectorAll('[name="theme"]'))radio.checked=radio.value===DbwTheme.get();
+  const models=$('default-provider');models.replaceChildren(...(state.providerCatalog||[]).map(p=>{const o=node('option',p.label+(p.available?'':' · 미설치'));o.value=p.id;o.disabled=!p.available;return o;}));models.value=defaultProvider();models.disabled=Boolean(state.noModel);$('settings-version').textContent=$('app-version').textContent?'DB Workbench '+$('app-version').textContent:'';$('settings-dialog').showModal();};
+$('default-provider').onchange=()=>{const value=$('default-provider').value;state.preferences={...state.preferences,defaultProvider:value};$('provider').value=value;syncProviderPickers();
+  api('/preferences',{defaultProvider:value}).catch(err=>notice('기본 AI 모델 설정을 저장하지 못했습니다: '+err.message,true));};
 for(const radio of document.querySelectorAll('[name="theme"]'))radio.onchange=()=>{DbwTheme.set(radio.value);api('/preferences',{theme:radio.value}).catch(err=>notice('테마 설정을 저장하지 못했습니다: '+err.message,true));};
 // Right panel width: drag the bar left of the panel or use ← →; saved as a layout preference.
 const sideWidth=(()=>{const handle=$('side-resize'),grid=$('query-work-grid'),panel=$('request-side-panel'),min=260,max=()=>Math.max(min,Math.min(900,Math.floor(window.innerWidth*.5)));

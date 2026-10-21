@@ -110,7 +110,7 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         if question=='그 대상 조회해줘':return {'text':'조건에 맞는 사용자를 조회합니다.','sql':'SELECT * FROM main.orders WHERE id=1'}
         if '설명' in question:return {'text':'테이블을 조회하는 SQL입니다.','sql':None}
         return {'text':'현재 요청을 다시 해석했습니다.','sql':'SELECT '+str(count[0])+' AS generation'}
-    def describe(provider,tables,relations,engine):
+    def describe(provider,tables,relations,engine,**_):
         return {t['schema']+'.'+t['name']:{'summary':'주문과 고객 정보의 구조 설명','notes':'동일 컬럼명 관계 후보를 확인하세요.','questions':['이 테이블의 금액 단위와 업무상 예외는 무엇인가요?']} for t in tables}
     def collect_schema(cid):
         selected=app.store.connection(cid)['allowedSchemas']

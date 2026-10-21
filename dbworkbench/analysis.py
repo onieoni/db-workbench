@@ -87,7 +87,7 @@ def relation_text(items):
     return '\n'.join(lines)
 
 
-def build(app,cid,scopes,provider,progress=None,expected_revision=None):
+def build(app,cid,scopes,provider,progress=None,expected_revision=None,stop=None):
     from .knowledge import redact
     config=app.store.connection(cid)
     if expected_revision and config['revision']!=expected_revision:raise ValueError('분석 시작 후 연결 설정이 변경되었습니다.')
@@ -101,15 +101,15 @@ def build(app,cid,scopes,provider,progress=None,expected_revision=None):
     if any(len(json.dumps(t,ensure_ascii=False))>50000 for t in tables):raise ValueError('매우 큰 테이블은 현재 자동 분석 범위를 초과합니다.')
     links=relations(tables);descriptions={}
     # Small batches avoid overflowing a CLI prompt while keeping progress observable.
-    offset=0
-    for batch in batches(tables):
-        if progress:progress(offset,len(tables))
+    offset=0;groups=list(batches(tables))
+    for number,batch in enumerate(groups,1):
         names={t['schema']+'.'+t['name'] for t in batch}
+        if progress:progress(offset,len(tables),'AI 분석 '+str(number)+'/'+str(len(groups))+' 묶음',sorted(names))
         relevant=prompt_relations(links,names)
-        result=providers.describe_tables(provider,batch,relevant,config['engine'])
+        result=providers.describe_tables(provider,batch,relevant,config['engine'],stop=stop)
         if set(result)!=names:raise ValueError('AI 분석 응답에 테이블 설명이 누락되거나 범위 밖 테이블이 있습니다.')
         descriptions.update(result);offset+=len(batch)
-    if progress:progress(len(tables),len(tables))
+    if progress:progress(len(tables),len(tables),'문서 작성',[])
     at=datetime.now(timezone.utc).isoformat();generation=str(uuid.uuid4())
     parent=app.analysis.directory(cid);folder=parent/generation
     folder.mkdir(mode=0o700)
@@ -139,7 +139,7 @@ def build(app,cid,scopes,provider,progress=None,expected_revision=None):
                 files.append({'id':file_id,'scope':s,'table':table,'title':title,'generation':generation,'filename':filename,'formatVersion':analysis_quality.VERSION,'contextLength':context_length})
         # Publish only a complete generation and revalidate the connection/snapshot.
         with app.connection_lock(cid):
-            if progress:progress(len(tables),len(tables))
+            if progress:progress(len(tables),len(tables),'게시 전 검증',[])
             current=app.store.connection(cid)
             if current['revision']!=config['revision']:raise ValueError('분석 중 연결 설정이 변경되었습니다. 다시 분석하세요.')
             latest=app.store.read(cid,'schema',{}).get('tables',[])
@@ -156,7 +156,7 @@ def build(app,cid,scopes,provider,progress=None,expected_revision=None):
 
 
 class Analysis:
-    def __init__(self,app):self.app=app;self.jobs={};self.lock=threading.Lock();self.workers={};self.closed=False
+    def __init__(self,app):self.app=app;self.jobs={};self.lock=threading.Lock();self.workers={};self.stops={};self.closed=False
     def directory(self,cid):
         self.app.store._id(cid);self.app.store.connection(cid)
         parent=self.app.store.root/cid
@@ -230,7 +230,8 @@ class Analysis:
         with self.lock:
             if self.closed:raise ValueError('분석 작업자가 종료되었습니다.')
             if self.jobs.get(cid,{}).get('state')=='running':raise ValueError('이미 분석 중입니다.')
-            self.jobs[cid]={'state':'running','done':0,'total':0,'phase':'스키마 수집','cancel':False}
+            self.jobs[cid]={'state':'running','done':0,'total':0,'phase':'스키마 수집','current':[],'startedAt':datetime.now(timezone.utc).isoformat(),'cancel':False}
+            self.stops[cid]=threading.Event()
             worker=threading.Thread(target=self._run,args=(cid,scopes,provider,c['revision']),daemon=True)
             self.workers[cid]=worker;worker.start()
         return self.status(cid)
@@ -238,27 +239,32 @@ class Analysis:
         with self.lock:
             self.closed=True
             for job in self.jobs.values():job['cancel']=True
+            for stop in self.stops.values():stop.set()
             workers=list(self.workers.values())
         for worker in workers:worker.join()
     def cancel(self,cid):
         with self.lock:
             job=self.jobs.get(cid)
-            if job and job['state']=='running':job['cancel']=True
+            if job and job['state']=='running':
+                job['cancel']=True
+                if cid in self.stops:self.stops[cid].set()
         return self.status(cid)
     def _run(self,cid,scopes,provider,revision):
         try:
             with self.app.connection_lock(cid):
                 if self.app.store.connection(cid)['revision']!=revision:raise ValueError('연결 설정이 변경되었습니다.')
                 self.app.db.schema(cid)
-            def progress(done,total):
+            def progress(done,total,phase='문서 작성',current=()):
                 with self.lock:
                     job=self.jobs[cid]
-                    if job['cancel']:raise InterruptedError('분석을 중단했습니다. 기존 문서는 유지됩니다.')
-                    job.update(done=done,total=total,phase='MD 생성')
-            build(self.app,cid,scopes,provider,progress,revision)
-            with self.lock:self.jobs[cid].update(state='success',phase='완료')
+                    if job['cancel']:raise InterruptedError('분석을 중지했습니다. 기존 문서는 유지됩니다.')
+                    job.update(done=done,total=total,phase=phase,current=list(current)[:8])
+            with self.lock:stop=self.stops.get(cid)
+            progress(0,0,'스키마 구조 확인')
+            build(self.app,cid,scopes,provider,progress,revision,stop)
+            with self.lock:self.jobs[cid].update(state='success',phase='완료',current=[])
         except Exception as error:
-            with self.lock:self.jobs[cid].update(state='cancelled' if isinstance(error,InterruptedError) else 'error',error=self.app.safe_error(cid,error))
+            with self.lock:self.jobs[cid].update(state='cancelled' if isinstance(error,InterruptedError) else 'error',current=[],error=self.app.safe_error(cid,error))
         finally:
             # Run history for the 스키마 분석 screen (newest 50); never blocks or fails the run itself.
             try:
@@ -269,4 +275,4 @@ class Analysis:
                     self.app.store.write(cid,'analysis-runs',runs[-50:])
             except Exception:pass
             with self.lock:
-                if self.workers.get(cid) is threading.current_thread():self.workers.pop(cid,None)
+                if self.workers.get(cid) is threading.current_thread():self.workers.pop(cid,None);self.stops.pop(cid,None)

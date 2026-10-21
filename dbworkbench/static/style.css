@@ -550,7 +550,7 @@ main{padding:28px 26px 18px}.brand{margin-bottom:24px}
 .request-card .sql-editor{min-height:120px}#form-test-status{font-size:12px;line-height:1.7;color:var(--green)}#form-test-status.error{color:var(--c-f39487)}
 @media(max-width:700px){.dialog-actions{flex-wrap:wrap}.result-tab{max-width:200px}.result-tab [role=tab]{max-width:160px}}
 .analysis-shortcut{width:100%;font-size:11px;margin-top:12px;background:var(--c-303840)}.analysis-card{margin-bottom:20px}
-.analysis-scopes{display:flex;gap:18px;flex-wrap:wrap}.analysis-scopes .check{margin:0 0 10px}.analysis-progress{display:flex;align-items:center;gap:15px;font-size:12px;min-height:30px}
+.analysis-scopes{display:flex;gap:18px;flex-wrap:wrap}.analysis-scopes .check{margin:0 0 10px}.analysis-progress{display:flex;align-items:center;gap:15px;font-size:12px;min-height:30px}.analysis-progress-text{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}.analysis-progress-text small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.analysis-progress-text progress{width:100%;height:6px}
 .analysis-scope{padding:15px 0;border-top:1px solid var(--line);margin-top:12px}.analysis-scope>strong,.analysis-scope>small{display:block;margin-bottom:8px}.analysis-scope>button{margin:2px}
 #analysis-documents{max-height:300px;overflow:auto}#analysis-document-body{max-height:500px;overflow:auto}.analysis-card .card-heading small{display:block;margin-top:8px}
 
@@ -1063,7 +1063,7 @@ var(--c-aadddd)-connection{padding:0;width:26px;height:26px;font-size:inherit}va
 :root[data-theme="light"]{--er-edge:#8794a3;color-scheme:light}
 body{background:var(--bg);color:var(--text)}
 .settings-theme{border:1px solid var(--border);border-radius:8px;padding:8px 14px;margin:0}.settings-theme legend{font-size:12px;font-weight:600;padding:0 4px}
-.settings-theme .check{margin:8px 0}.settings-theme small{margin-left:6px}.settings-version{margin:12px 0 0}
+.settings-theme .check{margin:8px 0}.settings-theme+.settings-theme{margin-top:12px}.settings-theme select{display:block;margin:8px 0 6px}.settings-theme .settings-note{display:block;margin:0 0 6px}.settings-theme small{margin-left:6px}.settings-version{margin:12px 0 0}
 .update-toolbar .settings-button{width:26px;height:26px;padding:0;display:inline-flex;align-items:center;justify-content:center}
 /* Flat admin look (both themes): one blue for primary actions, flat 8px cards with thin borders, quiet shadows. */
 :root{--primary:#2f6fed;--primary-hover:#255fd4;--radius:8px}
@@ -1085,7 +1085,7 @@ body{padding-left:60px}
 .app-rail button{display:flex;flex-direction:column;align-items:center;gap:3px;width:48px;padding:8px 0 6px;border:0;border-radius:8px;background:transparent;color:var(--muted-text);font-size:9.5px;line-height:1.2;letter-spacing:-.2px}
 .app-rail button:hover{background:color-mix(in srgb,var(--text) 7%,transparent);color:var(--text)}
 .app-rail button.active{background:color-mix(in srgb,var(--primary) 14%,transparent);color:var(--primary);font-weight:600}
-.app-rail button span{white-space:nowrap}
+.app-rail button span{white-space:nowrap}.app-rail button{position:relative}.app-rail button.running::after{content:"";position:absolute;top:6px;right:10px;width:7px;height:7px;border-radius:50%;background:var(--primary)}
 .app-rail-bottom{margin-top:auto}
 @media(max-width:700px){body{padding-left:0}.app-rail{position:static;width:auto;height:auto;flex-direction:row;justify-content:flex-start;padding:6px 10px;border-right:0;border-bottom:1px solid var(--border)}.app-rail-bottom{margin:0 0 0 auto}}
 

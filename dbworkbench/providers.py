@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 from .knowledge import redact
 from .sql_policy import read_function_examples
 from .dialects import prompt_guidance
@@ -101,7 +102,7 @@ def history_context(history):
     return [{'role':str(m.get('role','')),'text':redact(str(m.get('text',''))[:40000]),'sql':redact(str(m.get('sql') or '')[:20000]),'viewSql':redact(str(m.get('viewSql') or '')[:20000]),'executionStatus':str(m.get('executionStatus') or ''),'executionError':redact(str(m.get('executionError') or '')[:1500])} for m in history if isinstance(m,dict)]
 
 
-def propose(provider, question, context, history, engine, *, memory_evidence=None, interview=False, knowledge=False):
+def propose(provider, question, context, history, engine, *, memory_evidence=None, interview=False, knowledge=False, stop=None):
     if not isinstance(question,str) or not question.strip() or len(question)>10000: raise ValueError('Question must contain 1–10000 characters')
     executable=require_provider(provider)
     content=context.get('text','') if isinstance(context,dict) else str(context)
@@ -159,9 +160,9 @@ def propose(provider, question, context, history, engine, *, memory_evidence=Non
             'Do not reveal credentials. SQL will be independently validated and writes need preview and confirmation.\n'
             +json.dumps({'current_time':datetime.now().astimezone().isoformat(),'question':redact(question),'context':redact(content),'history':recent,'memory_evidence':memory_evidence or []},ensure_ascii=False))
     if len(prompt)>250000: raise ValueError('대화가 너무 깁니다. 지역·상품·반경 등 필요한 조건을 포함하여 새 요청을 시작하세요.')
-    return parse_output(provider, structured_cli(provider,prompt,SCHEMA))
+    return parse_output(provider, structured_cli(provider,prompt,SCHEMA,stop))
 
-def structured_cli(provider,prompt,output_schema):
+def structured_cli(provider,prompt,output_schema,stop=None):
     executable=require_provider(provider)
     with tempfile.TemporaryDirectory(prefix='db-workbench-ai-') as temp:
         schema=Path(temp)/'response-schema.json'; schema.write_text(json.dumps(output_schema))
@@ -176,14 +177,28 @@ def structured_cli(provider,prompt,output_schema):
                   '--strict-mcp-config','--mcp-config',str(mcp),'--setting-sources','','--no-session-persistence']
         # Keep login/session discovery while excluding arbitrary project and secret env settings.
         env={k:v for k,v in os.environ.items() if k in ('HOME','PATH','USER','LOGNAME','LANG','LC_ALL','TMPDIR','SYSTEMROOT')}
-        try: result=subprocess.run(args,input=prompt,text=True,capture_output=True,cwd=temp,env=env,timeout=180,check=False)
-        except subprocess.TimeoutExpired: raise ValueError('AI CLI timed out after 180 seconds')
-        except OSError: raise ValueError('Could not start AI CLI')
-        if result.returncode: raise ValueError(provider+' CLI failed; check its login and subscription in a terminal')
-        return result.stdout
+        if stop is None:
+            try: result=subprocess.run(args,input=prompt,text=True,capture_output=True,cwd=temp,env=env,timeout=180,check=False)
+            except subprocess.TimeoutExpired: raise ValueError('AI CLI timed out after 180 seconds')
+            except OSError: raise ValueError('Could not start AI CLI')
+            returncode,stdout=result.returncode,result.stdout
+        else:
+            # Stoppable runs (schema analysis) poll each second so a stop request ends the CLI at once.
+            try: proc=subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,cwd=temp,env=env)
+            except OSError: raise ValueError('Could not start AI CLI')
+            deadline=time.monotonic()+180;pending=prompt
+            while True:
+                try: stdout,_=proc.communicate(pending,timeout=1);break
+                except subprocess.TimeoutExpired:
+                    pending=None
+                    if stop.is_set(): proc.kill();proc.communicate();raise InterruptedError('분석을 중지했습니다. 기존 문서는 유지됩니다.')
+                    if time.monotonic()>deadline: proc.kill();proc.communicate();raise ValueError('AI CLI timed out after 180 seconds')
+            returncode=proc.returncode
+        if returncode: raise ValueError(provider+' CLI failed; check its login and subscription in a terminal')
+        return stdout
 
 
-def describe_tables(provider,tables,relations,engine):
+def describe_tables(provider,tables,relations,engine,stop=None):
     question=('스키마 자동 분석입니다. 실제 데이터 행은 제공하지 않습니다. 같은 컬럼명을 기본 연관 후보로 보고 '
               '타입 차이, 공통 관리 컬럼, 조인 대상 모호성 등 특이점을 중심으로 정리하세요. '
               '테이블 역할과 컬럼 의미는 추정임을 드러내고 가격 단위나 업무 규칙을 만들어내지 마세요. '
@@ -198,7 +213,7 @@ def describe_tables(provider,tables,relations,engine):
               '사용자에게 묻는 구체적인 한국어 질문 최대 3개, 각 500자 이하입니다. 이미 확인되는 구조를 묻거나 '
               '추측을 사실로 단정하지 마세요. 필요한 질문이 없으면 빈 배열입니다. '
               '각 문자열은 4000자 이하로 작성하세요. sql은 null, tables는 빈 배열로 반환하세요.')
-    payload=propose(provider,question,{'text':json.dumps({'tables':tables,'relationship_candidates':relations},ensure_ascii=False)},[],engine)
+    payload=propose(provider,question,{'text':json.dumps({'tables':tables,'relationship_candidates':relations},ensure_ascii=False)},[],engine,stop=stop)
     if payload.get('sql') or payload.get('tables') or payload.get('exportPlan'):raise ValueError('자동 분석은 SQL 실행 없이 문서만 생성해야 합니다.')
     try:result=json.loads(payload['text'])
     except (ValueError,TypeError):raise ValueError('AI 분석 문서 형식이 올바르지 않습니다.')

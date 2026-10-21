@@ -7,7 +7,7 @@ from dbworkbench.analysis import build
 class GuidanceTests(unittest.TestCase):
     setUp=test_analysis.AnalysisTests.setUp
     def with_questions(self):
-        def describe(provider,tables,*args):
+        def describe(provider,tables,*args,**_):
             return {t['schema']+'.'+t['name']:{'summary':'상품 정보 추정','notes':'업무 확인 필요','questions':['가격 단위와 적용되는 예외는 무엇인가요?']} for t in tables}
         with patch('dbworkbench.providers.describe_tables',side_effect=describe):return build(self.app,self.cid,['public'],'codex')
     def test_guidance_defer_and_schema_change(self):
