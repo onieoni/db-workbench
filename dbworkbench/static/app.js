@@ -447,7 +447,7 @@ function openInterview(question,button){
 function skipInterview(question,skip,button){
   return busy(button,skip?'질문을 건너뜁니다.':'질문을 다시 표시합니다.',async()=>{state.detail.analysis=await api(route('/analysis-interview-skip'),{id:question.id,skip,connectionRevision:state.detail.connection.revision});renderAnalysis();renderSchema();});
 }
-const interviewGroupsOpen=new Map();
+let interviewOpenTable=null,interviewShowDone=false;
 // Import: the file becomes one literal INSERT (header = column names, ≤100 rows) shown in the ordinary change
 // preview; nothing is written until 확인하고 적용.
 let importTarget=null;
@@ -1067,23 +1067,33 @@ function renderAnalysis(reset=false){
   if(!guidance?.needsScopes&&analysis.scopes.some(s=>s.needsQualityUpdate))$('analysis-guidance-text').textContent='기존 문서의 관계·조회 범위·예외 항목을 보완하려면 재분석하세요. 기존 문서와 승인한 기억은 유지됩니다.';
   $('review-analysis').textContent=guidance?.needsScopes?'DB·스키마 선택':'분석 범위 선택';
   const interviews=analysis.interviews||[],interviewRoot=$('analysis-interviews');interviewRoot.replaceChildren();$('analysis-interview-section').hidden=!interviews.length;
+  // A bounded box in the narrow chat column: one folded row per table (opening one closes the others), finished
+  // tables behind 완료 n개 보기, so the conversation below stays in reach however many questions there are.
   const pending=q=>!q.answered&&!q.skipped,groups=new Map();
   for(const q of interviews){const key=q.scope+'.'+q.table;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(q);}
   const blocked=state.busy||state.loadingConnection,action=(label,run,cls='quiet')=>{const b=node('button',label,cls);b.type='button';b.disabled=blocked;b.onclick=()=>run(b);return b;};
-  for(const [name,items] of [...groups].sort((a,b)=>(b[1].some(pending)-a[1].some(pending))||a[0].localeCompare(b[0]))){
+  const ordered=[...groups].sort((a,b)=>(b[1].some(pending)-a[1].some(pending))||a[0].localeCompare(b[0]));
+  const open=ordered.filter(([,items])=>items.some(pending)),finished=ordered.length-open.length,remaining=interviews.filter(pending).length;
+  $('analysis-interview-count').textContent=remaining?'남은 '+remaining+' · 테이블 '+open.length+'개':'모두 확인함';
+  const multiSchema=new Set(interviews.map(q=>q.scope)).size>1;
+  for(const [name,items] of interviewShowDone?ordered:open){
     const left=items.filter(pending),done=items.filter(q=>!pending(q)),group=node('details',undefined,'interview-group'),summary=node('summary');
-    group.open=interviewGroupsOpen.get(name)??left.length>0;summary.onclick=()=>interviewGroupsOpen.set(name,!group.open);
-    summary.append(node('strong',name),node('small',left.length?'남은 질문 '+left.length+' / '+items.length:'모두 확인함 · '+items.length+'개','muted'));group.append(summary);
-    for(const q of left){const row=node('article',undefined,'memory-card');row.append(node('p',q.question));
-      const actions=node('div',undefined,'interview-actions');actions.append(action('이 질문에 답하기',b=>openInterview(q,b)),action('건너뛰기',b=>skipInterview(q,true,b)));row.append(actions);group.append(row);}
-    for(const q of done){const row=node('div',undefined,'interview-done');const text=node('div');
-      text.append(node('small',q.skipped?'건너뜀':'답변함 · 기억 승인은 별도','muted'),node('p',q.question));if(q.answered&&!q.skipped)text.append(node('p','답: '+q.answers[q.answers.length-1],'interview-answer'));
-      row.append(text,q.skipped?action('다시 표시',b=>skipInterview(q,false,b)):action('답변 이어가기',b=>openInterview(q,b)));group.append(row);}
+    group.open=interviewOpenTable===name;summary.onclick=e=>{e.preventDefault();interviewOpenTable=group.open?null:name;renderAnalysis();};
+    summary.append(node('strong',multiSchema?name:items[0].table),node('span',left.length?left.length+' / '+items.length:'완료','interview-badge'+(left.length?'':' done')));summary.title=name;group.append(summary);
+    if(group.open){
+      for(const q of left){const row=node('div',undefined,'interview-item');row.append(node('p',q.question));
+        const actions=node('div',undefined,'interview-actions');actions.append(action('답하기',b=>openInterview(q,b)),action('건너뛰기',b=>skipInterview(q,true,b)));row.append(actions);group.append(row);}
+      for(const q of done){const row=node('div',undefined,'interview-done');const text=node('div');
+        text.append(node('small',q.skipped?'건너뜀':'답변함 · 기억 승인 전','muted'),node('p',q.question));if(q.answered&&!q.skipped)text.append(node('p','답: '+q.answers[q.answers.length-1],'interview-answer'));
+        row.append(text,q.skipped?action('다시 표시',b=>skipInterview(q,false,b)):action('이어가기',b=>openInterview(q,b)));group.append(row);}
+    }
     interviewRoot.append(group);
   }
+  if(!open.length&&!interviewShowDone)interviewRoot.append(node('p','남은 질문이 없습니다.','muted interview-empty'));
+  if(finished){const toggle=node('button',interviewShowDone?'완료한 테이블 숨기기':'완료한 테이블 '+finished+'개 보기','quiet interview-more');toggle.type='button';toggle.onclick=()=>{interviewShowDone=!interviewShowDone;renderAnalysis();};interviewRoot.append(toggle);}
   const choices=$('analysis-scopes');
   if(reset){
-    choices.replaceChildren();$('analysis-viewer').hidden=true;$('analysis-document-body').textContent='';$('analysis-doc-empty').hidden=false;$('schema-thread').replaceChildren();schemaThread=null;
+    choices.replaceChildren();$('analysis-viewer').hidden=true;$('analysis-document-body').textContent='';$('analysis-doc-empty').hidden=false;$('schema-thread').replaceChildren();schemaThread=null;interviewOpenTable=null;interviewShowDone=false;
     for(const name of state.detail.connection.allowedSchemas){const label=node('label',undefined,'check');const box=node('input');box.type='checkbox';box.value=name;box.checked=true;label.append(box,document.createTextNode(name));choices.append(label);}
   }
   const running=analysis.job.state==='running';choices.inert=running;
@@ -1113,7 +1123,7 @@ function renderAnalysis(reset=false){
 // 스키마 분석 screen: schema conversations (free questions and AI interview questions) use the knowledge chat — no data
 // queries without approval; confirmed knowledge comes back as DB 기억 candidates in the 정리 문서 view.
 let schemaThread=null;
-function openSchemaThread(requestId){schemaThread=requestId;$('schema-thread').replaceChildren(knowledgeThread(requestId));renderSchemaThreads();document.querySelector('[data-tab="analysis"]').click();$('schema-thread').querySelector('textarea')?.focus();}
+function openSchemaThread(requestId){schemaThread=requestId;$('schema-thread').replaceChildren(knowledgeThread(requestId));renderSchemaThreads();document.querySelector('[data-tab="analysis"]').click();$('schema-thread').scrollIntoView({block:'nearest',behavior:'smooth'});$('schema-thread').querySelector('textarea')?.focus({preventScroll:true});}
 function renderSchemaThreads(){
   const root=$('schema-threads');if(!root)return;root.replaceChildren();
   const roots=(state.detail?.messages||[]).filter(m=>m.role==='assistant'&&(m.kind==='schema_chat'||m.kind==='schema_interview')).reverse();
