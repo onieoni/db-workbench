@@ -1072,7 +1072,7 @@ function renderAnalysis(reset=false){
   const blocked=state.busy||state.loadingConnection,action=(label,run,cls='quiet')=>{const b=node('button',label,cls);b.type='button';b.disabled=blocked;b.onclick=()=>run(b);return b;};
   for(const [name,items] of [...groups].sort((a,b)=>(b[1].some(pending)-a[1].some(pending))||a[0].localeCompare(b[0]))){
     const left=items.filter(pending),done=items.filter(q=>!pending(q)),group=node('details',undefined,'interview-group'),summary=node('summary');
-    group.open=interviewGroupsOpen.get(name)??left.length>0;group.ontoggle=()=>interviewGroupsOpen.set(name,group.open);
+    group.open=interviewGroupsOpen.get(name)??left.length>0;summary.onclick=()=>interviewGroupsOpen.set(name,!group.open);
     summary.append(node('strong',name),node('small',left.length?'남은 질문 '+left.length+' / '+items.length:'모두 확인함 · '+items.length+'개','muted'));group.append(summary);
     for(const q of left){const row=node('article',undefined,'memory-card');row.append(node('p',q.question));
       const actions=node('div',undefined,'interview-actions');actions.append(action('이 질문에 답하기',b=>openInterview(q,b)),action('건너뛰기',b=>skipInterview(q,true,b)));row.append(actions);group.append(row);}
