@@ -31,6 +31,25 @@ class GuidanceTests(unittest.TestCase):
             self.app.action(self.cid,'chat',dict(question='가격은 원 단위입니다.',requestId=str(uuid.uuid4()),contextRequestId=result['requestId']))
         self.assertIn(question['question'],propose.call_args.args[3][0]['text'])
         self.assertTrue(self.app.analysis.status(self.cid)['interviews'][0]['answered'])
+    def test_skip_hides_question_and_can_be_undone(self):
+        question=self.with_questions()['interviews'][0]
+        payload=dict(id=question['id'],connectionRevision=self.c['revision'])
+        status=self.app.action(self.cid,'analysis-interview-skip',payload)
+        self.assertTrue(next(q for q in status['interviews'] if q['id']==question['id'])['skipped'])
+        self.assertEqual(self.app.store.read(self.cid,'messages',[]),[]);self.assertEqual(self.app.memory.active(self.cid),[])
+        status=self.app.action(self.cid,'analysis-interview-skip',{**payload,'skip':False})
+        self.assertFalse(next(q for q in status['interviews'] if q['id']==question['id'])['skipped'])
+        with self.assertRaises(ValueError):self.app.action(self.cid,'analysis-interview-skip',{**payload,'connectionRevision':'old'})
+        with self.assertRaises(ValueError):self.app.action(self.cid,'analysis-interview-skip',{**payload,'id':'unknown'})
+    def test_status_carries_answers_and_table_summary(self):
+        question=self.with_questions()['interviews'][0]
+        result=self.app.action(self.cid,'analysis-interview',dict(id=question['id'],connectionRevision=self.c['revision']))
+        with patch('dbworkbench.providers.propose',return_value={'text':'확인','sql':None}):
+            self.app.action(self.cid,'chat',dict(question='가격은 원 단위입니다.',requestId=str(uuid.uuid4()),contextRequestId=result['requestId']))
+        status=self.app.analysis.status(self.cid)
+        self.assertEqual(next(q for q in status['interviews'] if q['id']==question['id'])['answers'],['가격은 원 단위입니다.'])
+        files=[f for f in status['scopes'][0]['files'] if f['table']]
+        self.assertTrue(files and all(f['summary']=='상품 정보 추정' for f in files))
     def test_stale_interview_and_other_connection_rejected(self):
         question=self.with_questions()['interviews'][0]
         self.app.store.save_connection(dict(id=self.cid,host='other'))

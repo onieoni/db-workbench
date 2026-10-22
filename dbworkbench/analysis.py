@@ -119,7 +119,7 @@ def build(app,cid,scopes,provider,progress=None,expected_revision=None,stop=None
             scoped=[t for t in tables if t['schema']==scope]
             if not scoped:continue
             summary='# '+scope+' 자동 분석\n\n분석 시각: '+at+'\n\n'+relation_text([r for r in links if any(v['table'].startswith(scope+'.') for v in r['targets'])])
-            documents=[(scope,'스키마 관계 요약',summary,None,0)]
+            documents=[(scope,'스키마 관계 요약',summary,None,0,'')]
             for t in scoped:
                 key=t['schema']+'.'+t['name'];info=descriptions[key]
                 related=[r for r in links if any(v['table']==key for v in r['targets'])]
@@ -131,12 +131,12 @@ def build(app,cid,scopes,provider,progress=None,expected_revision=None,stop=None
                     if '[REDACTED' in question:continue
                     interviews.append({'id':digest([generation,key,number]),'scope':scope,'table':t['name'],'question':question})
                 body+='\n\n구조 지문: '+digest(t)+'\n\n'+analysis_quality.verified_relations(t)+'\n\n'+relation_text(related)+'\n\n## 실제 수집 구조\n```json\n'+json.dumps(t,ensure_ascii=False,indent=2)+'\n```\n'
-                documents.append((scope,key,body,t['name'],context_length))
-            for s,title,body,table,context_length in documents:
+                documents.append((scope,key,body,t['name'],context_length,app.safe_text(cid,str(info.get('summary') or ''))[:600]))
+            for s,title,body,table,context_length,brief in documents:
                 file_id=digest([s,table]);filename=file_id+'.md'
                 with os.fdopen(os.open(str(folder/filename),os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'w') as handle:
                     handle.write(redact(body));handle.flush();os.fsync(handle.fileno())
-                files.append({'id':file_id,'scope':s,'table':table,'title':title,'generation':generation,'filename':filename,'formatVersion':analysis_quality.VERSION,'contextLength':context_length})
+                files.append({'id':file_id,'scope':s,'table':table,'title':title,'generation':generation,'filename':filename,'formatVersion':analysis_quality.VERSION,'contextLength':context_length,**({'summary':redact(brief)} if brief else {})})
         # Publish only a complete generation and revalidate the connection/snapshot.
         with app.connection_lock(cid):
             if progress:progress(len(tables),len(tables),'게시 전 검증',[])
@@ -172,15 +172,15 @@ class Analysis:
             if name not in config['allowedSchemas']:continue
             dependencies=value.get('dependencies',{name:value['schemaHash']})
             stale=value['identity']!=identity(config) or any(scope not in config['allowedSchemas'] or expected!=scope_hash(tables,scope) for scope,expected in dependencies.items())
-            scopes.append({'name':name,'at':value['at'],'provider':value['provider'],'stale':stale,'needsQualityUpdate':value.get('formatVersion',1)<analysis_quality.VERSION,'files':[{k:f[k] for k in ('id','title','table')} for f in value['files']]})
+            scopes.append({'name':name,'at':value['at'],'provider':value['provider'],'stale':stale,'needsQualityUpdate':value.get('formatVersion',1)<analysis_quality.VERSION,'files':[{k:f[k] for k in ('id','title','table','summary') if k in f} for f in value['files']]})
         with self.lock:job=dict(self.jobs.get(cid,{'state':'idle'}))
-        messages=self.app.store.read(cid,'messages',[]);interviews=[]
+        messages=self.app.store.read(cid,'messages',[]);interviews=[];skipped=set(self.app.store.read(cid,'analysis-interview-skips',[]))
         for scope in scopes:
             if scope['stale']:continue
             for question in manifest['scopes'][scope['name']].get('interviews',[]):
                 root=next((m for m in messages if m.get('analysisQuestionId')==question['id']),None)
-                answered=bool(root and any(m.get('role')=='user' and m.get('conversationId')==root['requestId'] for m in messages))
-                interviews.append({**question,'answered':answered,'requestId':root['requestId'] if root else None})
+                answers=[m.get('text','')[:300] for m in messages if root and m.get('role')=='user' and m.get('conversationId')==root['requestId']]
+                interviews.append({**question,'answered':bool(answers),'answers':answers[-3:],'skipped':question['id'] in skipped,'requestId':root['requestId'] if root else None})
         key=digest([analysis_quality.VERSION,identity(config),sorted(config['allowedSchemas']),[scope_hash(tables,s) for s in sorted(config['allowedSchemas'])]])
         valid={s['name'] for s in scopes if not s['stale'] and not s['needsQualityUpdate']}
         needed=not config['allowedSchemas'] or any(s not in valid for s in config['allowedSchemas'])
@@ -197,6 +197,15 @@ class Analysis:
         question=next((q for q in self.status(cid)['interviews'] if q['id']==ident),None)
         if not question:raise ValueError('분석이나 스키마가 변경되었습니다. 현재 확인 질문을 선택하세요.')
         return question
+    def skip(self,cid,data):
+        """Hide (or bring back) an AI confirmation question the user judged unimportant; nothing is learned from it."""
+        with self.app.store.lock:
+            if data.get('connectionRevision')!=self.app.store.connection(cid)['revision']:raise ValueError('DB 설정이 변경되었습니다.')
+            question=self.question(cid,data.get('id'))
+            skips=[i for i in self.app.store.read(cid,'analysis-interview-skips',[]) if i!=question['id']]
+            if data.get('skip',True):skips.append(question['id'])
+            self.app.store.write(cid,'analysis-interview-skips',skips[-1000:])
+        return self.status(cid)
     def interview(self,cid,data):
         with self.app.store.lock:
             if data.get('connectionRevision')!=self.app.store.connection(cid)['revision']:raise ValueError('DB 설정이 변경되었습니다.')

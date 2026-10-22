@@ -149,6 +149,7 @@ class App:
             return self.progress.run(cid,data.get('progressId'),lambda:requests.script_file(self,cid,data))
         if action=='analysis-defer':return self.analysis.defer(cid,data)
         if action=='analysis-interview':return self.analysis.interview(cid,data)
+        if action=='analysis-interview-skip':return self.analysis.skip(cid,data)
         if action=='analysis-start':return self.analysis.start(cid,data)
         if action=='analysis-status':return self.analysis.status(cid)
         if action=='schema-chat':
