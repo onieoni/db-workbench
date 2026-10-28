@@ -94,7 +94,8 @@ class RequestTests(unittest.TestCase):
             r = self.app.action(self.cid,'browse',dict(schema='public',table=name))
         from sqlglot import exp
         self.assertEqual(next(observed[0].find_all(exp.Table)).name, name)
-        self.assertEqual(observed[0].args['limit'].expression.this, '100')
+        # No fixed LIMIT: the read policy caps the first page and the result pager continues from there.
+        self.assertEqual(observed[0].args['limit'].expression.this, '501')
         self.assertEqual(r['result'],self.result)
         with self.assertRaises(ValueError): self.app.action(self.cid,'browse',dict(schema='private',table=name))
         with self.assertRaises(ValueError): self.app.action(self.cid,'browse',dict(schema='public',table='missing'))

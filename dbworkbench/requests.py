@@ -207,7 +207,7 @@ def browse(app, cid, data):
     if table is None:
         raise ValueError('테이블 목록을 갱신한 후 다시 선택하세요.')
     query = exp.select('*').from_(exp.Table(this=exp.to_identifier(name, quoted=True),
-                                         db=exp.to_identifier(schema, quoted=True))).limit(100)
+                                         db=exp.to_identifier(schema, quoted=True)))
     if table.get('primaryKey'):
         query = query.order_by(*(exp.column(key, quoted=True) for key in table['primaryKey']))
     sql = query.sql(dialect='mysql' if c['engine'] == 'mariadb' else 'postgres')

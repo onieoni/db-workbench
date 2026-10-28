@@ -50,7 +50,7 @@ const path=require('node:path');
   await root(pg).locator('.table-select[data-table="orders"]').click();await idle();
   assert.equal(await C.active(page),maria);assert.equal(executions.length,0);
   await root(pg).locator('.table-select[data-table="orders"]').click();await idle();
-  await page.waitForFunction(()=>document.querySelectorAll('#results tbody tr').length===100);
+  await page.waitForFunction(()=>document.querySelectorAll('#results tbody tr').length===150);
   assert.equal(await C.active(page),pg);
   assert.equal(executions.length,1);assert(executions[0].endsWith('/connections/'+pg+'/browse'));
   assert.equal(await root(maria).locator('.table-columns').first().isVisible(),true);
@@ -83,7 +83,7 @@ const path=require('node:path');
   assert.match(await page.locator('#notice').innerText(),/아직 실행하지 않았습니다/);assert.equal(runs,0,'templates never run');
   await menu('행 수 조회');await page.waitForFunction(()=>/main\.orders: 150행/.test(document.querySelector('#notice').textContent));assert.equal(runs,1,'row count is one validated query');
   await ordersRow.locator('.table-select').focus();await page.keyboard.press('Shift+F10');await page.keyboard.press('ArrowDown');await page.keyboard.press('End');
-  assert.equal(await page.evaluate(()=>document.activeElement.textContent),'DDL 보기 · 복사');await page.keyboard.press('ArrowDown');assert.equal(await page.evaluate(()=>document.activeElement.textContent),'처음 100행 조회','arrow keys wrap');await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(()=>document.activeElement.textContent),'DDL 보기 · 복사');await page.keyboard.press('ArrowDown');assert.equal(await page.evaluate(()=>document.activeElement.textContent),'처음 500행 조회','arrow keys wrap');await page.keyboard.press('Escape');
   await page.fill('#request-input','');
   // Read-only table properties from the collected snapshot: tabs with counts, arrow keys, jump to DDL.
   await menu('속성 보기');await page.locator('#table-dialog').waitFor();assert.equal(await page.locator('#table-dialog-title').innerText(),'main.orders');
