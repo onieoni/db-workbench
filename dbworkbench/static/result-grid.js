@@ -82,7 +82,7 @@ const ResultGrid=(()=>{
     const action=(id,label,fn)=>{const b=el('button',label,'quiet');b.id=id;b.type='button';b.onclick=()=>{if(blocked())return;try{finish();fn();paint();}catch(e){options.notice(e.message,true);}};toolbar.append(b);buttons[id]=b;return b;};
     const svg=d=>'<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>';
     const tools=[['grid-undo',svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),'실행 취소',()=>model.undo()],['grid-redo',svg('<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>'),'다시 실행',()=>model.redo()],['grid-null',null,'NULL로 설정',()=>applySelection(null)],['grid-add-row',svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 9v6m-3-3h6"/>'),'새 행 추가',()=>addRow()],['grid-delete-rows',svg('<path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),'선택한 행 삭제 / 삭제 취소',()=>toggleDelete()],
-      ['grid-discard',svg('<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6m0-6 6 6"/>'),'변경 취소',()=>{if(window.confirm('이 탭의 미저장 변경을 모두 취소할까요?'))model.discard();}],['grid-preview',svg('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>'),'변경 미리보기',()=>options.preview(tab)]];
+      ['grid-discard',svg('<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6m0-6 6 6"/>'),'변경 취소',()=>{if(window.confirm('이 탭의 미저장 변경을 모두 취소할까요?'))model.discard();}],['grid-preview',svg('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>'),'변경 저장 (미리보기 후 적용) · ⌘ / Ctrl + S',()=>options.preview(tab)]];
     for(const [id,icon,label,fn] of tools){const b=action(id,icon?undefined:'NULL',fn);if(icon){b.innerHTML=icon;b.classList.add('grid-icon');}b.title=label;b.setAttribute('aria-label',label);}
     buttons['grid-preview'].className='primary grid-icon';
     const count=el('small');count.id='grid-change-count';count.setAttribute('aria-live','polite');toolbar.append(count);root.append(toolbar);
@@ -163,6 +163,9 @@ const ResultGrid=(()=>{
       if(!cancel&&!current.input.readOnly){try{model.set([{r:current.r,c:current.c,value:current.changed?current.input.value:current.original}]);}catch(e){options.notice(e.message,true);}}
       paint();
     }
+    // ⌘/Ctrl+S or ⌘/Ctrl+Enter: commit the open editor, then the usual preview → confirm (never a direct write).
+    const isSave=e=>(e.metaKey||e.ctrlKey)&&!e.shiftKey&&!e.altKey&&(e.key==='Enter'||e.key.toLowerCase()==='s');
+    function save(){finish();if(editable()&&model.dirty())options.preview(tab);}
     const LONG_VALUE=200;
     function start(r,c,initial,expand=false){
       if(blocked())return;if(model.deleted.has(r)){options.notice('삭제 예정인 행입니다. 편집하려면 먼저 삭제를 취소하세요.');return;}const writable=editable()&&model.meta.has(columns[c]);if(initial!==undefined&&!writable)return;finish();select(r,c);
@@ -179,6 +182,7 @@ const ResultGrid=(()=>{
       input.onkeydown=e=>{
         if(e.isComposing||e.keyCode===229)return;
         if(e.key==='Enter'&&e.shiftKey&&(e.metaKey||e.ctrlKey)){e.preventDefault();toExpanded();}
+        else if(isSave(e)){e.preventDefault();save();}
         else if(e.key==='Escape'){e.preventDefault();finish(true);select(r,c);}
         else if(e.key==='Tab'||(e.key==='Enter'&&!e.altKey&&!e.shiftKey)){e.preventDefault();finish();if(e.key==='Tab')moveTab(r,c,e.shiftKey?-1:1);else select(r+1,c);}
         else if(e.key==='Enter'&&e.altKey){e.preventDefault();input.setRangeText('\n',input.selectionStart,input.selectionEnd,'end');if(editor)editor.changed=true;}
@@ -191,7 +195,8 @@ const ResultGrid=(()=>{
       editor={r,c,input,dialog,original,changed};
       input.oninput=()=>{if(editor?.input===input)editor.changed=true;};
       input.onkeydown=e=>{
-        if(!e.isComposing&&e.key==='Enter'&&(e.metaKey||e.ctrlKey)&&writable){e.preventDefault();apply.click();}
+        if(!e.isComposing&&e.key.toLowerCase()==='s'&&isSave(e)){e.preventDefault();if(writable)apply.click();save();}
+        else if(!e.isComposing&&e.key==='Enter'&&(e.metaKey||e.ctrlKey)&&writable){e.preventDefault();apply.click();}
         else if(!e.isComposing&&e.key==='Enter'&&e.altKey&&writable){e.preventDefault();input.setRangeText('\n',input.selectionStart,input.selectionEnd,'end');if(editor)editor.changed=true;}
         e.stopPropagation();
       };
@@ -205,6 +210,7 @@ const ResultGrid=(()=>{
     function keydown(e,r,c){
       if(blocked()||e.isComposing||e.keyCode===229)return;
       const command=e.metaKey||e.ctrlKey;
+      if(isSave(e)){e.preventDefault();save();return;}
       if(command&&e.shiftKey&&e.key.toLowerCase()==='c'){e.preventDefault();copySelection('tsv');return;}
       if(command&&e.key.toLowerCase()==='a'){e.preventDefault();model.anchor={r:0,c:0};model.focus={r:cells.length-1,c:columns.length-1};paint();return;}
       if(command&&['z','y'].includes(e.key.toLowerCase())){e.preventDefault();if(e.shiftKey||e.key.toLowerCase()==='y')model.redo();else model.undo();paint();return;}

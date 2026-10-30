@@ -38,7 +38,7 @@ const path=require('node:path');
     await openScope('main');
     await page.locator('#schema > .connection-branch.query-target .table-select[data-schema="main"][data-table="orders"]').click();await idle();
     assert.equal(await page.locator('#result-tabs [role="tab"]').count(),1,'MariaDB orders tab created');
-    assert.equal(await page.locator('#results tbody tr').count(),100,'MariaDB orders shows 100 rows');
+    assert.equal(await page.locator('#results tbody tr').count(),150,'MariaDB orders shows all 150 rows');
 
     // 2. Switch to PostgreSQL -> MariaDB tab must survive
     await C.pick(page,postgresId);await idle();
@@ -63,7 +63,7 @@ const path=require('node:path');
     const tabsBefore=await page.locator('#result-tabs [role="tab"]').count();
     await page.click('#refresh-table');await idle();
     assert.equal(await page.locator('#result-tabs [role="tab"]').count(),tabsBefore,'Refresh does not create a new tab');
-    assert.equal(await page.locator('#results tbody tr').count(),100,'Refresh shows table data');
+    assert.equal(await page.locator('#results tbody tr').count(),150,'Refresh shows table data');
     assert(executions.at(-1).endsWith('/'+postgresId+'/browse'));
     assert.equal(await page.locator('#refresh-table svg').count(),1);
     await require('./route_once.cjs')(page,'**/api/connections/'+mariadbId,route=>route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:'switch failed'})}));
@@ -74,7 +74,7 @@ const path=require('node:path');
     // 7. Click MariaDB tab -> should switch active connection to MariaDB
     await page.locator('#result-tabs [role="tab"]').first().click();await idle();
     assert.match(await page.locator('#connection-title').innerText(),/MariaDB/,'Clicking MariaDB tab switches connection to MariaDB');
-    assert.equal(await page.locator('#results tbody tr').count(),100,'MariaDB orders data shown after tab click');
+    assert.equal(await page.locator('#results tbody tr').count(),150,'MariaDB orders data shown after tab click');
 
     await page.click('#refresh-table');await idle();
     assert(executions.at(-1).endsWith('/'+mariadbId+'/browse'));

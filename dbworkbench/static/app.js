@@ -273,6 +273,8 @@ window.DBWorkbenchBeforeUpdate=()=>{
 };
 window.addEventListener('beforeunload',event=>{if(state.resultTabs.some(hasGridDraft)){event.preventDefault();event.returnValue='';}});
 $('preview-dialog').addEventListener('cancel',event=>{if(state.busy)event.preventDefault();});
+// ⌘/Ctrl+Enter or ⌘/Ctrl+S in the open preview is the same as pressing the apply button (same confirm-name check).
+$('preview-dialog').addEventListener('keydown',event=>{if((event.metaKey||event.ctrlKey)&&!event.shiftKey&&!event.isComposing&&(event.key==='Enter'||event.key.toLowerCase()==='s')){event.preventDefault();if(!$('confirm-write').disabled&&!state.busy)$('confirm-write').click();}});
 $('preview-dialog').addEventListener('close',()=>{state.preview=null;state.previewCell=null;applyPermissions();});
 
 function treeBranch(label,key,kind,count,forceOpen=false,connectionId=state.active){
