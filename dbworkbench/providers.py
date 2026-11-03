@@ -142,8 +142,9 @@ def propose(provider, question, context, history, engine, *, memory_evidence=Non
             +location.PROMPT+exports.PROMPT+
             'never use custom functions, qualified function calls, locks, file operations, variables, DDL or administrative SQL. '
             'For INSERT, specify columns and literal VALUES only, at most 100 rows. For UPDATE or DELETE, use a single table '
-            'and a WHERE clause comparing columns with literal values; UPDATE assignments must also be literals. '
-            'No joins, subqueries, CTEs, RETURNING, or expressions in writes. '
+            'and a WHERE clause comparing columns with literal values; UPDATE assignments may be literals, NOW() or CURRENT_TIMESTAMP. '
+            'MariaDB also supports NOW(p) and CURRENT_TIMESTAMP(p) with integer precision p from 0 to 6; PostgreSQL timestamp precision is not supported in writes. '
+            'No joins, subqueries, CTEs, RETURNING, or other expressions in writes. '
             'Do not invent tables. If physical columns are missing, return sql null and tables containing up to 8 '
             '{schema,name} objects from the supplied table index; the app will supply their complete collected structure. '
             'Do not ask the user to provide column lists. Use tables [] when no more structure is needed. '

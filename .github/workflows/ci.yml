@@ -41,6 +41,8 @@ jobs:
           sudo chmod 1777 /private/tmp
           node tests/browser_workspace.cjs
           node tests/browser_cell_edit.cjs
+          node tests/browser_cell_inline.cjs
+          node tests/browser_production_confirm.cjs
           node tests/browser_grid_height.cjs
           node tests/browser_grid_usability.cjs
           node tests/browser_cross_connection_tabs.cjs

@@ -11,6 +11,17 @@ def read_function_examples(engine):
 def literal(node):
     return isinstance(node,(exp.Literal,exp.Null,exp.Boolean)) or (isinstance(node,exp.Neg) and isinstance(node.this,exp.Literal) and not node.this.is_string)
 
+def update_value(node, engine):
+    if literal(node):return True
+    if isinstance(node,exp.CurrentTimestamp):
+        args=[] if node.this is None else [node.this]
+    elif engine=='mariadb' and isinstance(node,exp.Anonymous) and node.name.upper()=='NOW':
+        args=node.expressions
+    else:return False
+    if not args:return True
+    # SQLGlot's PostgreSQL renderer drops timestamp precision; do not silently change it.
+    return engine=='mariadb' and len(args)==1 and isinstance(args[0],exp.Literal) and not args[0].is_string and args[0].this in tuple('0123456')
+
 def predicate(node):
     if isinstance(node,(exp.Paren,exp.Not)): return predicate(node.this)
     if isinstance(node,(exp.And,exp.Or)): return predicate(node.this) and predicate(node.expression)
@@ -134,8 +145,8 @@ def analyze(sql, engine, schemas=None, row_cap=501):
     else:
         where=tree.args.get('where')
         if where is None or not predicate(where.this): raise ValueError('변경에는 컬럼과 고정값을 비교하는 WHERE 조건이 필요합니다.')
-        if isinstance(tree,exp.Update) and any(not isinstance(n,exp.EQ) or not isinstance(n.this,exp.Column) or not literal(n.expression) for n in tree.expressions):
-            raise ValueError('UPDATE는 고정값 대입만 지원합니다.')
+        if isinstance(tree,exp.Update) and any(not isinstance(n,exp.EQ) or not isinstance(n.this,exp.Column) or not update_value(n.expression,engine) for n in tree.expressions):
+            raise ValueError('UPDATE는 고정값 또는 현재 시각(NOW(), CURRENT_TIMESTAMP) 대입만 지원합니다. 소수 초 정밀도 0~6은 MariaDB에서 지원합니다.')
         preview=exp.select('*').from_(table.copy()).where(where.this.copy()).limit(101)
         result['preview']=preview.sql(dialect=dialect)
     return result

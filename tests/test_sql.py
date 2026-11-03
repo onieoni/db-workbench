@@ -21,6 +21,32 @@ class PolicyTests(unittest.TestCase):
         self.assertIn('LIMIT 101',p['preview'])
         self.assertEqual(p['table'],'items')
         self.assertEqual(analyze("INSERT INTO items (id,status) VALUES (3,'new')",'postgres')['rowCount'],1)
+
+    def test_timestamp_update_preserves_precision_and_predicates(self):
+        for engine,values in [('mariadb',['NOW()','CURRENT_TIMESTAMP']+['NOW('+str(p)+')' for p in range(7)]+['CURRENT_TIMESTAMP('+str(p)+')' for p in range(7)]),
+                              ('postgres',['NOW()','CURRENT_TIMESTAMP'])]:
+            for value in values:
+                with self.subTest(engine=engine,value=value):
+                    p=analyze('UPDATE allowed.items SET finished_at='+value+' WHERE id IN (1,2) AND stage=5 AND finished_at IS NULL',engine,['allowed'])
+                    self.assertEqual(p['kind'],'update')
+                    self.assertIn('finished_at IS NULL',p['preview'])
+                    self.assertNotIn('NOW',p['preview'])
+                    if engine=='mariadb' and '(' in value:self.assertIn(value,p['sql'])
+                    self.assertEqual(analyze(p['sql'],engine,['allowed'])['sql'],p['sql'])
+
+    def test_timestamp_update_does_not_allow_other_expressions(self):
+        for engine in ('mariadb','postgres'):
+            for value in ["NOW('3')",'NOW(-1)','NOW(7)','NOW(1.5)','NOW(id)','NOW(ABS(3))','NOW(1,2)',
+                          'CURRENT_TIMESTAMP(7)','CURRENT_TIMESTAMP(id)','ABS(3)','id+1','(SELECT NOW())','evil.NOW()']:
+                with self.subTest(engine=engine,value=value),self.assertRaises(ValueError):
+                    analyze('UPDATE allowed.items SET finished_at='+value+' WHERE id=1',engine,['allowed'])
+        for value in ('NOW(3)','CURRENT_TIMESTAMP(3)'):
+            with self.assertRaises(ValueError):analyze('UPDATE items SET finished_at='+value+' WHERE id=1','postgres')
+        for sql in ['UPDATE secret.items SET finished_at=NOW(3) WHERE id=1',
+                    'UPDATE allowed.items SET finished_at=NOW(3)',
+                    'UPDATE allowed.items SET finished_at=NOW(3) WHERE finished_at<NOW()',
+                    'INSERT INTO allowed.items (finished_at) VALUES (NOW(3))']:
+            with self.subTest(sql=sql),self.assertRaises(ValueError):analyze(sql,'mariadb',['allowed'])
     def test_no_joined_or_side_effect_writes(self):
         for sql in ['UPDATE t JOIN z ON t.id=z.id SET t.x=1 WHERE t.id=1',
                     'DELETE FROM t WHERE id IN (SELECT id FROM z)',

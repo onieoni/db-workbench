@@ -1,4 +1,4 @@
-// Production connections: every change preview (cell edit, grid row ops, import) asks for the connection name.
+// Production manual previews require the name; explicit cell keyboard saves need no extra dialog.
 const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{once}=require('node:events'),assert=require('node:assert/strict'),path=require('node:path');
 const C=require('./connections.cjs');
 (async()=>{const child=spawn(process.env.DBW_TEST_PYTHON||path.resolve(__dirname,'../.venv/bin/python'),[path.join(__dirname,'workspace_fixture.py')]);let browser;child.stderr.on('data',b=>process.stderr.write(b));
@@ -20,6 +20,16 @@ assert.match(await page.locator('#preview-error').innerText(),/연결 이름/);a
 assert.equal(await page.locator('.grid-dirty').count(),1,'the grid draft survives a mistyped name');
 await page.fill('#preview-confirm-name',name);await page.click('#confirm-write');await idle();
 assert.equal(await page.locator('#preview-dialog').isVisible(),false);assert.equal(await amount(1),'4321');
+// Explicit cell keyboard saves also work in production without a second prompt.
+await submit('SELECT * FROM main.orders WHERE id=1');
+await page.locator('td[data-column="customer"]').dblclick();await page.locator('.grid-editor').fill('keyboard saved');
+await page.keyboard.press('Meta+Enter');await idle();assert.equal(await page.locator('#preview-dialog').isVisible(),false);
+assert.equal(await page.locator('td[data-column="customer"]').innerText(),'keyboard saved');
+// A row deletion via the same shortcut still needs the production name.
+await page.locator('td[data-column="customer"]').click();await page.click('#grid-delete-rows');
+await page.locator('td[data-column="customer"]').click();await page.keyboard.press('Meta+s');await idle();
+assert.equal(await page.locator('#preview-dialog').isVisible(),true);assert.equal(await page.locator('#preview-confirm-name-row').isVisible(),true);
+await page.locator('#preview-dialog [data-close]').first().click();page.once('dialog',d=>d.accept());await page.click('#grid-discard');
 // Typed single-statement change: same requirement.
 await submit('UPDATE main.orders SET amount = 1111 WHERE id = 2');await page.locator('#preview-dialog').waitFor();
 assert.equal(await page.locator('#preview-confirm-name-row').isVisible(),true);await page.click('#confirm-write');await idle();

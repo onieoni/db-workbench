@@ -128,7 +128,7 @@ window.ConversationPanel={attach({onNew,onResult,onLayout,onShow}){
       render();
     },
     // The sent text moves into the log at once; a failed side request puts it back into the input.
-    begin(input,value,side=false){$('conversation-input').value='';fromSide=side;focusAllowed=true;context={contextRequestId:value.contextRequestId||null,viewContext:value.viewContext||null};focusTarget=null;requestBaseline=new Set((detail?.messages||[]).map(m=>m.requestId).filter(Boolean));pending=input;failure=null;if(docked)show('conversation');render();},
+    begin(input,value,side=false){$('conversation-input').value='';fromSide=side;focusAllowed=true;context={contextRequestId:value.contextRequestId||null,viewContext:value.viewContext||null};focusTarget=null;requestBaseline=new Set((detail?.messages||[]).map(m=>m.requestId).filter(Boolean));pending=side||value.inputType==='natural'?input:null;failure=null;if(docked&&pending)show('conversation');render();},
     end(){pending=null;},
     fail(input,error){pending=null;if(fromSide&&!$('conversation-input').value)$('conversation-input').value=input;failure={input,error,baseline:new Set(requestBaseline)};show('conversation');queueFocus('conversation-input');render();},
     reset(){clearChoices();focusAllowed=true;pending=null;failure=null;context={contextRequestId:null,viewContext:null};$('conversation-input').value='';home(true);render();},

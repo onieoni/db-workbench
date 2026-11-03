@@ -84,7 +84,7 @@ function empty(el,text){el.replaceChildren(node('div',text,'empty'));}
 // Floating status: plain notices fade after a few seconds, errors stay until clicked.
 let noticeTimer=null;
 function notice(text,error=false){const n=$('notice');clearTimeout(noticeTimer);n.textContent=text;n.className=error?'error':'';n.hidden=!text;if(text&&!error)noticeTimer=setTimeout(()=>n.classList.add('faded'),6000);}
-async function api(path,body,method){const opts={headers:{'X-DB-Workbench':'1'}};if(body!==undefined){opts.method=method||'POST';opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(body);}else if(method)opts.method=method;const response=await fetch('/api'+path,opts);let value;try{value=await response.json();}catch{throw new Error('서버 응답을 읽지 못했습니다. 앱 실행 상태를 확인하세요.');}if(!response.ok)throw new Error(value.error||'요청을 처리하지 못했습니다.');return value;}
+async function api(path,body,method){const opts={headers:{'X-DB-Workbench':'1'}};if(body!==undefined){opts.method=method||'POST';opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(body);}else if(method)opts.method=method;const response=await fetch('/api'+path,opts);let value;try{value=await response.json();}catch{throw new Error('서버 응답을 읽지 못했습니다. 앱 실행 상태를 확인하세요.');}if(!response.ok){const error=new Error(value.error||'요청을 처리하지 못했습니다.');error.inputType=value.inputType;throw error;}return value;}
 const route = suffix => '/connections/'+encodeURIComponent(state.active)+(suffix||'');
 async function busy(button,message,action){if(state.busy||state.loadingConnection)return;state.busy=true;applyPermissions();const old=button.textContent,iconButton=['run-request','refresh-table','open-sql-file'].includes(button.id);button.disabled=true;if(!iconButton)button.textContent='처리 중…';notice(message);try{await action();}catch(err){notice(err.message,true);}finally{state.busy=false;button.disabled=false;if(!iconButton)button.textContent=old;applyPermissions();}}
 function applyPermissions(){$('results').gridUpdate?.();const c=state.detail?.connection,blocked=state.busy||state.loadingConnection;conversation.setBlocked(blocked);$('main-new-question').disabled=blocked;$('main-use-result').disabled=blocked;for(const button of document.querySelectorAll('#analysis-interviews button,#analysis-guidance button'))button.disabled=blocked;if(blocked)completion.close();$('workspace').inert=state.loadingConnection;$('connection-form').inert=blocked;for(const button of document.querySelectorAll('[data-close="preview-dialog"]'))button.disabled=blocked;$('result-tabs').inert=blocked;$('workspace').setAttribute('aria-busy',String(blocked));$('run-request').disabled=!c||blocked||!hasScopes();for(const id of ['result-filter-input','result-filter-apply','result-filter-clear'])$(id).disabled=blocked;$('explain-request').disabled=!c||blocked||!hasScopes();$('format-request').disabled=!c||blocked;$('save-sql').disabled=blocked;$('cancel-query').hidden=!state.busy||state.loadingConnection;$('run-request').setAttribute('aria-busy',String(state.busy));$('run-request').setAttribute('aria-label',state.busy?'요청 처리 중':'쿼리 실행');$('request-input').disabled=blocked;$('choose-sql').disabled=blocked;$('choose-natural').disabled=blocked;$('table-sidebar').inert=blocked;$('request-history').inert=blocked;$('provider').disabled=blocked;$('start-analysis').disabled=!hasScopes()||blocked||state.detail?.analysis?.job?.state==='running';$('confirm-write').disabled=!state.preview||blocked;$('add-connection').disabled=blocked;$('welcome-add').disabled=blocked;$('scope-form').inert=blocked;$('refresh-schema').disabled=blocked||!hasScopes();applyNoModel();}
@@ -179,7 +179,7 @@ function showResult(result){
   const offset=result.offset||0,count=result.rowCount??result.rows?.length??0;
   $('result-meta').textContent=offset||result.truncated?(count?(offset+1)+'–'+(offset+count):'0')+'행'+(result.truncated?' · 아래 다음 500행으로 이어서 조회':''):count+'행';
   $('result-edit-hint').hidden=false;
-  $('result-edit-hint').textContent=result.explain?'DB 최적화기의 실행 계획 · 조회는 실행하지 않았습니다 · ANALYZE(실제 실행)는 사용하지 않습니다':result.edit?'더블클릭 / F2 셀에서 편집 · ⤢ 또는 ⌘/Ctrl+Shift+Enter 크게 편집 · 방향키 / Tab / Enter 이동 · Shift 범위 선택 · 복사·붙여넣기 · 우클릭으로 행 삭제·추가 · PK 수정 가능 · 미리보기 후 적용':tab?.editStale?'변경 전 조회 결과입니다. 다시 조회하면 셀을 수정할 수 있습니다.':!state.detail.connection.allowWrites?'읽기 전용 · 연결 설정에서 데이터 변경을 허용할 수 있습니다.':'셀 수정은 기본키가 있는 단일 테이블 SELECT * 결과에서 지원합니다.';
+  $('result-edit-hint').textContent=result.explain?'DB 최적화기의 실행 계획 · 조회는 실행하지 않았습니다 · ANALYZE(실제 실행)는 사용하지 않습니다':result.edit?'더블클릭 / F2 셀에서 편집 · ⤢ 또는 ⌘/Ctrl+Shift+Enter 크게 편집 · 방향키 / Tab / Enter 이동 · Shift 범위 선택 · 복사·붙여넣기 · 우클릭으로 행 삭제·추가 · PK 수정 가능 · ⌘/Ctrl+S 또는 ⌘/Ctrl+Enter 셀 변경 즉시 저장 · 행 추가·삭제는 미리보기 후 적용':tab?.editStale?'변경 전 조회 결과입니다. 다시 조회하면 셀을 수정할 수 있습니다.':!state.detail.connection.allowWrites?'읽기 전용 · 연결 설정에서 데이터 변경을 허용할 수 있습니다.':'셀 수정은 기본키가 있는 단일 테이블 SELECT * 결과에서 지원합니다.';
 }
 function sortable(tab){return Boolean(tab.response&&!tab.response.export&&(tab.response.pageSql||tab.sql));}
 // Header sort re-runs the tab's SQL with ORDER BY <result column position>; the third click restores the SQL's own order.
@@ -252,13 +252,20 @@ function invalidateGridEdits(){
   for(const tab of state.resultTabs){if(tab.connectionId===state.active&&tab.response?.result?.edit){delete tab.response.result.edit;tab.editStale=true;}}
   renderActiveResult();
 }
-function previewGrid(tab){
+function previewGrid(tab,save=false){
   if(tab.id!==state.activeResultId||state.busy||state.loadingConnection)return;
   if(tab.connectionId!==state.active||tab.connectionRevision!==state.detail?.connection.revision)return;
   const edit=tab.response?.result?.edit;if(!edit||!hasGridDraft(tab))return;const changes=tab.grid.changes(),{deletes,inserts}=tab.grid.rowOps();
-  busy($('grid-preview'),'변경 내용을 확인하는 중…',async()=>{
+  const cell={grid:true,connectionId:tab.connectionId,revision:tab.connectionRevision,resultId:tab.id,sql:tab.sql};
+  const connectionName=state.detail.connection.name;
+  busy($('grid-preview'),save?'셀 변경을 저장하는 중…':'변경 내용을 확인하는 중…',async()=>{
     const preview=await api(route('/grid-preview'),{editToken:edit.token,changes,deletes,inserts});
-    showPreview(preview,{grid:true,connectionId:tab.connectionId,revision:tab.connectionRevision,resultId:tab.id,sql:tab.sql});
+    // The keyboard save gesture approves cell updates. Row additions/deletions still require review.
+    if(save&&!deletes.length&&!inserts.length){
+      if(state.active!==cell.connectionId||state.detail?.connection.revision!==cell.revision)throw new Error('연결이 변경됐습니다. 다시 조회하세요.');
+      await applyPreview(preview,cell,null,connectionName);return;
+    }
+    showPreview(preview,cell);
     notice('아직 DB에 반영하지 않았습니다. 변경 내용을 확인하고 적용하세요.');
   });
 }
@@ -960,7 +967,12 @@ async function performRequest(button,action,payload,origin=null){
       }
       if(response.inputType==='natural'&&button.id==='run-conversation')$('conversation-input').value='';
       conversation.received(response);
-    }catch(error){endRequestProgress('요청을 완료하지 못했습니다. 오류 안내를 확인해 주세요.',true);conversation.end();conversation.fail(input,error.message);throw error;}
+    }catch(error){
+      endRequestProgress('요청을 완료하지 못했습니다. 오류 안내를 확인해 주세요.',true);conversation.end();
+      if(error.inputType==='natural'||payload.inputType==='natural'||button.id==='run-conversation')conversation.fail(input,error.message);
+      else conversation.home(true);
+      throw error;
+    }
     finally{try{await refreshDetail();}catch(error){notice('대화와 히스토리를 갱신하지 못했습니다: '+error.message,true);}}
   });
 }
@@ -1235,33 +1247,34 @@ $('connection-form').addEventListener('input',()=>{$('form-test-status').textCon
 $('connection-form').addEventListener('change',()=>{$('form-test-status').textContent='';});
 $('connection-dialog').addEventListener('cancel',event=>{if(state.busy)event.preventDefault();});
 $('delete-connection').onclick=()=>{const c=state.detail.connection;if(!window.confirm('“'+c.name+'” 연결과 이 연결의 개인 노트·기록 및 미저장 셀 변경을 삭제할까요? 원격 DB와 원본 문서는 유지됩니다.'))return;busy($('delete-connection'),'연결을 삭제하는 중…',async()=>{const deletedId=c.id;await api(route(),undefined,'DELETE');state.active=null;state.detail=null;memoryPanel.clear();state.preview=null;state.resultTabs=state.resultTabs.filter(t=>t.connectionId!==deletedId);if(!state.resultTabs.some(t=>t.id===state.activeResultId))state.activeResultId=null;renderResultTabs();$('connection-dialog').close();await loadState();$('workspace').hidden=true;$('table-sidebar').hidden=!state.connections.length;clearTimeout(analysisTimer);$('welcome').hidden=false;$('connection-title').textContent='데이터와 대화를 시작하세요';$('connection-meta').textContent='회사와 프로젝트별로 연결을 관리합니다.';notice('연결을 삭제했습니다.');});};
-$('confirm-write').onclick=()=>{
-  if(!state.preview)return;const preview=state.preview,token=preview.token,cell=state.previewCell,script=state.previewScript;
-  busy($('confirm-write'),'검토한 변경을 적용하는 중…',async()=>{
-    state.preview=null;let result;
-    try{result=await api(route('/confirm'),{token,...(preview.requiresConfirmName?{confirmName:$('preview-confirm-name').value}:{})});}
-    catch(err){$('preview-error').textContent=err.message;const retry=/연결 이름/.test(err.message);if(retry){state.preview=preview;state.previewScript=script;}
-      // A mistyped name keeps the preview and the grid draft usable; other failures invalidate the edit snapshot.
-      if(cell&&!retry)invalidateGridEdits();throw err;}
-    state.previewScript=null;
-    if(cell?.grid)state.resultTabs.find(t=>t.id===cell.resultId)?.grid?.discard();
-    $('preview-dialog').close();invalidateGridEdits();let warning=result.auditWarning||'';
-    if(cell&&state.active===cell.connectionId&&state.detail.connection.revision===cell.revision){
-      const tab=state.resultTabs.find(t=>t.id===cell.resultId);
-      if(tab){
-        try{tab.response.result=await api(route('/query'),{sql:cell.sql});tab.editStale=false;renderResultTabs();if(cell.grid&&tab.response.result.rowCount===0)warning+=' PK 또는 조건 변경으로 행이 현재 조회 범위에서 빠졌을 수 있습니다.';}
-        catch(error){warning+=(warning?' ':'')+'변경은 저장됐지만 조회 결과를 갱신하지 못했습니다. 다시 조회하세요: '+error.message;}
-      }
+async function applyPreview(preview,cell=null,script=null,confirmName=''){
+  state.preview=null;let result;
+  try{result=await api(route('/confirm'),{token:preview.token,...(preview.requiresConfirmName?{confirmName}:{})});}
+  catch(err){$('preview-error').textContent=err.message;const retry=$('preview-dialog').open&&/연결 이름/.test(err.message);if(retry){state.preview=preview;state.previewScript=script;}
+    // A mistyped name keeps the preview and the grid draft usable; other failures invalidate the edit snapshot.
+    if(cell&&!retry)invalidateGridEdits();throw err;}
+  state.previewScript=null;
+  if(cell?.grid)state.resultTabs.find(t=>t.id===cell.resultId)?.grid?.discard();
+  if($('preview-dialog').open)$('preview-dialog').close();invalidateGridEdits();let warning=result.auditWarning||'';
+  if(cell&&state.active===cell.connectionId&&state.detail.connection.revision===cell.revision){
+    const tab=state.resultTabs.find(t=>t.id===cell.resultId);
+    if(tab){
+      try{tab.response.result=await api(route('/query'),{sql:cell.sql});tab.editStale=false;renderResultTabs();if(cell.grid&&tab.response.result.rowCount===0)warning+=' PK 또는 조건 변경으로 행이 현재 조회 범위에서 빠졌을 수 있습니다.';}
+      catch(error){warning+=(warning?' ':'')+'변경은 저장됐지만 조회 결과를 갱신하지 못했습니다. 다시 조회하세요: '+error.message;}
     }
-    // A structure change refreshes the collected schema so the explorer and completion see it.
-    if(result.ddl||result.restored){try{state.detail.schema=await api(route('/schema'),{});renderSchema();}catch(err){warning+=(warning?' ':'')+'구조 변경은 실행했지만 스키마를 다시 수집하지 못했습니다: '+err.message;}}
-    try{await refreshDetail();}catch(err){warning+=(warning?' ':'')+'변경은 적용되었지만 화면 정보를 갱신하지 못했습니다: '+err.message;}
-    // Reads in an applied script run afterwards so their results show the new state.
-    if(script?.reads?.length){const results=[];for(const sql of script.reads){try{results.push({sql,result:await api(route('/query'),{sql})});}catch(err){warning+=(warning?' ':'')+'적용 후 조회 실패: '+err.message;}}showScriptResults({results},script.label,'적용 후 조회');}
-    if(result.restored){notice('덤프를 복원했습니다.'+(warning?' · '+warning:''),Boolean(warning));return;}
-    if(result.ddl){notice('구조 변경('+result.action+')을 실행했습니다.'+(warning?' · '+warning:''),Boolean(warning));return;}
-    notice('변경을 적용했습니다. '+(result.statements?result.statements+'개 문장 · ':'')+'영향받은 행: '+result.affectedRows+(warning?' · '+warning:''),Boolean(warning));
-  });
+  }
+  // A structure change refreshes the collected schema so the explorer and completion see it.
+  if(result.ddl||result.restored){try{state.detail.schema=await api(route('/schema'),{});renderSchema();}catch(err){warning+=(warning?' ':'')+'구조 변경은 실행했지만 스키마를 다시 수집하지 못했습니다: '+err.message;}}
+  try{await refreshDetail();}catch(err){warning+=(warning?' ':'')+'변경은 적용되었지만 화면 정보를 갱신하지 못했습니다: '+err.message;}
+  // Reads in an applied script run afterwards so their results show the new state.
+  if(script?.reads?.length){const results=[];for(const sql of script.reads){try{results.push({sql,result:await api(route('/query'),{sql})});}catch(err){warning+=(warning?' ':'')+'적용 후 조회 실패: '+err.message;}}showScriptResults({results},script.label,'적용 후 조회');}
+  if(result.restored){notice('덤프를 복원했습니다.'+(warning?' · '+warning:''),Boolean(warning));return;}
+  if(result.ddl){notice('구조 변경('+result.action+')을 실행했습니다.'+(warning?' · '+warning:''),Boolean(warning));return;}
+  notice('변경을 적용했습니다. '+(result.statements?result.statements+'개 문장 · ':'')+'영향받은 행: '+result.affectedRows+(warning?' · '+warning:''),Boolean(warning));
+}
+$('confirm-write').onclick=()=>{
+  if(!state.preview)return;const preview=state.preview,cell=state.previewCell,script=state.previewScript,confirmName=$('preview-confirm-name').value;
+  busy($('confirm-write'),'검토한 변경을 적용하는 중…',()=>applyPreview(preview,cell,script,confirmName));
 };
 $('refresh-schema').onclick=()=>busy($('refresh-schema'),'실제 DB 스키마와 DDL을 수집하는 중…',async()=>{const schema=await api(route('/schema'),{});state.detail.schema=schema;renderSchema();await refreshDetail();notice('스키마를 갱신했습니다.'+ddlChangeText(schema.ddlChanges));});
 function ddlChangeText(changes){if(!changes)return '';const parts=[changes.added?.length&&'추가 '+changes.added.length,changes.changed?.length&&'구조 변경 '+changes.changed.length,changes.removed?.length&&'삭제 '+changes.removed.length].filter(Boolean);return parts.length?' DDL: '+parts.join(' · ')+'개 테이블':'';}

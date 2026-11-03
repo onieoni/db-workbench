@@ -23,6 +23,14 @@ class HTTPTests(unittest.TestCase):
   c=json.load(self.request('/api/connections',{'host':'localhost','database':'test'}))
   with self.assertRaises(urllib.error.HTTPError) as e:self.request('/api/connections/'+c['id']+'/query',{'sql':'DELETE FROM t WHERE id=1'})
   self.assertEqual(e.exception.code,400)
+ def test_sql_errors_include_server_classification_without_calling_ai(self):
+  from unittest.mock import patch
+  c=json.load(self.request('/api/connections',{'host':'localhost','database':'test'}))
+  with patch('dbworkbench.providers.propose') as ai:
+   for sql in ['-- comment\nUPDATE test.items SET value=ABS(3) WHERE id=1', 'WITH x AS (SELECT forbidden()) SELECT * FROM x', 'SELEC * FROM test.items']:
+    with self.subTest(sql=sql),self.assertRaises(urllib.error.HTTPError) as e:self.request('/api/connections/'+c['id']+'/execute',{'input':sql})
+    error=json.load(e.exception);self.assertEqual(error['inputType'],'sql');self.assertTrue(error['error'])
+   ai.assert_not_called()
  def test_connection_order_persists_and_edit_keeps_position(self):
   ids=[json.load(self.request('/api/connections',{'name':n,'host':'localhost','database':'test'}))['id'] for n in 'abc']
   order=[ids[2],ids[0],ids[1]]

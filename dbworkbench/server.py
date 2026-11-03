@@ -617,6 +617,7 @@ class Handler(BaseHTTPRequestHandler):
             if not asset:raise LookupError('페이지를 찾지 못했습니다.')
             file=STATIC/asset
             self.respond(200,file.read_bytes(),(mimetypes.guess_type(file.name)[0] or 'text/plain')+'; charset=utf-8')
+        except requests.RequestError as e:self.respond(400,{'error':self.server.app.safe_error(cid,e),'inputType':e.input_type})
         except LookupError as e:self.respond(404,{'error':str(e)})
         except (ValueError,TypeError,KeyError) as e:self.respond(400,{'error':self.server.app.safe_error(cid,e)})
         except Exception as e:self.respond(400,{'error':self.server.app.safe_error(cid,e)})

@@ -12,6 +12,18 @@ const assert=require('node:assert/strict'),path=require('node:path');
   const idle=()=>page.waitForFunction(()=>document.querySelector('#workspace').getAttribute('aria-busy')==='false');await idle();
   const main=async text=>{await page.fill('#request-input',text);await page.click('#run-request');await idle();};
   const side=async text=>{await page.fill('#conversation-input',text);await page.click('#run-conversation');await idle();};
+  // Execute only a dragged selection; SQL errors and timestamp previews must stay out of AI chat.
+  const editor=page.locator('#request-input');
+  const selected=async sql=>{const before='이 문장은 실행하지 않음\n\n',text=before+sql+'\n\nSELECT 999';await editor.fill(text);await editor.evaluate((el,range)=>{el.focus();el.setSelectionRange(...range);},[before.length,before.length+sql.length]);await page.keyboard.press('Meta+Enter');await idle();assert.equal(requests.at(-1).input,sql);};
+  await selected('SELECT 7 AS selected');assert.equal(await page.locator('#results tbody td').first().innerText(),'7');
+  for(const sql of ['-- comment\nUPDATE main.orders SET amount=ABS(3) WHERE id=1','WITH x AS (SELECT missing FROM main.orders) SELECT * FROM x','SELEC * FROM main.orders']){
+    await selected(sql);assert.equal(await page.locator('#conversation-panel').isVisible(),false);
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'request-input');assert(await page.locator('#notice.error').isVisible());
+    assert.equal(await page.locator('.conversation-message').count(),0,'SQL failures are not AI messages');
+  }
+  await selected('UPDATE main.orders SET customer=NOW(3) WHERE id IN (1,2) AND amount>0 AND customer IS NOT NULL');
+  assert.equal(await page.locator('#preview-dialog').isVisible(),true);assert.match(await page.locator('#preview-sql').innerText(),/NOW\(3\)/);
+  assert.equal(await page.locator('.conversation-message').count(),0);await page.locator('#preview-dialog [data-close]').first().click();
   await main('SELECT * FROM main.orders WHERE id=1');
   await page.click('#main-new-question');
   await main('clinkers 도메인 설명해줘');

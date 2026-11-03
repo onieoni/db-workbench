@@ -13,10 +13,10 @@ assert.equal(await inline.evaluate(e=>[e.selectionStart,e.value.length].join()),
 await page.keyboard.type('!');await page.keyboard.press('Enter');assert.equal(await cell(0,'customer').innerText(),'고객 1!');assert.equal(await page.locator('#results td:focus').getAttribute('data-row'),'1');
 // Typing on a selected cell replaces its value in place.
 await cell(1,'customer').click();await page.keyboard.type('N');assert.equal(await cell(1,'customer').locator('.grid-editor-inline').inputValue(),'N');
-// ⌘/Ctrl+Shift+Enter moves the in-progress text to the expand window; apply writes it.
+// ⌘/Ctrl+Shift+Enter moves the text to the expand window; Apply stages it as a draft.
 await page.keyboard.press('ControlOrMeta+Shift+Enter');await dialog.waitFor();assert.equal(await cell(1,'customer').locator('.grid-editor-inline').count(),0);
 assert.equal(await dialog.locator('.grid-editor').inputValue(),'N');await dialog.locator('.grid-editor').press('Alt+Enter');await page.keyboard.type('둘째 줄');
-await page.keyboard.press('ControlOrMeta+Enter');assert.equal(await dialog.isVisible(),false);assert.equal(await cell(1,'customer').textContent(),'N\n둘째 줄');
+await dialog.locator('[data-apply]').click();assert.equal(await dialog.isVisible(),false);assert.equal(await cell(1,'customer').textContent(),'N\n둘째 줄');
 // A multi-line (or long) value opens the expand window directly; Esc and 취소 keep the value.
 await cell(1,'customer').dblclick();await dialog.waitFor();assert.equal(await dialog.locator('.grid-editor').inputValue(),'N\n둘째 줄');
 await dialog.locator('.grid-editor').fill('버릴 값');await page.keyboard.press('Escape');assert.equal(await dialog.isVisible(),false);assert.equal(await cell(1,'customer').textContent(),'N\n둘째 줄');

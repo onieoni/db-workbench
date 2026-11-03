@@ -37,9 +37,12 @@ class Transactions(unittest.TestCase):
    c.execute("INSERT INTO items VALUES (1,'old')")
   self.store=Store(Path(self.tmp.name)/'state');self.c=self.store.save_connection({'host':'localhost','engine':'mariadb','database':'main','allowWrites':True})
   self.db=Database(self.store)
+  self.timestamp='preview time';self.timestamp_calls=[]
+  def current_time(*args):self.timestamp_calls.append(args);return self.timestamp
   @contextlib.contextmanager
   def session(*args,**kwargs):
    conn=Connection(self.file)
+   conn.raw.create_function('NOW',-1,current_time)  # Offline function double, not vendor timestamp semantics.
    try:yield conn
    finally:conn.raw.rollback();conn.raw.close()
   self.p1=patch('dbworkbench.database.session',session);self.p1.start()
@@ -58,6 +61,18 @@ class Transactions(unittest.TestCase):
   with sqlite3.connect(self.file) as c:c.execute("UPDATE items SET status='other' WHERE id=1")
   with self.assertRaises(ValueError):self.db.confirm(self.c['id'],p['token'])
   self.assertEqual(self.value(),'other')
+ def test_timestamp_is_evaluated_only_at_apply_and_replay_is_blocked(self):
+  p=self.db.preview(self.c['id'],"UPDATE items SET status=NOW(3) WHERE id=1 AND status='old'")
+  self.assertIn('NOW(3)',p['sql']);self.assertEqual(self.timestamp_calls,[]);self.assertEqual(self.value(),'old')
+  self.timestamp='apply time'
+  self.db.confirm(self.c['id'],p['token'])
+  self.assertEqual(self.value(),'apply time');self.assertEqual(self.timestamp_calls,[(3,)])
+  with self.assertRaises(ValueError):self.db.confirm(self.c['id'],p['token'])
+  self.assertEqual(self.timestamp_calls,[(3,)])
+  p=self.db.preview(self.c['id'],'UPDATE items SET status=NOW(3) WHERE id=1')
+  with sqlite3.connect(self.file) as c:c.execute("UPDATE items SET status='external' WHERE id=1")
+  with self.assertRaisesRegex(ValueError,'미리보기 이후'):self.db.confirm(self.c['id'],p['token'])
+  self.assertEqual(self.value(),'external');self.assertEqual(self.timestamp_calls,[(3,)])
  def test_insert_only_at_confirm_and_constraint_error_rolls_back(self):
   p=self.db.preview(self.c['id'],"INSERT INTO items (id,status) VALUES (2,'a'),(1,'duplicate')")
   with self.assertRaises(sqlite3.IntegrityError):self.db.confirm(self.c['id'],p['token'])

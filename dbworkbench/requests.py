@@ -20,6 +20,13 @@ class RejectedProposal(ValueError):
         self.sql = sql
 
 
+class RequestError(ValueError):
+    """Carry the server's classification with a failed execution, including auto mode."""
+    def __init__(self, message, input_type):
+        super().__init__(message)
+        self.input_type = input_type
+
+
 def classify(text, engine):
     # Use the tokenizer so comments, quoted identifiers and strings are not prose signals.
     try:
@@ -173,7 +180,7 @@ def execute(app, cid, data, file_name=None):
         with contextlib.suppress(Exception):
             save_entry(app, cid, entry)
             app.message_outcome(cid, entry['id'], 'error', error=entry['error'])
-        raise
+        raise RequestError(entry['error'], mode) from error
     entry['diagnostics']=response['diagnostics']=capture(app,cid)
     try:
         save_entry(app, cid, entry)
