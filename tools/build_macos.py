@@ -19,7 +19,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ('index.html', 'app.js', 'style.css', 'sql-completion.js', 'editor-completion.js',
-          'conversation.js', 'result-grid.js', 'updates.js', 'memory.js', 'documents.js', 'diagnostics.js', 'er-diagram.js', 'worksheets.js', 'editor-highlight.js', 'theme-boot.js', 'dialects.json')
+          'conversation.js', 'result-grid.js', 'updates.js', 'memory.js', 'documents.js', 'diagnostics.js', 'er-diagram.js', 'worksheets.js', 'editor-highlight.js', 'theme-boot.js', 'dialects.json',
+          'ui/index.html', 'ui/app.js')  # ui/: `npm run build` in frontend/
 
 
 def stage_assets(root, output):
@@ -29,8 +30,9 @@ def stage_assets(root, output):
                 or any((root / parent).is_symlink() for parent in source.relative_to(root).parents)):
             raise ValueError('App assets must be regular files: ' + source.name)
     output.mkdir(parents=True)
-    for source in sources:
-        shutil.copyfile(source, output / source.name)
+    for name, source in zip(ASSETS, sources):
+        (output / name).parent.mkdir(exist_ok=True)
+        shutil.copyfile(source, output / name)
 
 
 BUNDLE_ID = 'com.onieoni.dbworkbench'

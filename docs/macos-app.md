@@ -23,6 +23,7 @@ macOS 및 Xcode Command Line Tools가 필요하다. 앱과 같은 CPU용 Python 
 ```sh
 python3.13 -m venv .venv-macos
 .venv-macos/bin/python -m pip install -r tools/macos/requirements-build.lock
+npm ci --prefix frontend && npm run build --prefix frontend   # React UI → dbworkbench/static/ui/ (required asset)
 .venv-macos/bin/python tools/build_macos.py --output dist/macos
 ```
 

@@ -19,6 +19,26 @@ class HTTPTests(unittest.TestCase):
   for headers in [{'Origin':'https://evil.example'},{'Host':'evil.example'},{'X-DB-Workbench':''}]:
    with self.subTest(headers=headers),self.assertRaises(urllib.error.HTTPError) as e:self.request('/api/state',headers=headers)
    self.assertEqual(e.exception.code,403)
+ def test_react_ui_is_served_only_when_selected_and_only_allowlisted_files(self):
+  import os
+  from pathlib import Path
+  from unittest.mock import patch
+  static=Path(self.tmp.name)/'static';(static/'ui').mkdir(parents=True)
+  (static/'index.html').write_text('legacy page');(static/'ui/index.html').write_text('react page')
+  (static/'ui/app.js').write_text('react script');(static/'ui/secret.js').write_text('not served')
+  with patch('dbworkbench.server.STATIC',static):
+   with patch.dict(os.environ,{'DB_WORKBENCH_UI':''}):self.assertEqual(self.request('/').read(),b'legacy page')
+   with patch.dict(os.environ,{'DB_WORKBENCH_UI':'react'}):
+    page=self.request('/');self.assertEqual(page.read(),b'react page')
+    self.assertIn("script-src 'self'",page.headers['Content-Security-Policy'])
+   script=self.request('/static/ui/app.js');self.assertEqual(script.read(),b'react script')
+   self.assertIn('javascript',script.headers['Content-Type'])
+   for path in ('/static/ui/secret.js','/static/ui/index.html','/static/ui/../index.html'):
+    with self.subTest(path=path),self.assertRaises(urllib.error.HTTPError) as e:self.request(path)
+    self.assertEqual(e.exception.code,404)
+   (static/'ui/app.js').unlink()
+   with self.assertRaises(urllib.error.HTTPError) as e:self.request('/static/ui/app.js')
+   self.assertEqual(e.exception.code,404)
  def test_read_does_not_accept_writes(self):
   c=json.load(self.request('/api/connections',{'host':'localhost','database':'test'}))
   with self.assertRaises(urllib.error.HTTPError) as e:self.request('/api/connections/'+c['id']+'/query',{'sql':'DELETE FROM t WHERE id=1'})

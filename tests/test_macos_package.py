@@ -39,16 +39,19 @@ Load command 2
             static = root / 'dbworkbench/static'
             static.mkdir(parents=True)
             for name in ('index.html', 'app.js', 'style.css', 'sql-completion.js', 'editor-completion.js',
-                         'conversation.js', 'result-grid.js', 'updates.js', 'memory.js', 'documents.js', 'diagnostics.js', 'er-diagram.js', 'worksheets.js', 'editor-highlight.js', 'theme-boot.js', 'dialects.json'):
+                         'conversation.js', 'result-grid.js', 'updates.js', 'memory.js', 'documents.js', 'diagnostics.js', 'er-diagram.js', 'worksheets.js', 'editor-highlight.js', 'theme-boot.js', 'dialects.json', 'ui/index.html', 'ui/app.js'):
+                (static / name).parent.mkdir(exist_ok=True)
                 (static / name).write_text('synthetic asset')
             for name in ('credentials.json', 'notes.md', '.env', 'connections.json'):
                 (static / name).write_text('private data')
             output = Path(directory) / 'staged'
             stage_assets(root, output)
-            self.assertEqual(len(list(output.iterdir())), 16)
+            staged = [p for p in output.rglob('*') if p.is_file()]
+            self.assertEqual(len(staged), 18)
             self.assertEqual((output / 'dialects.json').read_text(), 'synthetic asset')
             self.assertTrue((output / 'result-grid.js').is_file())
-            self.assertFalse(any(p.read_text() == 'private data' for p in output.iterdir()))
+            self.assertTrue((output / 'ui/app.js').is_file())
+            self.assertFalse(any(p.read_text() == 'private data' for p in staged))
 
     def test_symlink_assets_are_rejected_before_copy(self):
         from tools.build_macos import stage_assets

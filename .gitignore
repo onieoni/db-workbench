@@ -17,3 +17,5 @@ __pycache__/
 *.sqlite3
 dist/
 node_modules/
+# Built from frontend/ by `npm run build`
+dbworkbench/static/ui/
