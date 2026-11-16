@@ -340,18 +340,19 @@ function renderSchema(){
   $('select-scopes').disabled=!active;$('open-analysis').disabled=!active;
   const schema=state.detail?.schema||{};$('schema-date').textContent=schema.collectedAt?'갱신 '+formatDate(schema.collectedAt):'';
   const root=$('schema'),scroll=$('table-sidebar').scrollTop,filter=$('schema-filter').value.trim().toLowerCase();root.replaceChildren();
-  // Kubernetes connections form a second group once one exists; headers are siblings so branch selectors stay flat.
-  const viaK8s=c=>!!c.k8s?.enabled,grouped=state.connections.some(viaK8s),ordered=[...state.connections.filter(c=>!viaK8s(c)),...state.connections.filter(viaK8s)];
-  let group;
-  for(const c of ordered){
-    const key=viaK8s(c)?'k8s':'direct';
-    if(grouped&&group!==key){
-      group=key;const header=node('button',(collapsedGroups.has(key)?'▸ ':'▾ ')+(key==='k8s'?'Kubernetes':'직접 연결'),'connection-group');
-      header.type='button';header.setAttribute('aria-expanded',String(!collapsedGroups.has(key)));
-      header.onclick=()=>{if(!collapsedGroups.delete(key))collapsedGroups.add(key);renderSchema();};root.append(header);
-    }
+  // Two fixed groups, Kubernetes first; headers are siblings so branch selectors stay flat.
+  const viaK8s=c=>!!c.k8s?.enabled,ordered=[...state.connections.filter(viaK8s),...state.connections.filter(c=>!viaK8s(c))];
+  for(const key of ['k8s','direct']){
+    const k8s=key==='k8s',folded=collapsedGroups.has(key),items=ordered.filter(c=>viaK8s(c)===k8s);
+    const header=node('div',undefined,'explorer-group'),toggle=node('button',(folded?'▸ ':'▾ ')+(k8s?'Kubernetes':'직접 연결')+' · '+items.length),add=node('button','+');
+    toggle.type=add.type='button';toggle.setAttribute('aria-expanded',String(!folded));
+    toggle.onclick=()=>{if(!collapsedGroups.delete(key))collapsedGroups.add(key);renderSchema();};
+    add.title=k8s?'Kubernetes 연결 추가':'직접 연결 추가';add.setAttribute('aria-label',add.title);add.onclick=()=>openConnection(false,null,k8s);
+    header.append(toggle,add);root.append(header);
+    if(!items.length&&!folded)root.append(node('div',k8s?'+를 눌러 클러스터의 DB 서비스를 고르세요.':'+를 눌러 호스트와 포트로 연결하세요.','tree-empty'));
+   for(const c of items){
     const cached=explorerCache.get(c.id),branch=treeBranch(c.name,'connection-root','connection-branch',undefined,!!filter&&!!cached,c.id);
-    branch.hidden=grouped&&collapsedGroups.has(key);
+    branch.hidden=folded;
     branch.dataset.connection=c.id;branch.classList.toggle('query-target',c.id===state.active);
     const summary=branch.querySelector('summary');summary.title=c.name+' · '+(c.engine==='postgres'?'PostgreSQL':'MariaDB')+' · '+(c.company||'개인')+' / '+(c.project||'기본 프로젝트')+(viaK8s(c)?' · k8s '+c.k8s.context+' / '+c.k8s.namespace:'');
     summary.append(node('small',c.id===state.active?'조회 대상':c.engine==='postgres'?'PG':'MY','connection-target-badge'));
@@ -388,6 +389,7 @@ function renderSchema(){
       onboarding.append(button);branch.append(onboarding);continue;
     }
     renderSchemaTree(branch,c,cached.schema,filter);
+   }
   }
   $('table-sidebar').scrollTop=scroll;
 }
@@ -697,7 +699,7 @@ function renderNotes(){const root=$('notes-list');root.replaceChildren();for(con
 function renderHistory(){const root=$('history');root.replaceChildren();const history=state.detail.history||[];if(!history.length){empty(root,'아직 실행 기록이 없습니다.');return;}for(const entry of [...history].reverse()){const item=node('div',undefined,'history-item');item.append(node('small',[entry.at||entry.createdAt||entry.timestamp||'',entry.kind||entry.action||'',entry.status||''].filter(Boolean).join(' · ')),node('pre',entry.sql||JSON.stringify(entry,null,2)));if(entry.error)item.append(node('p',entry.error,'error'));root.append(item);}}
 async function refreshDetail(){const connection=state.active,version=selectionVersion,epoch=analysisEpoch;const detail=await api('/connections/'+encodeURIComponent(connection));if(connection!==state.active||version!==selectionVersion)return;if(epoch!==analysisEpoch)detail.analysis=state.detail.analysis;const revised=state.detail?.connection.revision!==detail.connection.revision;state.detail=detail;if(revised)invalidateGridEdits();renderSchema();renderHistory();renderRequestHistory();renderAnalysis();syncConversation();}
 // source: duplicate an existing connection's settings into a new one (never its password).
-function openConnection(edit=false,source=null){if(state.busy||state.loadingConnection)return;const form=$('connection-form');form.reset();$('knowledge-lookup-setting').hidden=!(edit&&state.detail?.knowledgeLookup?.always);$('form-error').textContent='';$('form-test-status').textContent='';const c=edit?state.detail.connection:source;$('form-title').textContent=edit?'연결 설정':source?'연결 복제':'새 연결';$('delete-connection').hidden=!edit;if(c){for(const key of ['id','name','company','project','environment','engine','host','port','database','user','tls','caFile','sourceRoot'])if(form.elements[key])form.elements[key].value=c[key]??'';for(const key of ['savePassword','allowWrites'])form.elements[key].checked=!!c[key];form.elements.sourcePaths.value=(c.sourcePaths||[]).join('\n');form.elements.allowedSchemas.value=(c.allowedSchemas||[]).join('\n');form.elements.sshEnabled.checked=!!c.ssh?.enabled;for(const [field,key] of [['sshHost','host'],['sshPort','port'],['sshUser','user'],['sshKeyFile','keyFile']])form.elements[field].value=c.ssh?.[key]??(key==='port'?22:'');form.elements.k8sEnabled.checked=!!c.k8s?.enabled;form.elements.k8sContext.value=c.k8s?.context||'';form.elements.k8sNamespace.value=c.k8s?.namespace||'';form.elements.k8sService.value=c.k8s?.enabled?c.host:'';}else form.elements.id.value='';if(source&&!edit){form.elements.id.value='';form.elements.name.value=(source.name||'')+' (복사본)';form.elements.savePassword.checked=false;}updateEngineFields();updateK8sFields();$('connection-dialog').showModal();}
+function openConnection(edit=false,source=null,k8s=false){if(state.busy||state.loadingConnection)return;const form=$('connection-form');form.reset();$('knowledge-lookup-setting').hidden=!(edit&&state.detail?.knowledgeLookup?.always);$('form-error').textContent='';$('form-test-status').textContent='';const c=edit?state.detail.connection:source;$('form-title').textContent=edit?'연결 설정':source?'연결 복제':k8s?'새 Kubernetes 연결':'새 연결';$('delete-connection').hidden=!edit;if(c){for(const key of ['id','name','company','project','environment','engine','host','port','database','user','tls','caFile','sourceRoot'])if(form.elements[key])form.elements[key].value=c[key]??'';for(const key of ['savePassword','allowWrites'])form.elements[key].checked=!!c[key];form.elements.sourcePaths.value=(c.sourcePaths||[]).join('\n');form.elements.allowedSchemas.value=(c.allowedSchemas||[]).join('\n');form.elements.sshEnabled.checked=!!c.ssh?.enabled;for(const [field,key] of [['sshHost','host'],['sshPort','port'],['sshUser','user'],['sshKeyFile','keyFile']])form.elements[field].value=c.ssh?.[key]??(key==='port'?22:'');form.elements.k8sEnabled.checked=!!c.k8s?.enabled;form.elements.k8sContext.value=c.k8s?.context||'';form.elements.k8sNamespace.value=c.k8s?.namespace||'';form.elements.k8sService.value=c.k8s?.enabled?c.host:'';}else{form.elements.id.value='';form.elements.k8sEnabled.checked=k8s;}if(source&&!edit){form.elements.id.value='';form.elements.name.value=(source.name||'')+' (복사본)';form.elements.savePassword.checked=false;}updateEngineFields();updateK8sFields();$('connection-dialog').showModal();}
 function resetOutput(){
   state.preview=null;$('input-choice').hidden=true;
   renderActiveResult();
@@ -1261,9 +1263,11 @@ async function loadK8s(kind){
   else{k8sChoices.services=result.services||[];fillList('k8s-services',k8sChoices.services.map(s=>[s.name,s.ports.join(', ')]));}
 }
 function updateK8sFields(){
-  const f=$('connection-form').elements,on=f.k8sEnabled.checked;
-  f.host.readOnly=on;$('k8s-status').textContent='';
-  if(on){$('k8s-settings').open=true;f.sshEnabled.checked=false;loadK8s('contexts');loadK8s('namespaces');loadK8s('services');}
+  const form=$('connection-form'),f=form.elements,on=f.k8sEnabled.checked;
+  // Kubernetes mode: the service replaces the host field, and SSH does not apply.
+  form.classList.toggle('k8s-mode',on);f.host.required=!on;for(const key of ['k8sContext','k8sNamespace','k8sService'])f[key].required=on;
+  $('port-label').textContent=on?'서비스 포트':'포트';$('k8s-settings').open=on;$('k8s-status').textContent='';
+  if(on){f.sshEnabled.checked=false;loadK8s('contexts');loadK8s('namespaces');loadK8s('services');}
 }
 {
   const f=$('connection-form').elements;
@@ -1286,7 +1290,7 @@ function updateK8sFields(){
 $('suggest-davinci').onclick=()=>{const f=$('connection-form');f.elements.sourceRoot.value=state.defaultSource||'/Users/selee/dev/davinci-ragllm-documents/src_docs';f.elements.sourcePaths.value='050_데이터 설계\n040_시스템 아키텍처/040-090_Database';};
 function connectionFormValue(){
   const f=$('connection-form');
-  const value=Object.fromEntries(new FormData(f));for(const k of ['savePassword','allowWrites'])value[k]=f.elements[k].checked;value.port=Number(value.port);value.sourcePaths=value.sourcePaths.split('\n').map(x=>x.trim()).filter(Boolean);value.allowedSchemas=value.allowedSchemas.split('\n').map(x=>x.trim()).filter(Boolean);value.database=value.database.trim();if(!value.allowedSchemas.length)value.allowedSchemas=value.engine==='postgres'?['public']:(value.database?[value.database]:[]);value.ssh={enabled:f.elements.sshEnabled.checked,host:value.sshHost,port:Number(value.sshPort||22),user:value.sshUser,keyFile:value.sshKeyFile};value.k8s={enabled:f.elements.k8sEnabled.checked,context:value.k8sContext.trim(),namespace:value.k8sNamespace.trim()};for(const key of ['sshEnabled','sshHost','sshPort','sshUser','sshKeyFile','k8sEnabled','k8sContext','k8sNamespace','k8sService'])delete value[key];if(!value.password)delete value.password;if(!value.id)delete value.id;return value;
+  const value=Object.fromEntries(new FormData(f));for(const k of ['savePassword','allowWrites'])value[k]=f.elements[k].checked;value.port=Number(value.port);value.sourcePaths=value.sourcePaths.split('\n').map(x=>x.trim()).filter(Boolean);value.allowedSchemas=value.allowedSchemas.split('\n').map(x=>x.trim()).filter(Boolean);value.database=value.database.trim();if(!value.allowedSchemas.length)value.allowedSchemas=value.engine==='postgres'?['public']:(value.database?[value.database]:[]);value.ssh={enabled:f.elements.sshEnabled.checked,host:value.sshHost,port:Number(value.sshPort||22),user:value.sshUser,keyFile:value.sshKeyFile};if(f.elements.k8sEnabled.checked)value.host=value.k8sService.trim();value.k8s={enabled:f.elements.k8sEnabled.checked,context:value.k8sContext.trim(),namespace:value.k8sNamespace.trim()};for(const key of ['sshEnabled','sshHost','sshPort','sshUser','sshKeyFile','k8sEnabled','k8sContext','k8sNamespace','k8sService'])delete value[key];if(!value.password)delete value.password;if(!value.id)delete value.id;return value;
 }
 $('connection-form').onsubmit=async event=>{
   event.preventDefault();if(state.busy)return;

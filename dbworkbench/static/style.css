@@ -1127,5 +1127,8 @@ body{padding-left:60px}
 .analysis-center #analysis-document-body{max-height:min(70vh,900px);overflow:auto;padding-right:6px}
 /* Native macOS selects ignore padding/height; draw our own so they match the inputs beside them. */
 .form-grid select{appearance:none;-webkit-appearance:none;width:100%;padding-right:30px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 17px) 50%,calc(100% - 12px) 50%;background-size:5px 5px;background-repeat:no-repeat}
-.connection-group{display:block;width:100%;text-align:left;background:none;border:0;padding:8px 4px 2px;font-size:10px;font-weight:600;letter-spacing:.06em;color:var(--c-92a0ad);cursor:pointer}
+.explorer-group{display:flex;align-items:center;margin:12px 0 4px;padding:4px 2px;border-bottom:1px solid var(--line)}.explorer-group:first-child{margin-top:2px}.explorer-group button{background:none;border:0;padding:2px 4px;font-size:11px;font-weight:700;letter-spacing:.04em;color:var(--c-a9b9c9)}
+/* Connections sit tightly under their group; the indent and rounded row mark each server. */
+#schema>.connection-branch{margin:1px 0 1px 6px}#schema>.connection-branch>summary{padding:1px 4px;border-radius:5px}.explorer-group button:first-child{flex:1;text-align:left}.explorer-group button:last-child{font-size:15px;line-height:1}.explorer-group button:hover{color:var(--c-d9dee5)}
+.k8s-mode label:has(>[name=host]),.k8s-mode details:has([name=sshEnabled]){display:none}
 #schema>.connection-branch[hidden]{display:none}
