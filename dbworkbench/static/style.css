@@ -1125,5 +1125,7 @@ body{padding-left:60px}
 .analysis-run>.card-heading{flex-direction:column;align-items:stretch}.analysis-run>.card-heading>button{white-space:nowrap}
 #analysis-document-title{font-size:12px;font-weight:500;color:var(--muted-text);margin:0 0 4px}
 .analysis-center #analysis-document-body{max-height:min(70vh,900px);overflow:auto;padding-right:6px}
+/* Native macOS selects ignore padding/height; draw our own so they match the inputs beside them. */
+.form-grid select{appearance:none;-webkit-appearance:none;width:100%;padding-right:30px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 17px) 50%,calc(100% - 12px) 50%;background-size:5px 5px;background-repeat:no-repeat}
 .connection-group{display:block;width:100%;text-align:left;background:none;border:0;padding:8px 4px 2px;font-size:10px;font-weight:600;letter-spacing:.06em;color:var(--c-92a0ad);cursor:pointer}
 #schema>.connection-branch[hidden]{display:none}
