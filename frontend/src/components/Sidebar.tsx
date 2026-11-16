@@ -1,0 +1,119 @@
+import {useEffect, useRef, useState} from 'react';
+import {flushSync} from 'react-dom';
+import {savePreference, setExplorerCollapsed, useStore} from '../store';
+
+const MIN_WIDTH = 220;
+const maxWidth = () => Math.max(MIN_WIDTH, Math.min(640, Math.floor(window.innerWidth * .5)));
+
+// Explorer width: drag the bar on its right edge or use ← →; saved as a layout preference.
+function useSidebarWidth() {
+  const handle = useRef<HTMLDivElement>(null);
+  const drag = useRef<{x: number; width: number} | null>(null);
+  const [width, setWidth] = useState<number>();
+  const saved = useStore(state => state.preferences.sidebarWidth);
+  const current = () => handle.current!.parentElement!.getBoundingClientRect().width;
+  const apply = (value: number, save: boolean) => {
+    const next = Math.round(Math.max(MIN_WIDTH, Math.min(maxWidth(), value)));
+    document.documentElement.style.setProperty('--sidebar-width', next + 'px');
+    setWidth(next);
+    if (save) savePreference({sidebarWidth: next}, '탐색기 너비를 저장하지 못했습니다');
+  };
+  useEffect(() => {
+    if (saved) apply(saved, false);
+    else setWidth(Math.round(current()));
+  }, [saved]);
+  return {
+    ref: handle,
+    'aria-valuenow': width,
+    onPointerDown: (event: React.PointerEvent) => {
+      if (event.button !== 0) return;
+      drag.current = {x: event.clientX, width: current()};
+      handle.current!.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    },
+    onPointerMove: (event: React.PointerEvent) => { if (drag.current) apply(drag.current.width + event.clientX - drag.current.x, false); },
+    onPointerUp: (event: React.PointerEvent) => {
+      if (!drag.current) return;
+      apply(drag.current.width + event.clientX - drag.current.x, true);
+      drag.current = null;
+    },
+    onKeyDown: (event: React.KeyboardEvent) => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      event.preventDefault();
+      apply(current() + (event.key === 'ArrowRight' ? 16 : -16), true);
+    },
+  };
+}
+
+export function Sidebar() {
+  const collapsed = useStore(state => state.explorerCollapsed);
+  const hasConnections = useStore(state => state.connections.length > 0);
+  const version = useStore(state => state.appVersion);
+  const resize = useSidebarWidth();
+  // Focus follows to the button that undoes the change.
+  const toggle = (value: boolean, focus: string) => {
+    flushSync(() => setExplorerCollapsed(value));
+    document.getElementById(focus)?.focus();
+  };
+  return (
+    <aside className="sidebar">
+      <div className="brand-row">
+        <a className="brand" href="/">
+          {"▧ "}
+          <span>
+            DB Workbench
+            <small>나만의 데이터 작업실</small>
+          </span>
+        </a>
+        <button id="explorer-collapse" className="panel-toggle" type="button" title="탐색기 접기 (⌘ / Ctrl + B)" aria-label="탐색기 접기" aria-expanded={!collapsed} onClick={() => toggle(true, 'explorer-expand')}>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3.5" y="4.5" width="17" height="15" rx="3" />
+            <path d="M9.5 4.5v15" />
+          </svg>
+        </button>
+      </div>
+      <button id="explorer-expand" className="panel-toggle explorer-expand" type="button" title="탐색기 펼치기 (⌘ / Ctrl + B)" aria-label="탐색기 펼치기" aria-expanded={!collapsed} hidden={!collapsed} onClick={() => toggle(false, 'explorer-collapse')}>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+          <rect x="3.5" y="4.5" width="17" height="15" rx="3" />
+          <path d="M9.5 4.5v15" />
+        </svg>
+      </button>
+      <div className="sidebar-heading">
+        <span>DB 연결 · 스키마 · 테이블</span>
+        <button id="add-connection" className="icon-button" type="button" title="새 DB 연결 추가" aria-label="새 DB 연결 추가">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </button>
+      </div>
+      <p id="explorer-empty" className="panel-description" hidden={hasConnections}>위의 ＋ 버튼으로 DB 연결을 추가하세요.</p>
+      <section id="table-sidebar" className="schema-panel" hidden={!hasConnections}>
+        <div className="explorer-tools">
+          <input id="schema-filter" placeholder="테이블 검색…" aria-label="테이블 검색" />
+          <button id="refresh-schema" className="quiet" title="테이블 목록 갱신" aria-label="테이블 목록 갱신">↻</button>
+        </div>
+        <small id="explorer-target" className="explorer-target"></small>
+        <div className="scope-toolbar">
+          <button id="select-scopes" className="quiet">DB 선택</button>
+          <button id="open-analysis" className="quiet">자동 분석</button>
+        </div>
+        <small id="schema-date" className="muted"></small>
+        <div id="schema"></div>
+      </section>
+      <div className="sidebar-footer">
+        <span className="status-dot"></span>
+        {" 로컬 작업 공간 "}
+        <small>127.0.0.1 · 개인 전용</small>
+        <div className="update-toolbar">
+          <span id="app-version">{version}</span>
+          <button id="check-updates" className="quiet" type="button">업데이트 확인</button>
+        </div>
+        <button id="update-notice" className="update-notice" type="button" hidden>
+          <span aria-hidden="true">↥</span>
+          {" 새 버전이 있습니다"}
+        </button>
+      </div>
+      <div id="sidebar-resize" className="sidebar-resize" role="separator" aria-orientation="vertical" aria-label="탐색기 너비 조절" aria-valuemin={220} aria-valuemax={640} tabIndex={0} title="드래그 또는 ← → 키로 너비 조절" {...resize}></div>
+    </aside>
+  );
+}

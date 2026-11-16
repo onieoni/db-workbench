@@ -1,14 +1,60 @@
-import {useEffect, useState} from 'react';
+import {useEffect} from 'react';
+import {get, loadState, notice, set, setExplorerCollapsed, useStore} from './store';
+import {AppRail} from './components/AppRail';
+import {Sidebar} from './components/Sidebar';
+import {MainArea} from './components/MainArea';
+import {ConnectionDialog} from './components/dialogs/ConnectionDialog';
+import {ScopeDialog} from './components/dialogs/ScopeDialog';
+import {PreviewDialog} from './components/dialogs/PreviewDialog';
+import {SettingsDialog} from './components/dialogs/SettingsDialog';
+import {DumpDialog} from './components/dialogs/DumpDialog';
+import {StructureDialog} from './components/dialogs/StructureDialog';
+import {CompareDialog} from './components/dialogs/CompareDialog';
+import {DdlDialog} from './components/dialogs/DdlDialog';
+import {TableDialog} from './components/dialogs/TableDialog';
+import {RecordDialog} from './components/dialogs/RecordDialog';
+import {ErDialog} from './components/dialogs/ErDialog';
+import {UpdateDialog} from './components/dialogs/UpdateDialog';
 
-// Phase 1 placeholder: proves that the built page loads under the app's CSP and can call the local API.
 export function App() {
-  const [status, setStatus] = useState('불러오는 중…');
+  const collapsed = useStore(state => state.explorerCollapsed);
   useEffect(() => {
-    fetch('/api/state', {headers: {'X-DB-Workbench': '1'}})
-      .then(response => response.ok ? response.json() : Promise.reject(new Error('HTTP ' + response.status)))
-      .then(state => setStatus('연결 ' + state.connections.length + '개'))
-      .catch(error => setStatus('불러오지 못했습니다: ' + error.message))
+    // Start with no DB selected; saved layout and theme apply once the app state is in.
+    loadState()
+      .then(() => {
+        const {preferences} = get();
+        if (preferences.theme) DbwTheme.set(preferences.theme);
+        set({explorerCollapsed: preferences.explorerCollapsed === true});
+      })
+      .catch(error => notice('앱을 불러오지 못했습니다: ' + error.message, true))
       .finally(() => { document.documentElement.dataset.loaded = 'true'; });
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'b' || document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      setExplorerCollapsed(!get().explorerCollapsed);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
   }, []);
-  return <main id="react-root-status">DB Workbench (React) · {status}</main>;
+  return (
+    <>
+      <AppRail />
+      <div className={collapsed ? 'shell explorer-collapsed' : 'shell'}>
+        <Sidebar />
+        <MainArea />
+      </div>
+      <ConnectionDialog />
+      <ScopeDialog />
+      <PreviewDialog />
+      <SettingsDialog />
+      <DumpDialog />
+      <StructureDialog />
+      <CompareDialog />
+      <DdlDialog />
+      <TableDialog />
+      <RecordDialog />
+      <ErDialog />
+      <UpdateDialog />
+    </>
+  );
 }

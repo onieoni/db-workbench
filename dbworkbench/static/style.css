@@ -1071,6 +1071,8 @@ var(--c-aadddd)-connection{padding:0;width:26px;height:26px;font-size:inherit}va
   --er-bg:var(--c-202326);--er-box:var(--c-2c3035);--er-header:var(--c-363d45);--er-line:var(--c-4a525b);--er-text:var(--c-d9dee5);--er-muted:var(--c-a2abb5);--er-key:var(--c-e9b37d);--er-fk:var(--c-7aa6cd);--er-edge:#6f8396;--er-active:var(--c-5ca4e3);color-scheme:dark}
 :root[data-theme="light"]{--er-edge:#8794a3;color-scheme:light}
 body{background:var(--bg);color:var(--text)}
+/* React UI mount point: its children lay out as direct children of <body>. */
+#root{display:contents}
 .settings-theme{border:1px solid var(--border);border-radius:8px;padding:8px 14px;margin:0}.settings-theme legend{font-size:12px;font-weight:600;padding:0 4px}
 .settings-theme .check{margin:8px 0}.settings-theme+.settings-theme{margin-top:12px}.settings-theme select{display:block;margin:8px 0 6px}.settings-theme .settings-note{display:block;margin:0 0 6px}.settings-theme small{margin-left:6px}.settings-version{margin:12px 0 0}
 .update-toolbar .settings-button{width:26px;height:26px;padding:0;display:inline-flex;align-items:center;justify-content:center}
