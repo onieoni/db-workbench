@@ -44,6 +44,7 @@ jobs:
         run: |
           sudo mkdir -p /private/tmp
           sudo chmod 1777 /private/tmp
+          node tests/browser_react_ui.cjs
           node tests/browser_workspace.cjs
           node tests/browser_cell_edit.cjs
           node tests/browser_cell_inline.cjs
