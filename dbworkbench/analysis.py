@@ -24,7 +24,9 @@ def structure(table):
 
 
 def identity(config):
-    return digest({k:config.get(k) for k in ('engine','host','port','database','user','ssh','tls','caFile')})
+    # k8s joins the identity only when used, so existing analyses of direct connections keep their identity.
+    keys=('engine','host','port','database','user','ssh','tls','caFile')+(('k8s',) if config.get('k8s',{}).get('enabled') else ())
+    return digest({k:config.get(k) for k in keys})
 
 
 def scope_hash(tables,scope):

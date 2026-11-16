@@ -31,6 +31,29 @@ class DraftConnectionTests(unittest.TestCase):
         c=self.app.store.save_connection(dict(host='localhost',database='demo',password='saved-secret'))
         with self.assertRaisesRegex(ValueError,'비밀번호'):
             self.app.test_connection(dict(id=c['id'],host='other.example',password=''))
+    def test_changed_kubernetes_target_requires_explicit_password(self):
+        k8s={'enabled':True,'context':'dev','namespace':'apps'}
+        c=self.app.store.save_connection(dict(host='db-svc',database='demo',password='saved-secret',k8s=k8s))
+        self.assertEqual(self.app.store.connection(c['id'])['k8s'],k8s)
+        for change in ({'context':'prod'},{'namespace':'other'},{'enabled':False}):
+            with self.subTest(change=change),self.assertRaisesRegex(ValueError,'비밀번호'):
+                self.app.test_connection(dict(id=c['id'],k8s=dict(k8s,**change),password=''))
+    def test_profile_saved_before_kubernetes_support_keeps_credentials_and_cache(self):
+        import json
+        c=self.app.store.save_connection(dict(host='localhost',database='demo',password='saved-secret'))
+        path=Path(self.tmp.name)/'connections.json';configs=json.loads(path.read_text())
+        del configs[0]['k8s'];path.write_text(json.dumps(configs))
+        self.app.store.write(c['id'],'schema',{'tables':['kept']});seen=[]
+        with patch.object(self.app.db,'test_config',lambda config,password:seen.append(password) or {'ok':True},create=True):
+            self.app.test_connection(dict(id=c['id'],password=''))
+        self.app.store.save_connection(dict(id=c['id'],name='renamed'))
+        self.assertEqual(seen,['saved-secret']);self.assertEqual(self.app.store.read(c['id'],'schema'),{'tables':['kept']})
+    def test_kubernetes_settings_are_validated(self):
+        for extra in (dict(k8s={'enabled':True,'context':'','namespace':'apps'}),dict(k8s={'enabled':True,'context':'dev','namespace':'apps'},host='not a service'),
+                      dict(k8s={'enabled':True,'context':'dev','namespace':'apps'},ssh={'enabled':True,'host':'jump','port':22,'user':'u'})):
+            with self.subTest(extra=extra),self.assertRaises(ValueError):
+                self.app.store.save_connection(dict(dict(host='db-svc',database='demo'),**extra))
+        self.assertEqual(self.app.store.connections(),[])
     def test_test_failure_redacts_draft_and_existing_passwords(self):
         c=self.app.store.save_connection(dict(host='localhost',database='demo',password='saved-secret'))
         before=self.snapshot()

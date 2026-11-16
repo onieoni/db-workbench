@@ -1125,3 +1125,5 @@ body{padding-left:60px}
 .analysis-run>.card-heading{flex-direction:column;align-items:stretch}.analysis-run>.card-heading>button{white-space:nowrap}
 #analysis-document-title{font-size:12px;font-weight:500;color:var(--muted-text);margin:0 0 4px}
 .analysis-center #analysis-document-body{max-height:min(70vh,900px);overflow:auto;padding-right:6px}
+.connection-group{display:block;width:100%;text-align:left;background:none;border:0;padding:8px 4px 2px;font-size:10px;font-weight:600;letter-spacing:.06em;color:var(--c-92a0ad);cursor:pointer}
+#schema>.connection-branch[hidden]{display:none}

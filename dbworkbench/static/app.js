@@ -2,6 +2,7 @@
 const $ = id => document.getElementById(id);
 const state = {connections:[],providers:{},defaultSource:'',active:null,detail:null,preview:null,busy:false,loadingConnection:false,selectedTable:null,generatedSql:'',resultTabs:[],activeResultId:null,resultCounter:0,cellEdit:null,previewCell:null};
 const expandedBranches=new Map();
+const collapsedGroups=new Set();
 const explorerCache=new Map(),explorerLoads=new Map(),explorerErrors=new Map();
 const completion=EditorCompletion.attach($('request-input'),$('sql-completion'),$('sql-suggestions'));
 const highlight=EditorHighlight.attach($('request-input'),$('editor-highlight'),()=>state.detail?.connection?.engine||'mariadb');
@@ -339,10 +340,20 @@ function renderSchema(){
   $('select-scopes').disabled=!active;$('open-analysis').disabled=!active;
   const schema=state.detail?.schema||{};$('schema-date').textContent=schema.collectedAt?'갱신 '+formatDate(schema.collectedAt):'';
   const root=$('schema'),scroll=$('table-sidebar').scrollTop,filter=$('schema-filter').value.trim().toLowerCase();root.replaceChildren();
-  for(const c of state.connections){
+  // Kubernetes connections form a second group once one exists; headers are siblings so branch selectors stay flat.
+  const viaK8s=c=>!!c.k8s?.enabled,grouped=state.connections.some(viaK8s),ordered=[...state.connections.filter(c=>!viaK8s(c)),...state.connections.filter(viaK8s)];
+  let group;
+  for(const c of ordered){
+    const key=viaK8s(c)?'k8s':'direct';
+    if(grouped&&group!==key){
+      group=key;const header=node('button',(collapsedGroups.has(key)?'▸ ':'▾ ')+(key==='k8s'?'Kubernetes':'직접 연결'),'connection-group');
+      header.type='button';header.setAttribute('aria-expanded',String(!collapsedGroups.has(key)));
+      header.onclick=()=>{if(!collapsedGroups.delete(key))collapsedGroups.add(key);renderSchema();};root.append(header);
+    }
     const cached=explorerCache.get(c.id),branch=treeBranch(c.name,'connection-root','connection-branch',undefined,!!filter&&!!cached,c.id);
+    branch.hidden=grouped&&collapsedGroups.has(key);
     branch.dataset.connection=c.id;branch.classList.toggle('query-target',c.id===state.active);
-    const summary=branch.querySelector('summary');summary.title=c.name+' · '+(c.engine==='postgres'?'PostgreSQL':'MariaDB')+' · '+(c.company||'개인')+' / '+(c.project||'기본 프로젝트');
+    const summary=branch.querySelector('summary');summary.title=c.name+' · '+(c.engine==='postgres'?'PostgreSQL':'MariaDB')+' · '+(c.company||'개인')+' / '+(c.project||'기본 프로젝트')+(viaK8s(c)?' · k8s '+c.k8s.context+' / '+c.k8s.namespace:'');
     summary.append(node('small',c.id===state.active?'조회 대상':c.engine==='postgres'?'PG':'MY','connection-target-badge'));
     summary.append(connectionTools(c));
     const connectionMenu=e=>treeMenu(e,[
@@ -361,8 +372,8 @@ function renderSchema(){
     summary.ondragstart=e=>{e.dataTransfer.setData('application/x-dbw-connection',c.id);e.dataTransfer.effectAllowed='move';};
     branch.ondragover=e=>{if(!e.dataTransfer.types.includes('application/x-dbw-connection'))return;e.preventDefault();const r=summary.getBoundingClientRect();branch.dataset.drop=e.clientY<r.top+r.height/2?'before':'after';};
     branch.ondragleave=()=>delete branch.dataset.drop;
-    branch.ondrop=e=>{const id=e.dataTransfer.getData('application/x-dbw-connection'),place=branch.dataset.drop;delete branch.dataset.drop;if(!id||id===c.id)return;e.preventDefault();const ids=state.connections.map(x=>x.id).filter(x=>x!==id);ids.splice(ids.indexOf(c.id)+(place==='after'?1:0),0,id);reorderConnections(ids,id);};
-    summary.addEventListener('keydown',e=>{if(!e.altKey||!['ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();const ids=state.connections.map(x=>x.id),i=ids.indexOf(c.id),j=i+(e.key==='ArrowUp'?-1:1);if(j<0||j>=ids.length)return;ids.splice(i,1);ids.splice(j,0,c.id);reorderConnections(ids,c.id);});
+    branch.ondrop=e=>{const id=e.dataTransfer.getData('application/x-dbw-connection'),place=branch.dataset.drop;delete branch.dataset.drop;if(!id||id===c.id)return;e.preventDefault();const ids=ordered.map(x=>x.id).filter(x=>x!==id);ids.splice(ids.indexOf(c.id)+(place==='after'?1:0),0,id);reorderConnections(ids,id);};
+    summary.addEventListener('keydown',e=>{if(!e.altKey||!['ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();const ids=ordered.map(x=>x.id),i=ids.indexOf(c.id),j=i+(e.key==='ArrowUp'?-1:1);if(j<0||j>=ids.length)return;ids.splice(i,1);ids.splice(j,0,c.id);reorderConnections(ids,c.id);});
     root.append(branch);
     if(explorerLoads.has(c.id)){branch.append(node('div','테이블 정보를 불러오는 중…','tree-empty'));continue;}
     if(!cached){
@@ -686,7 +697,7 @@ function renderNotes(){const root=$('notes-list');root.replaceChildren();for(con
 function renderHistory(){const root=$('history');root.replaceChildren();const history=state.detail.history||[];if(!history.length){empty(root,'아직 실행 기록이 없습니다.');return;}for(const entry of [...history].reverse()){const item=node('div',undefined,'history-item');item.append(node('small',[entry.at||entry.createdAt||entry.timestamp||'',entry.kind||entry.action||'',entry.status||''].filter(Boolean).join(' · ')),node('pre',entry.sql||JSON.stringify(entry,null,2)));if(entry.error)item.append(node('p',entry.error,'error'));root.append(item);}}
 async function refreshDetail(){const connection=state.active,version=selectionVersion,epoch=analysisEpoch;const detail=await api('/connections/'+encodeURIComponent(connection));if(connection!==state.active||version!==selectionVersion)return;if(epoch!==analysisEpoch)detail.analysis=state.detail.analysis;const revised=state.detail?.connection.revision!==detail.connection.revision;state.detail=detail;if(revised)invalidateGridEdits();renderSchema();renderHistory();renderRequestHistory();renderAnalysis();syncConversation();}
 // source: duplicate an existing connection's settings into a new one (never its password).
-function openConnection(edit=false,source=null){if(state.busy||state.loadingConnection)return;const form=$('connection-form');form.reset();$('knowledge-lookup-setting').hidden=!(edit&&state.detail?.knowledgeLookup?.always);$('form-error').textContent='';$('form-test-status').textContent='';const c=edit?state.detail.connection:source;$('form-title').textContent=edit?'연결 설정':source?'연결 복제':'새 연결';$('delete-connection').hidden=!edit;if(c){for(const key of ['id','name','company','project','environment','engine','host','port','database','user','tls','caFile','sourceRoot'])if(form.elements[key])form.elements[key].value=c[key]??'';for(const key of ['savePassword','allowWrites'])form.elements[key].checked=!!c[key];form.elements.sourcePaths.value=(c.sourcePaths||[]).join('\n');form.elements.allowedSchemas.value=(c.allowedSchemas||[]).join('\n');form.elements.sshEnabled.checked=!!c.ssh?.enabled;for(const [field,key] of [['sshHost','host'],['sshPort','port'],['sshUser','user'],['sshKeyFile','keyFile']])form.elements[field].value=c.ssh?.[key]??(key==='port'?22:'');}else form.elements.id.value='';if(source&&!edit){form.elements.id.value='';form.elements.name.value=(source.name||'')+' (복사본)';form.elements.savePassword.checked=false;}updateEngineFields();$('connection-dialog').showModal();}
+function openConnection(edit=false,source=null){if(state.busy||state.loadingConnection)return;const form=$('connection-form');form.reset();$('knowledge-lookup-setting').hidden=!(edit&&state.detail?.knowledgeLookup?.always);$('form-error').textContent='';$('form-test-status').textContent='';const c=edit?state.detail.connection:source;$('form-title').textContent=edit?'연결 설정':source?'연결 복제':'새 연결';$('delete-connection').hidden=!edit;if(c){for(const key of ['id','name','company','project','environment','engine','host','port','database','user','tls','caFile','sourceRoot'])if(form.elements[key])form.elements[key].value=c[key]??'';for(const key of ['savePassword','allowWrites'])form.elements[key].checked=!!c[key];form.elements.sourcePaths.value=(c.sourcePaths||[]).join('\n');form.elements.allowedSchemas.value=(c.allowedSchemas||[]).join('\n');form.elements.sshEnabled.checked=!!c.ssh?.enabled;for(const [field,key] of [['sshHost','host'],['sshPort','port'],['sshUser','user'],['sshKeyFile','keyFile']])form.elements[field].value=c.ssh?.[key]??(key==='port'?22:'');form.elements.k8sEnabled.checked=!!c.k8s?.enabled;form.elements.k8sContext.value=c.k8s?.context||'';form.elements.k8sNamespace.value=c.k8s?.namespace||'';form.elements.k8sService.value=c.k8s?.enabled?c.host:'';}else form.elements.id.value='';if(source&&!edit){form.elements.id.value='';form.elements.name.value=(source.name||'')+' (복사본)';form.elements.savePassword.checked=false;}updateEngineFields();updateK8sFields();$('connection-dialog').showModal();}
 function resetOutput(){
   state.preview=null;$('input-choice').hidden=true;
   renderActiveResult();
@@ -1233,10 +1244,49 @@ function updateEngineFields(){
   $('database-help').textContent=postgres?'접속할 DB를 지정하세요.':'비워 두고 저장할 수 있습니다. 저장 후 탐색기에서 조회할 DB를 선택하세요.';
 }
 $('connection-form').elements.engine.onchange=event=>{$('connection-form').elements.port.value=event.target.value==='postgres'?5432:3306;updateEngineFields();};
+// Kubernetes mode: host/port mirror the chosen service. Context → namespace → service lists come from kubectl;
+// every field also accepts typed values, since listing namespaces may be forbidden on a cluster.
+const k8sChoices={contexts:[],services:[]};
+function fillList(id,items){$(id).replaceChildren(...items.map(([value,label])=>{const o=document.createElement('option');o.value=value;if(label)o.label=label;return o;}));}
+async function loadK8s(kind){
+  const f=$('connection-form').elements,context=f.k8sContext.value.trim(),namespace=f.k8sNamespace.value.trim();
+  if(kind!=='contexts'&&(!context||(kind==='services'&&!namespace)))return;
+  let result={},error='';
+  try{result=await api('/kubernetes',kind==='contexts'?{}:kind==='namespaces'?{context}:{context,namespace});}catch(e){error=e.message;}
+  // An answer for values the user has since changed is dropped.
+  if(kind!=='contexts'&&(context!==f.k8sContext.value.trim()||(kind==='services'&&namespace!==f.k8sNamespace.value.trim())))return;
+  $('k8s-status').textContent=error;
+  if(kind==='contexts'){k8sChoices.contexts=result.contexts||[];fillList('k8s-contexts',k8sChoices.contexts.map(c=>[c.name,c.namespace]));}
+  else if(kind==='namespaces')fillList('k8s-namespaces',(result.namespaces||[]).map(n=>[n]));
+  else{k8sChoices.services=result.services||[];fillList('k8s-services',k8sChoices.services.map(s=>[s.name,s.ports.join(', ')]));}
+}
+function updateK8sFields(){
+  const f=$('connection-form').elements,on=f.k8sEnabled.checked;
+  f.host.readOnly=on;$('k8s-status').textContent='';
+  if(on){$('k8s-settings').open=true;f.sshEnabled.checked=false;loadK8s('contexts');loadK8s('namespaces');loadK8s('services');}
+}
+{
+  const f=$('connection-form').elements;
+  f.k8sEnabled.onchange=()=>{if(f.k8sEnabled.checked)f.host.value=f.k8sService.value.trim();updateK8sFields();};
+  f.sshEnabled.onchange=()=>{if(f.sshEnabled.checked&&f.k8sEnabled.checked){f.k8sEnabled.checked=false;updateK8sFields();}};
+  f.k8sContext.onchange=()=>{
+    const found=k8sChoices.contexts.find(c=>c.name===f.k8sContext.value.trim());
+    if(found?.namespace&&!f.k8sNamespace.value)f.k8sNamespace.value=found.namespace;
+    fillList('k8s-namespaces',[]);fillList('k8s-services',[]);k8sChoices.services=[];loadK8s('namespaces');loadK8s('services');
+  };
+  f.k8sNamespace.onchange=()=>{fillList('k8s-services',[]);k8sChoices.services=[];loadK8s('services');};
+  f.k8sService.oninput=()=>{
+    if(!f.k8sEnabled.checked)return;
+    f.host.value=f.k8sService.value.trim();
+    const service=k8sChoices.services.find(s=>s.name===f.host.value);if(!service)return;
+    const port=service.ports.find(p=>p===3306||p===5432)||service.ports[0];f.port.value=port;
+    if(port===3306||port===5432){f.engine.value=port===5432?'postgres':'mariadb';updateEngineFields();}
+  };
+}
 $('suggest-davinci').onclick=()=>{const f=$('connection-form');f.elements.sourceRoot.value=state.defaultSource||'/Users/selee/dev/davinci-ragllm-documents/src_docs';f.elements.sourcePaths.value='050_데이터 설계\n040_시스템 아키텍처/040-090_Database';};
 function connectionFormValue(){
   const f=$('connection-form');
-  const value=Object.fromEntries(new FormData(f));for(const k of ['savePassword','allowWrites'])value[k]=f.elements[k].checked;value.port=Number(value.port);value.sourcePaths=value.sourcePaths.split('\n').map(x=>x.trim()).filter(Boolean);value.allowedSchemas=value.allowedSchemas.split('\n').map(x=>x.trim()).filter(Boolean);value.database=value.database.trim();if(!value.allowedSchemas.length)value.allowedSchemas=value.engine==='postgres'?['public']:(value.database?[value.database]:[]);value.ssh={enabled:f.elements.sshEnabled.checked,host:value.sshHost,port:Number(value.sshPort||22),user:value.sshUser,keyFile:value.sshKeyFile};for(const key of ['sshEnabled','sshHost','sshPort','sshUser','sshKeyFile'])delete value[key];if(!value.password)delete value.password;if(!value.id)delete value.id;return value;
+  const value=Object.fromEntries(new FormData(f));for(const k of ['savePassword','allowWrites'])value[k]=f.elements[k].checked;value.port=Number(value.port);value.sourcePaths=value.sourcePaths.split('\n').map(x=>x.trim()).filter(Boolean);value.allowedSchemas=value.allowedSchemas.split('\n').map(x=>x.trim()).filter(Boolean);value.database=value.database.trim();if(!value.allowedSchemas.length)value.allowedSchemas=value.engine==='postgres'?['public']:(value.database?[value.database]:[]);value.ssh={enabled:f.elements.sshEnabled.checked,host:value.sshHost,port:Number(value.sshPort||22),user:value.sshUser,keyFile:value.sshKeyFile};value.k8s={enabled:f.elements.k8sEnabled.checked,context:value.k8sContext.trim(),namespace:value.k8sNamespace.trim()};for(const key of ['sshEnabled','sshHost','sshPort','sshUser','sshKeyFile','k8sEnabled','k8sContext','k8sNamespace','k8sService'])delete value[key];if(!value.password)delete value.password;if(!value.id)delete value.id;return value;
 }
 $('connection-form').onsubmit=async event=>{
   event.preventDefault();if(state.busy)return;

@@ -11,6 +11,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 from .store import Store
+from .tunnel import kube_discover
 from .knowledge import Knowledge, redact
 from .database import Database, now
 from . import providers, requests, location, exports, imports, dumps, schema_compare
@@ -580,6 +581,9 @@ class Handler(BaseHTTPRequestHandler):
                 if path=='/api/connections' and self.command=='POST':
                     with a.connection_lock(data.get('id','new')): result=a.store.save_connection(data)
                     self.respond(200,result);return
+                if path=='/api/kubernetes' and self.command=='POST':
+                    if any(not isinstance(data.get(key,''),str) for key in ('context','namespace')):raise ValueError('Kubernetes 조회 조건을 확인하세요.')
+                    self.respond(200,kube_discover(data.get('context',''),data.get('namespace','')));return
                 if path=='/api/preferences' and self.command=='POST':
                     self.respond(200,a.store.save_preferences(data));return
                 if path=='/api/connections/order' and self.command=='POST':

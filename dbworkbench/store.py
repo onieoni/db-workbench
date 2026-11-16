@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import uuid
+from .tunnel import port_forward_command
 
 class Store:
     def __init__(self, root):
@@ -70,6 +71,7 @@ class Store:
         with self.lock:
             ident = data.get('id') or str(uuid.uuid4()); self._id(ident)
             old = self.connection(ident) if data.get('id') else {}
+            if old: old.setdefault('k8s',{'enabled':False,'context':'','namespace':''})  # profiles saved before Kubernetes support
             merged = dict(old, **data)
             engine = merged.get('engine','mariadb')
             if engine not in ('mariadb','postgres'): raise ValueError('Unsupported engine')
@@ -107,9 +109,16 @@ class Store:
             c['ssh'].update(enabled=ssh.get('enabled',False) is True, port=self._port(ssh.get('port',22)))
             if ssh.get('password'): raise ValueError('SSH supports keys or agent authentication only')
             if c['ssh']['enabled'] and not c['ssh']['host']: raise ValueError('SSH host required')
+            k8s = merged.get('k8s') or {}
+            if not isinstance(k8s,dict): raise ValueError('Invalid Kubernetes settings')
+            # In Kubernetes mode host/port name the service and its port; context and namespace are pinned here.
+            c['k8s'] = {'enabled':k8s.get('enabled',False) is True,'context':str(k8s.get('context','')),'namespace':str(k8s.get('namespace',''))}
+            if c['k8s']['enabled']:
+                if c['ssh']['enabled']: raise ValueError('SSH 터널과 Kubernetes 연결은 함께 사용할 수 없습니다.')
+                port_forward_command(c,1)
             if for_test and not data.get('password'):
                 # A blank password may reuse credentials only for the same endpoint.
-                identity=('engine','host','port','database','user','ssh','tls','caFile')
+                identity=('engine','host','port','database','user','ssh','k8s','tls','caFile')
                 if old and any(old.get(key)!=c.get(key) for key in identity):
                     raise ValueError('접속 대상이 변경되었습니다. 테스트할 비밀번호를 직접 입력하세요.')
                 password=self.password(ident) if old else ''
@@ -129,9 +138,9 @@ class Store:
             if index is None: configs.append(c)
             else: configs[index] = c
             self._save(self.root/'connections.json', configs)
-            if old and any(old.get(key)!=c.get(key) for key in ('engine','host','port','database','user','ssh','tls','caFile')):
+            if old and any(old.get(key)!=c.get(key) for key in ('engine','host','port','database','user','ssh','k8s','tls','caFile')):
                 self.write(ident,'catalog',{})
-            if old and any(old.get(key)!=c.get(key) for key in ('engine','host','port','database','user','allowedSchemas','ssh')):
+            if old and any(old.get(key)!=c.get(key) for key in ('engine','host','port','database','user','allowedSchemas','ssh','k8s')):
                 self.write(ident,'schema',{})
                 self.write(ident,'ddl',{})
                 self.write(ident,'messages',[])
