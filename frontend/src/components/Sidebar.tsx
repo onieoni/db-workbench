@@ -1,6 +1,8 @@
 import {useEffect, useRef, useState} from 'react';
 import {flushSync} from 'react-dom';
-import {savePreference, setExplorerCollapsed, useStore} from '../store';
+import {openConnectionForm, openScopes, refreshSchema} from '../connections';
+import {blocked, formatDate, hasScopes, savePreference, set, setExplorerCollapsed, useStore} from '../store';
+import {Explorer} from './Explorer';
 
 const MIN_WIDTH = 220;
 const maxWidth = () => Math.max(MIN_WIDTH, Math.min(640, Math.floor(window.innerWidth * .5)));
@@ -49,6 +51,12 @@ export function Sidebar() {
   const collapsed = useStore(state => state.explorerCollapsed);
   const hasConnections = useStore(state => state.connections.length > 0);
   const version = useStore(state => state.appVersion);
+  const active = useStore(state => state.detail?.connection);
+  const collectedAt = useStore(state => state.detail?.schema?.collectedAt);
+  const isBlocked = useStore(blocked);
+  const canRefresh = useStore(state => !blocked(state) && hasScopes(state));
+  const refreshing = useStore(state => state.busyKey === 'refresh-schema');
+  const filter = useStore(state => state.schemaFilter);
   const resize = useSidebarWidth();
   // Focus follows to the button that undoes the change.
   const toggle = (value: boolean, focus: string) => {
@@ -80,25 +88,28 @@ export function Sidebar() {
       </button>
       <div className="sidebar-heading">
         <span>DB 연결 · 스키마 · 테이블</span>
-        <button id="add-connection" className="icon-button" type="button" title="새 DB 연결 추가" aria-label="새 DB 연결 추가">
+        <button id="add-connection" className="icon-button" type="button" title="새 DB 연결 추가" aria-label="새 DB 연결 추가" disabled={isBlocked} onClick={() => openConnectionForm('new')}>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
             <path d="M12 5v14M5 12h14" />
           </svg>
         </button>
       </div>
       <p id="explorer-empty" className="panel-description" hidden={hasConnections}>위의 ＋ 버튼으로 DB 연결을 추가하세요.</p>
-      <section id="table-sidebar" className="schema-panel" hidden={!hasConnections}>
+      <section id="table-sidebar" className="schema-panel" hidden={!hasConnections} inert={isBlocked}>
         <div className="explorer-tools">
-          <input id="schema-filter" placeholder="테이블 검색…" aria-label="테이블 검색" />
-          <button id="refresh-schema" className="quiet" title="테이블 목록 갱신" aria-label="테이블 목록 갱신">↻</button>
+          <input id="schema-filter" placeholder="테이블 검색…" aria-label="테이블 검색" value={filter} onChange={event => set({schemaFilter: event.target.value, filterToggles: {}})} />
+          <button id="refresh-schema" className="quiet" title="테이블 목록 갱신" aria-label="테이블 목록 갱신" disabled={!canRefresh} onClick={refreshSchema}>{refreshing ? '처리 중…' : '↻'}</button>
         </div>
-        <small id="explorer-target" className="explorer-target"></small>
+        <small id="explorer-target" className="explorer-target">{active ? '조회 대상 · ' + active.name : '상단 목록에서 조회 대상을 선택하세요.'}</small>
         <div className="scope-toolbar">
-          <button id="select-scopes" className="quiet">DB 선택</button>
-          <button id="open-analysis" className="quiet">자동 분석</button>
+          <button id="select-scopes" className="quiet" disabled={!active} onClick={openScopes}>{active?.engine === 'postgres' ? '스키마 선택' : 'DB 선택'}</button>
+          <button id="open-analysis" className="quiet" disabled={!active} onClick={() => {
+            flushSync(() => set({tab: 'analysis'}));
+            document.getElementById('start-analysis')?.focus();
+          }}>자동 분석</button>
         </div>
-        <small id="schema-date" className="muted"></small>
-        <div id="schema"></div>
+        <small id="schema-date" className="muted">{collectedAt ? '갱신 ' + formatDate(collectedAt) : ''}</small>
+        <Explorer />
       </section>
       <div className="sidebar-footer">
         <span className="status-dot"></span>

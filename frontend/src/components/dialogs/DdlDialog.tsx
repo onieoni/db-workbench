@@ -1,17 +1,40 @@
+import {useRef} from 'react';
+import {notice, set, useStore} from '../../store';
+import {useDialog} from '../../useDialog';
+
+// Read-only DDL from the stored snapshot.
 export function DdlDialog() {
+  const ddl = useStore(state => state.ddl);
+  const ref = useDialog(ddl !== null);
+  const body = useRef<HTMLPreElement>(null);
+  const close = () => set({ddl: null});
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(ddl?.body || '');
+      notice('DDL을 복사했습니다.');
+    } catch {
+      // Without clipboard access, select the text for ⌘/Ctrl+C.
+      const range = document.createRange();
+      range.selectNodeContents(body.current!);
+      const selection = getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      notice('DDL이 선택되었습니다. ⌘ / Ctrl + C로 복사하세요.');
+    }
+  };
   return (
-    <dialog id="ddl-dialog" aria-labelledby="ddl-title">
+    <dialog id="ddl-dialog" aria-labelledby="ddl-title" ref={ref} onClose={close}>
       <div className="dialog-heading">
         <div>
           <div className="eyebrow">TABLE DDL · READ ONLY</div>
-          <h2 id="ddl-title"></h2>
-          <small id="ddl-meta" className="muted"></small>
+          <h2 id="ddl-title">{ddl?.title}</h2>
+          <small id="ddl-meta" className="muted">{ddl?.meta}</small>
         </div>
-        <button data-close="ddl-dialog" type="button" aria-label="닫기">✕</button>
+        <button data-close="ddl-dialog" type="button" aria-label="닫기" onClick={close}>✕</button>
       </div>
-      <pre id="ddl-body" className="ddl-body" tabIndex={0}></pre>
+      <pre id="ddl-body" className="ddl-body" tabIndex={0} ref={body}>{ddl?.body}</pre>
       <div className="dialog-actions">
-        <button id="ddl-copy" className="primary" type="button">DDL 복사</button>
+        <button id="ddl-copy" className="primary" type="button" onClick={copy}>DDL 복사</button>
       </div>
     </dialog>
   );

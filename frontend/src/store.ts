@@ -23,7 +23,65 @@ export interface ProviderInfo {
 export interface Connection {
   id: string;
   name: string;
+  engine: 'mariadb' | 'postgres';
+  environment: string;
+  company?: string;
+  project?: string;
+  host: string;
+  port: number;
+  database: string;
+  user?: string;
+  revision: number;
+  allowedSchemas: string[];
+  allowWrites?: boolean;
+  savePassword?: boolean;
+  tls?: string;
+  caFile?: string;
+  sourceRoot?: string;
+  sourcePaths?: string[];
+  ssh?: {enabled?: boolean; host?: string; port?: number; user?: string; keyFile?: string};
+  k8s?: {enabled?: boolean; context?: string; namespace?: string};
+}
+
+export interface Column {
+  name: string;
+  type: string;
+  nullable?: boolean;
+}
+
+export interface Table {
+  schema: string;
+  name: string;
+  columns?: Column[];
+  primaryKey?: string[];
+}
+
+export interface Schema {
+  tables?: Table[];
+  collectedAt?: string;
+  ddlChanges?: {added?: string[]; changed?: string[]; removed?: string[]};
+}
+
+// GET /api/connections/<id>. Parts used by later screens stay untyped until those screens move.
+export interface Detail {
+  connection: Connection;
+  schema: Schema;
+  catalog?: {schemas?: string[]};
+  knowledgeLookup?: {always?: boolean};
   [key: string]: unknown;
+}
+
+export interface MenuItem {
+  label: string;
+  run: () => void;
+}
+
+export interface ConnectionForm {
+  mode: 'new' | 'edit' | 'duplicate';
+  source: Connection | null;
+  k8s: boolean;
+  // A new number per opening, so the form starts from its initial values each time.
+  nonce: number;
 }
 
 // Field names match the previous page's `state` object: the browser tests read them as `state.<name>`.
@@ -34,16 +92,35 @@ export interface AppState {
   defaultSource: string;
   preferences: Preferences;
   active: string | null;
-  detail: unknown;
+  detail: Detail | null;
   busy: boolean;
   loadingConnection: boolean;
-  resultTabs: unknown[];
+  resultTabs: {connectionId: string; id: string}[];
+  activeResultId: string | null;
   // Screen state
   tab: Tab;
   notice: {text: string; error: boolean} | null;
   settingsOpen: boolean;
   explorerCollapsed: boolean;
   appVersion: string;
+  // The button whose action is running shows "처리 중…" (the previous page's busy()).
+  busyKey: string | null;
+  // Explorer: open branches per `<connection id>:<branch key>`, folded groups, per-connection trees of the
+  // connections that are not the query target, and their load state.
+  expanded: Record<string, boolean>;
+  collapsedGroups: string[];
+  explorerCache: Record<string, {connection: Connection; schema: Schema}>;
+  explorerLoads: Record<string, number>;
+  explorerErrors: Record<string, string>;
+  schemaFilter: string;
+  // While filtering, branches open by themselves; a click toggles them only until the filter changes.
+  filterToggles: Record<string, boolean>;
+  menu: {x: number; y: number; items: MenuItem[]} | null;
+  connectionForm: ConnectionForm | null;
+  // DB / 스키마 선택 window: the checked names, kept while the list is loaded again.
+  scope: {selected: string[]; error: string} | null;
+  ddl: {title: string; meta: string; body: string} | null;
+  tableProperties: {connection: Connection; table: Table; schema: Schema} | null;
 }
 
 export const useStore = create<AppState>(() => ({
@@ -57,11 +134,25 @@ export const useStore = create<AppState>(() => ({
   busy: false,
   loadingConnection: false,
   resultTabs: [],
+  activeResultId: null,
   tab: 'query',
   notice: null,
   settingsOpen: false,
   explorerCollapsed: false,
   appVersion: '',
+  busyKey: null,
+  expanded: {},
+  collapsedGroups: [],
+  explorerCache: {},
+  explorerLoads: {},
+  explorerErrors: {},
+  schemaFilter: '',
+  filterToggles: {},
+  menu: null,
+  connectionForm: null,
+  scope: null,
+  ddl: null,
+  tableProperties: null,
 }));
 
 export const set = useStore.setState;
@@ -71,11 +162,47 @@ export function notice(text: string, error = false) {
   set({notice: text ? {text, error} : null});
 }
 
+export const blocked = (state: AppState) => state.busy || state.loadingConnection;
+
+// The previous page's busy(): one action at a time; its button shows "처리 중…" and errors become notices.
+export async function runBusy(key: string, message: string, action: () => Promise<unknown>) {
+  if (blocked(get())) return;
+  set({busy: true, busyKey: key});
+  notice(message);
+  try {
+    await action();
+  } catch (error) {
+    notice((error as Error).message, true);
+  } finally {
+    set({busy: false, busyKey: null});
+  }
+}
+
+const without = <T,>(record: Record<string, T>, key: string) => {
+  const next = {...record};
+  delete next[key];
+  return next;
+};
+export {without};
+
 type ServerState = Pick<AppState, 'connections' | 'providers' | 'providerCatalog' | 'defaultSource' | 'preferences'>;
 
 export async function loadState() {
   const data = await api<ServerState>('/state');
-  set({...data, preferences: data.preferences || {}, providerCatalog: data.providerCatalog || []});
+  set(state => {
+    // A cached explorer tree is dropped once its connection is edited or deleted.
+    const current = (id: string) => data.connections.some(c => c.id === id && c.revision === state.explorerCache[id]?.connection.revision);
+    const stale = Object.keys(state.explorerCache).filter(id => !current(id));
+    const prune = <T,>(record: Record<string, T>) => stale.reduce(without, record);
+    return {
+      ...data,
+      preferences: data.preferences || {},
+      providerCatalog: data.providerCatalog || [],
+      explorerCache: prune(state.explorerCache),
+      explorerLoads: prune(state.explorerLoads),
+      explorerErrors: prune(state.explorerErrors),
+    };
+  });
 }
 
 // Layout and appearance choices are kept in the app preferences (not browser storage).
@@ -97,6 +224,15 @@ export const noModel = (state: AppState) => !state.providerCatalog.some(provider
 export function defaultProvider(state: AppState) {
   const available = state.providerCatalog.filter(provider => provider.available);
   return (available.find(provider => provider.id === state.preferences.defaultProvider) || available[0])?.id || '';
+}
+
+export const hasScopes = (state: AppState) => Boolean(state.detail?.connection.allowedSchemas.length);
+
+export const engineName = (engine: string) => engine === 'postgres' ? 'PostgreSQL' : 'MariaDB';
+
+export function formatDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('ko-KR');
 }
 
 // The browser tests read the app state as `state.<name>`, as they did with the previous page.

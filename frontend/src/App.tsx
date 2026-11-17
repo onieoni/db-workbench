@@ -15,6 +15,7 @@ import {TableDialog} from './components/dialogs/TableDialog';
 import {RecordDialog} from './components/dialogs/RecordDialog';
 import {ErDialog} from './components/dialogs/ErDialog';
 import {UpdateDialog} from './components/dialogs/UpdateDialog';
+import {TreeMenu} from './components/TreeMenu';
 
 export function App() {
   const collapsed = useStore(state => state.explorerCollapsed);
@@ -55,6 +56,7 @@ export function App() {
       <RecordDialog />
       <ErDialog />
       <UpdateDialog />
+      <TreeMenu />
     </>
   );
 }
