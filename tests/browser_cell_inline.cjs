@@ -6,6 +6,11 @@ await page.goto('http://127.0.0.1:'+Number(String(data).trim()));await require('
 const idle=()=>page.waitForFunction(()=>document.querySelector('#workspace').getAttribute('aria-busy')==='false');await idle();
 await page.fill('#request-input','SELECT * FROM main.orders WHERE id IN (1,2) ORDER BY id');await page.click('#run-request');await idle();
 const cell=(r,name)=>page.locator('#results td[data-row="'+r+'"][data-column="'+name+'"]'),dialog=page.locator('#grid-expand-dialog');
+// Selecting cells keeps the text nodes of unchanged cells: WebKit (the macOS app) drops a double-click whose pressed
+// text node was replaced between the clicks, so a double-click on the text itself would not open the editor.
+await page.evaluate(()=>{window.keptText=document.querySelector('#results td[data-row="0"][data-column="customer"] .grid-cell-value').firstChild;});
+await cell(0,'customer').click();await cell(1,'amount').click();await cell(0,'customer').click();
+assert.equal(await page.evaluate(()=>document.querySelector('#results td[data-row="0"][data-column="customer"] .grid-cell-value').firstChild===window.keptText),true,'unchanged cell text is not rewritten on selection');
 // Double-click edits inside the cell itself: the editor covers exactly that cell, caret at the end.
 await cell(0,'customer').dblclick();const inline=cell(0,'customer').locator('.grid-editor-inline');assert.equal(await inline.count(),1);
 const [a,b]=[await inline.boundingBox(),await cell(0,'customer').boundingBox()];assert(Math.abs(a.x-b.x)<2&&Math.abs(a.y-b.y)<2&&Math.abs(a.width-b.width)<2,'editor sits on the cell');

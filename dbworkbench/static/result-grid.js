@@ -147,7 +147,9 @@ const ResultGrid=(()=>{
         td.classList.toggle('grid-selected',selected);td.classList.toggle('grid-dirty',model.edits.has(r+':'+c));td.classList.toggle('grid-null',v===null);
         td.classList.toggle('editable-cell',editable()&&model.meta.has(columns[c]));td.tabIndex=r===model.focus.r&&c===model.focus.c?0:-1;td.setAttribute('aria-selected',String(selected));
         td.classList.toggle('grid-default',v===undefined);
-        const value=v===null?'NULL':v===undefined?'기본값':v;if(td.firstElementChild)td.firstElementChild.textContent=value;else td.append(wrap(value));
+        const value=v===null?'NULL':v===undefined?'기본값':v;
+        // Only changed text is rewritten: WebKit drops a double-click whose pressed text node was replaced in between.
+        if(!td.firstElementChild)td.append(wrap(value));else if(td.firstElementChild.textContent!==value)td.firstElementChild.textContent=value;
         td.title=(v===undefined?'비워 두면 DB 기본값':value)+(model.deleted.has(r)?' · 삭제 예정':model.edits.has(r+':'+c)?' · 미저장 변경':'');
       }));
       const ops=model.rowOps(),cellCount=model.changes().length,parts=[cellCount&&cellCount+'셀 변경',ops.deletes.length&&ops.deletes.length+'행 삭제',ops.inserts.length&&ops.inserts.length+'행 추가'].filter(Boolean);
