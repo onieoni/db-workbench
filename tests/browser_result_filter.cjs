@@ -10,7 +10,9 @@ await submit('SELECT * FROM main.orders ORDER BY id');assert.equal(await page.lo
 await filterWith('amount > 147000 OR id = 2');assert.deepEqual(await ids(),['2','148','149','150']);
 assert.match(await page.locator('#result-meta').innerText(),/필터 적용/);assert.equal(await page.locator('#result-filter').evaluate(e=>e.classList.contains('active')),true);
 // Sort keeps the filter; editing stays available on the filtered single-table read.
-await page.locator('thead th.grid-sortable').filter({hasText:'id'}).click();await page.locator('thead th.grid-sortable').filter({hasText:'id'}).click();await idle();
+// Each click re-runs the query; a click while one runs is ignored, so wait for the first sort before the second.
+const sortBy=async order=>{await page.locator('thead th.grid-sortable').filter({hasText:'id'}).click();await page.waitForFunction(o=>document.querySelector('thead th.grid-sortable')?.getAttribute('aria-sort')===o&&!state.busy,order);};
+await sortBy('ascending');await sortBy('descending');await idle();
 await page.waitForFunction(()=>document.querySelector('thead th.grid-sortable')?.getAttribute('aria-sort')==='descending'&&!state.busy);assert.deepEqual(await ids(),['150','149','148','2']);
 assert.match(await page.locator('#result-edit-hint').innerText(),/더블클릭/);
 // Right-click value filter ANDs onto an OR filter with parentheses, then excludes.
