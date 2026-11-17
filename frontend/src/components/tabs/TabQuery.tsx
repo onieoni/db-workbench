@@ -4,7 +4,7 @@ import {ResultGrid, type GridOptions} from '../../legacy';
 import {activateResultTab, cancelQuery, countRows, currentView, discardGridPrompt, downloadAll, downloadResult, editor, explainRequest, filterByValue, formatRequest,
   loadEditor, openSqlFile, pageResult, performRequest, previewGrid, referenceItems, refreshTable, removeResultTab, requery, runScript, saveExport, saveSql, sortable, sortResult, sqlFileChosen,
   startFreshQuestion, submitRequest, useCurrentResult, validExportTab} from '../../query';
-import {attachMemory, paintThreads, renderMemoryRequests, updateMemory} from '../../knowledge';
+import {attachDocuments, attachMemory, paintThreads, renderMemoryRequests, updateDocuments, updateMemory} from '../../knowledge';
 import {importFileChosen} from '../../tools';
 import {SqlCompletion} from '../../sqlCompletion';
 import {refreshDetail} from '../../connections';
@@ -277,6 +277,7 @@ function useHostedModules() {
       onNew: startFreshQuestion,
     });
     attachMemory();
+    attachDocuments();
     syncCompletion(get());
     paintResults(get());
     // The browser tests reach these by name, as on the previous page where they were globals (test seam only).
@@ -292,6 +293,7 @@ function useHostedModules() {
       const detail = state.detail, before = prev.detail;
       if (detail?.connection !== before?.connection || detail?.schema !== before?.schema || detail?.dialect !== before?.dialect) syncCompletion(state);
       if (detail !== before || state.resultTabs !== prev.resultTabs || state.activeResultId !== prev.activeResultId) {
+        updateDocuments();
         updateMemory();
         editor.conversation.update(detail, state.resultTabs, activeResult(state));
         renderMemoryRequests();

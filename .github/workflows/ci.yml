@@ -80,6 +80,9 @@ jobs:
           DB_WORKBENCH_UI=react node tests/browser_structure_compare.cjs
           DB_WORKBENCH_UI=react node tests/browser_import.cjs
           DB_WORKBENCH_UI=react node tests/browser_production_confirm.cjs
+          DB_WORKBENCH_UI=react node tests/browser_documents.cjs
+          DB_WORKBENCH_UI=react node tests/browser_diagnostics.cjs
+          DB_WORKBENCH_UI=react node tests/browser_workspace.cjs
           node tests/browser_workspace.cjs
           node tests/browser_cell_edit.cjs
           node tests/browser_cell_inline.cjs

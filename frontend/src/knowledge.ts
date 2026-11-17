@@ -6,6 +6,7 @@ import {defaultProvider, get, NO_MODEL_HINT, noModel, notice} from './store';
 // @ts-ignore TS7016
 import releaseNotes from '../../dbworkbench/static/updates.js';
 import '../../dbworkbench/static/memory.js';
+import '../../dbworkbench/static/documents.js';
 
 // Knowledge threads (schema chat, AI interview questions, memory clarification) and the DB memory panel.
 
@@ -160,8 +161,18 @@ interface MemoryPanel {
 declare global {
   interface Window {
     MemoryPanel: {attach(options: Record<string, unknown>): MemoryPanel};
+    DocumentsPanel: {attach(options: Record<string, unknown>): {update(detail: unknown): void}};
   }
 }
+
+let documentsPanel: {update(detail: unknown): void} | null = null;
+
+// Shared schema documents (Markdown import and review), drawn by documents.js on the knowledge tab.
+export function attachDocuments() {
+  documentsPanel = window.DocumentsPanel.attach({api, onNotice: notice, isBlocked: () => get().busy || get().loadingConnection});
+}
+
+export const updateDocuments = () => documentsPanel?.update(get().detail);
 
 let memoryPanel: MemoryPanel | null = null;
 
