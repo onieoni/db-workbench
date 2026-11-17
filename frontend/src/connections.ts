@@ -12,6 +12,8 @@ let selectionVersion = 0;
 // The query screen (query.ts) prepares for a newly opened connection and may stop a disconnect (unsaved cell edits).
 export const screenHooks = {
   opened: (_detail: Detail) => {},
+  // The connection's settings changed (new revision): cell edits of its results are no longer valid.
+  revised: () => {},
   mayClose: () => true,
   closed: () => {},
 };
@@ -64,7 +66,9 @@ export async function refreshDetail() {
   if (!id) return;
   const detail = await api<Detail>(path(id));
   if (id !== get().active || version !== selectionVersion) return;
+  const revised = get().detail?.connection.revision !== detail.connection.revision;
   setDetail(detail);
+  if (revised) screenHooks.revised();
 }
 
 // Back to "no DB selected": the workspace closes; result tabs and saved passwords stay. Selecting again reopens it.

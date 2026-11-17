@@ -2,7 +2,7 @@ import {useEffect, useRef, useState, type KeyboardEvent} from 'react';
 import {api} from '../../api';
 import {ResultGrid, type GridOptions} from '../../legacy';
 import {activateResultTab, cancelQuery, countRows, currentView, discardGridPrompt, downloadAll, downloadResult, editor, explainRequest, filterByValue, formatRequest,
-  loadEditor, openSqlFile, pageResult, referenceItems, refreshTable, removeResultTab, requery, runScript, saveExport, saveSql, sortable, sortResult, sqlFileChosen,
+  loadEditor, openSqlFile, pageResult, previewGrid, referenceItems, refreshTable, removeResultTab, requery, runScript, saveExport, saveSql, sortable, sortResult, sqlFileChosen,
   startFreshQuestion, submitRequest, useCurrentResult, validExportTab} from '../../query';
 import {SqlCompletion} from '../../sqlCompletion';
 import {activeResult, blocked, engineName, get, hasScopes, noModel, notice, set, useStore, type AppState, type ResultTab} from '../../store';
@@ -15,13 +15,17 @@ const NO_MODEL_HINT = 'AI 모델이 연결되지 않았습니다. SQL은 그대�
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-// Cell edits join in plan step 5c.
+// Cells are editable on the current revision of a connection that allows writes; drafts go to previewGrid().
 const gridOptions = (tab: ResultTab, data: {explain?: boolean; source?: unknown}): GridOptions => ({
   sort: sortable(tab) ? column => sortResult(tab, column) : null,
   filterValue: sortable(tab) && !data.explain ? (column, value, exclude) => filterByValue(tab, column, value, exclude) : null,
   references: data.source ? row => referenceItems(tab, row) : null,
   record: r => set({record: {tab, r}}),
-  canEdit: () => false, blocked: () => blocked(get()), notice, preview: () => {},
+  canEdit: () => {
+    const state = get();
+    return tab.connectionId === state.active && tab.connectionRevision === state.detail?.connection.revision && Boolean(state.detail?.connection.allowWrites) && !tab.editStale;
+  },
+  blocked: () => blocked(get()), notice, preview: previewGrid,
 });
 
 function renderTable(target: HTMLElement, data: {columns?: (string | {name: string})[]; rows?: unknown[][]; rowCount?: number; explain?: boolean; source?: unknown}, tab: ResultTab) {

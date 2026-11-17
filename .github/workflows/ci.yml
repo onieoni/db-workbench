@@ -52,6 +52,16 @@ jobs:
           DB_WORKBENCH_UI=react node tests/browser_result_filter.cjs
           DB_WORKBENCH_UI=react node tests/browser_export_all.cjs
           DB_WORKBENCH_UI=react node tests/browser_cancel_explain.cjs
+          DB_WORKBENCH_UI=react node tests/browser_cell_edit.cjs
+          DB_WORKBENCH_UI=react node tests/browser_cell_inline.cjs
+          DB_WORKBENCH_UI=react node tests/browser_scripts.cjs
+          DB_WORKBENCH_UI=react node tests/browser_references.cjs
+          DB_WORKBENCH_UI=react node tests/browser_grid_height.cjs
+          DB_WORKBENCH_UI=react node tests/browser_cross_connection_tabs.cjs
+          DB_WORKBENCH_UI=react node tests/browser_format_save.cjs
+          DB_WORKBENCH_UI=react node tests/browser_editor_highlight.cjs
+          DB_WORKBENCH_UI=react node tests/browser_editor_nl.cjs
+          DB_WORKBENCH_UI=react node tests/browser_dialects.cjs
           node tests/browser_workspace.cjs
           node tests/browser_cell_edit.cjs
           node tests/browser_cell_inline.cjs

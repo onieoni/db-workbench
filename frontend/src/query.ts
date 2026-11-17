@@ -3,7 +3,7 @@ import {api, type ApiError} from './api';
 import {refreshDetail, route, screenHooks, selectConnection, useTableConnection} from './connections';
 import {ResultGrid, type Completion, type Conversation, type Highlight, type Sheets} from './legacy';
 import {SqlCompletion, type Statement} from './sqlCompletion';
-import {activeResult, blocked, get, hasScopes, notice, runBusy, set, touchResults, type ResultTab, type Table} from './store';
+import {activeResult, blocked, formatDate, get, hasScopes, notice, runBusy, set, touchResults, type Preview, type PreviewCell, type ResultTab, type Table} from './store';
 
 // Requests from the editor and the explorer, and the result tabs they open (the previous page's app.js).
 
@@ -28,6 +28,7 @@ screenHooks.opened = detail => {
   }
   set(state => ({selectedTable: null, inputChoice: false, activeResultId: [...state.resultTabs].reverse().find(t => t.connectionId === c.id)?.id || null}));
 };
+screenHooks.revised = () => invalidateGridEdits();
 screenHooks.mayClose = () => get().resultTabs.every(tab => tab.connectionId !== get().active || discardGridPrompt(tab));
 screenHooks.closed = () => {
   editor.sheets.detach();
@@ -129,6 +130,7 @@ export function displayResponse(response: Response, tab: ResultTab) {
   if (!tab.table) tab.title = response.export ? (response.export.migration ? '마이그레이션 SQL ' : 'INSERT 추출 ') + tab.number
     : response.inputType === 'natural' ? '자연어 조회 ' + tab.number : 'SQL 조회 ' + tab.number;
   touchResults();
+  if (response.preview) showPreview(response.preview);
   notice(response.historyWarning || response.result?.auditWarning || (response.preview ? '변경 미리보기입니다. 아직 적용하지 않았습니다.' : '요청을 처리했습니다.'));
 }
 
@@ -144,6 +146,123 @@ function showScriptResults(response: Response, label: string, prefix = 'SQL') {
   });
   touchResults();
 }
+
+// ---- Write previews
+
+// Edits of the target's results stop being editable once the connection or its data changed.
+export function invalidateGridEdits() {
+  for (const tab of get().resultTabs) {
+    if (tab.connectionId === get().active && tab.response?.result?.edit) {
+      delete tab.response.result.edit;
+      tab.editStale = true;
+    }
+  }
+  touchResults();
+}
+
+export function showPreview(data: Preview['data'], cell: PreviewCell | null = null, script: Preview['script'] = null, extra = '') {
+  set({preview: {data, cell, script, notice: (data.notice || '표시된 변경 대상을 확인하세요. 적용 시 대상을 다시 검증합니다.') + extra, error: '', armed: true}});
+}
+
+const previewError = (error: string) => set(state => ({preview: state.preview && {...state.preview, error}}));
+
+// Cell, row addition and row deletion drafts of the active tab go to the server for a preview. The keyboard save
+// gesture (⌘/Ctrl+S, ⌘/Ctrl+Enter in the grid) approves plain cell updates at once; row changes still need review.
+export function previewGrid(tab: ResultTab, save = false) {
+  const state = get();
+  if (tab.id !== state.activeResultId || blocked(state)) return;
+  if (tab.connectionId !== state.active || tab.connectionRevision !== state.detail?.connection.revision) return;
+  const edit = tab.response?.result?.edit;
+  if (!edit || !tab.grid?.dirty()) return;
+  const changes = tab.grid.changes(), {deletes, inserts} = tab.grid.rowOps();
+  const cell: PreviewCell = {grid: true, connectionId: tab.connectionId, revision: tab.connectionRevision, resultId: tab.id, sql: tab.sql};
+  const connectionName = state.detail.connection.name;
+  // The grid's own button is not a React element: mark it while the preview runs, as the previous page did.
+  const button = document.getElementById('grid-preview') as HTMLButtonElement | null, label = button?.textContent;
+  if (button) { button.disabled = true; button.textContent = '처리 중…'; }
+  return runBusy('grid-preview', save ? '셀 변경을 저장하는 중…' : '변경 내용을 확인하는 중…', async () => {
+    try {
+      const preview = await api<Response>(route('/grid-preview'), {editToken: edit.token, changes, deletes, inserts});
+      if (save && !deletes.length && !inserts.length) {
+        if (get().active !== cell.connectionId || get().detail?.connection.revision !== cell.revision) throw new Error('연결이 변경됐습니다. 다시 조회하세요.');
+        await applyPreview(preview, cell, null, connectionName);
+        return;
+      }
+      showPreview(preview, cell);
+      notice('아직 DB에 반영하지 않았습니다. 변경 내용을 확인하고 적용하세요.');
+    } finally {
+      if (button) { button.disabled = false; button.textContent = label ?? ''; }
+    }
+  });
+}
+
+// Applies a reviewed preview with its one-use token; the server re-validates the targets.
+async function applyPreview(preview: Response, cell: PreviewCell | null, script: Preview['script'], confirmName: string) {
+  set(state => ({preview: state.preview && {...state.preview, armed: false}}));
+  let result: Response;
+  try {
+    result = await api(route('/confirm'), {token: preview.token, ...(preview.requiresConfirmName ? {confirmName} : {})});
+  } catch (error) {
+    const open = get().preview !== null, retry = open && /연결 이름/.test(message(error));
+    previewError(message(error));
+    // A mistyped name keeps the preview and the grid draft usable; other failures invalidate the edit snapshot.
+    if (retry) set(state => ({preview: state.preview && {...state.preview, armed: true}}));
+    if (cell && !retry) invalidateGridEdits();
+    throw error;
+  }
+  if (cell?.grid) get().resultTabs.find(t => t.id === cell.resultId)?.grid?.discard();
+  set({preview: null});
+  invalidateGridEdits();
+  let warning = result.auditWarning || '';
+  const add = (text: string) => { warning += (warning ? ' ' : '') + text; };
+  if (cell && get().active === cell.connectionId && get().detail!.connection.revision === cell.revision) {
+    const tab = get().resultTabs.find(t => t.id === cell.resultId);
+    if (tab) {
+      try {
+        tab.response.result = await api(route('/query'), {sql: cell.sql});
+        tab.editStale = false;
+        touchResults();
+        if (cell.grid && tab.response.result.rowCount === 0) warning += ' PK 또는 조건 변경으로 행이 현재 조회 범위에서 빠졌을 수 있습니다.';
+      } catch (error) {
+        add('변경은 저장됐지만 조회 결과를 갱신하지 못했습니다. 다시 조회하세요: ' + message(error));
+      }
+    }
+  }
+  // A structure change refreshes the collected schema so the explorer and completion see it.
+  if (result.ddl || result.restored) {
+    try {
+      const schema = await api<Response>(route('/schema'), {});
+      set(state => ({detail: state.detail && {...state.detail, schema}}));
+    } catch (error) {
+      add('구조 변경은 실행했지만 스키마를 다시 수집하지 못했습니다: ' + message(error));
+    }
+  }
+  try { await refreshDetail(); } catch (error) { add('변경은 적용되었지만 화면 정보를 갱신하지 못했습니다: ' + message(error)); }
+  // Reads in an applied script run afterwards so their results show the new state.
+  if (script?.reads.length) {
+    const results = [];
+    for (const sql of script.reads) {
+      try { results.push({sql, result: await api(route('/query'), {sql})}); } catch (error) { add('적용 후 조회 실패: ' + message(error)); }
+    }
+    showScriptResults({results}, script.label, '적용 후 조회');
+  }
+  if (result.restored) { notice('덤프를 복원했습니다.' + (warning ? ' · ' + warning : ''), Boolean(warning)); return; }
+  if (result.ddl) { notice('구조 변경(' + result.action + ')을 실행했습니다.' + (warning ? ' · ' + warning : ''), Boolean(warning)); return; }
+  notice('변경을 적용했습니다. ' + (result.statements ? result.statements + '개 문장 · ' : '') + '영향받은 행: ' + result.affectedRows + (warning ? ' · ' + warning : ''), Boolean(warning));
+}
+
+export function confirmWrite(confirmName: string) {
+  const preview = get().preview;
+  if (!preview?.armed) return;
+  return runBusy('confirm-write', '검토한 변경을 적용하는 중…', () => applyPreview(preview.data, preview.cell, preview.script, confirmName));
+}
+
+export const previewExpiry = (data: Preview['data']) => '승인 유효 기한: ' + formatDate(data.expiresAt);
+
+// Leaving the page with unsaved cell edits asks first.
+window.addEventListener('beforeunload', event => {
+  if (get().resultTabs.some(tab => tab.grid?.dirty())) { event.preventDefault(); event.returnValue = ''; }
+});
 
 // ---- Result tools
 
@@ -443,6 +562,12 @@ export function performRequest(key: string, action: string, payload: Record<stri
       }
       if (response.script) {
         if (response.results) showScriptResults(response, text);
+        if (response.preview) {
+          const skipped = response.script.skipped, reads = response.script.reads;
+          showPreview(response.preview, null, {reads, label: text},
+            (skipped.length ? ' DDL ' + skipped.length + '개 문장(' + skipped.map((x: {index: number}) => x.index + '번').join(', ') + ')은 실행하지 않습니다.' : '')
+            + (reads.length ? ' 조회 ' + reads.length + '개는 적용 후 실행합니다.' : ''));
+        }
         notice((response.preview ? '변경 ' + response.preview.statementCount + '개 문장의 미리보기입니다. 아직 적용하지 않았습니다.' : '조회 ' + response.results.length + '개를 실행했습니다.')
           + (response.script.skipped.length ? ' DDL ' + response.script.skipped.length + '개 문장은 실행하지 않았습니다.' : ''));
       } else if (response.result) {
@@ -451,6 +576,7 @@ export function performRequest(key: string, action: string, payload: Record<stri
         displayResponse(response, tab);
       } else {
         if (response.inputType === 'natural') editor.conversation.show('conversation');
+        if (response.preview) showPreview(response.preview);
         notice(response.historyWarning || (response.preview ? '변경 미리보기입니다. 아직 적용하지 않았습니다.' : '대화에 답변이 도착했습니다.'));
       }
       if (response.inputType === 'natural' && side) (document.getElementById('conversation-input') as HTMLTextAreaElement).value = '';

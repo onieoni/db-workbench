@@ -97,7 +97,8 @@ export interface ResultTab {
   gridWidths?: number[];
   // The result grid's draft (result-grid.js Draft).
   grid?: {dirty(): boolean; discard(): void; rows(): number; value(r: number, c: number): string | null | undefined;
-    edits: Map<string, unknown>; deleted: Set<number>; base: unknown[]; isAdded(r: number): boolean};
+    edits: Map<string, unknown>; deleted: Set<number>; base: unknown[]; isAdded(r: number): boolean;
+    changes(): unknown[]; rowOps(): {deletes: unknown[]; inserts: unknown[]}};
 }
 
 export interface MenuItem {
@@ -165,6 +166,31 @@ export interface AppState {
   tableProperties: {connection: Connection; table: Table; schema: Schema} | null;
   // Record view: one row of a result tab as column/value pairs.
   record: {tab: ResultTab; r: number} | null;
+  // The write preview window (server preview with its one-use approval token). `armed` is false while applying.
+  preview: Preview | null;
+}
+
+// A cell edit being reviewed: from the result grid (`grid`), or a single cell with its before/after values.
+export interface PreviewCell {
+  grid?: boolean;
+  connectionId: string;
+  revision: number;
+  resultId: string;
+  sql?: string;
+  column?: string;
+  original?: string | null;
+  value?: string | null;
+}
+
+export interface Preview {
+  // Server response: token, sql, kind, rowCount, columns/rows of the targets, expiresAt, requiresConfirmName, …
+  data: any;
+  cell: PreviewCell | null;
+  // An applied script runs its reads afterwards, labelled like the script.
+  script: {reads: string[]; label: string} | null;
+  notice: string;
+  error: string;
+  armed: boolean;
 }
 
 export const useStore = create<AppState>(() => ({
@@ -205,6 +231,7 @@ export const useStore = create<AppState>(() => ({
   ddl: null,
   tableProperties: null,
   record: null,
+  preview: null,
 }));
 
 export const set = useStore.setState;
