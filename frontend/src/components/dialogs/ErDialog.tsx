@@ -12,15 +12,15 @@ export function ErDialog() {
   const view = useRef<ErView | null>(null), model = useRef<ErModel | null>(null);
   // The table clicked last; the next "주변" view is drawn around it (no redraw on click).
   const selected = useRef<string | null>(null);
-  const [hops, setHops] = useState(0);
+  // The range starts around the focus table (or the whole schema) for each opening; the first draw already uses it.
+  const [choice, setChoice] = useState<{for: typeof er; hops: number} | null>(null);
+  const hops = choice && choice.for === er ? choice.hops : er?.focus ? 1 : 0;
+  const setHops = (value: number) => setChoice({for: er, hops: value});
+  const drawnFor = useRef<typeof er>(null);
   const [meta, setMeta] = useState('');
   useEffect(() => {
     if (!er) return;
-    selected.current = er.focus;
-    setHops(er.focus ? 1 : 0);
-  }, [er]);
-  useEffect(() => {
-    if (!er) return;
+    if (drawnFor.current !== er) { drawnFor.current = er; selected.current = er.focus; }
     const element = canvas.current!, tables = er.schema.tables || [], focus = hops ? selected.current : null;
     const empty = (text: string) => { const div = document.createElement('div'); div.className = 'empty'; div.textContent = text; element.replaceChildren(div); view.current = null; };
     const next = ErDiagram.layout(hops ? tables : tables.filter(t => t.schema === er.scope), {focus, hops: hops || 1});
@@ -35,7 +35,7 @@ export function ErDialog() {
       onOpen: key => { const table = byKey.get(key); if (table) set({tableProperties: {connection: er.connection, table, schema: er.schema}}); },
     });
   }, [er, hops]);
-  const close = () => { set({er: null}); canvas.current?.replaceChildren(); view.current = null; model.current = null; };
+  const close = () => { set({er: null}); canvas.current?.replaceChildren(); view.current = null; model.current = null; drawnFor.current = null; };
   const title = er ? hops ? selected.current + ' 주변' : er.scope + ' 전체' : '';
   return (
     <dialog id="er-dialog" aria-labelledby="er-title" ref={ref} onClose={close}>

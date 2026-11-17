@@ -3,6 +3,7 @@ import {flushSync} from 'react-dom';
 import {openConnectionForm, openScopes, refreshSchema} from '../connections';
 import {blocked, formatDate, hasScopes, savePreference, set, setExplorerCollapsed, useStore} from '../store';
 import {Explorer} from './Explorer';
+import {checkUpdates} from '../updates';
 
 const MIN_WIDTH = 220;
 const maxWidth = () => Math.max(MIN_WIDTH, Math.min(640, Math.floor(window.innerWidth * .5)));
@@ -51,6 +52,8 @@ export function Sidebar() {
   const collapsed = useStore(state => state.explorerCollapsed);
   const hasConnections = useStore(state => state.connections.length > 0);
   const version = useStore(state => state.appVersion);
+  const release = useStore(state => state.update.release);
+  const updateBusy = useStore(state => state.update.checking || state.update.updating);
   const active = useStore(state => state.detail?.connection);
   const collectedAt = useStore(state => state.detail?.schema?.collectedAt);
   const isBlocked = useStore(blocked);
@@ -117,11 +120,10 @@ export function Sidebar() {
         <small>127.0.0.1 · 개인 전용</small>
         <div className="update-toolbar">
           <span id="app-version">{version}</span>
-          <button id="check-updates" className="quiet" type="button">업데이트 확인</button>
+          <button id="check-updates" className="quiet" type="button" disabled={updateBusy} onClick={() => checkUpdates(true)}>업데이트 확인</button>
         </div>
-        <button id="update-notice" className="update-notice" type="button" hidden>
-          <span aria-hidden="true">↥</span>
-          {" 새 버전이 있습니다"}
+        <button id="update-notice" className="update-notice" type="button" hidden={release?.status !== 'available'} onClick={() => set(state => ({update: {...state.update, open: true}}))}>
+          {release ? '↥ 새 버전 ' + (release.latestVersion || '') + ' 사용 가능' : <><span aria-hidden="true">↥</span>{" 새 버전이 있습니다"}</>}
         </button>
       </div>
       <div id="sidebar-resize" className="sidebar-resize" role="separator" aria-orientation="vertical" aria-label="탐색기 너비 조절" aria-valuemin={220} aria-valuemax={640} tabIndex={0} title="드래그 또는 ← → 키로 너비 조절" {...resize}></div>

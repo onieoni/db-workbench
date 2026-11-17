@@ -177,6 +177,9 @@ export interface AppState {
   compare: {connectionId: string; scope: string} | null;
   dump: {connectionId: string; scope: string; restore: boolean} | null;
   structure: {engine: string; table: Table; nonce: number} | null;
+  // App update: the latest check, the update window and its progress text (null shows the check result).
+  update: {release: {currentVersion?: string; latestVersion?: string; status: string; installable?: boolean; message?: string; notes?: string} | null;
+    open: boolean; checking: boolean; updating: boolean; status: string | null; error: string};
 }
 
 // Screen state of the analysis tab: scopes to analyse, the open document or diagram, the open conversation thread and
@@ -263,6 +266,7 @@ export const useStore = create<AppState>(() => ({
   compare: null,
   dump: null,
   structure: null,
+  update: {release: null, open: false, checking: false, updating: false, status: null, error: ''},
 }));
 
 export const set = useStore.setState;

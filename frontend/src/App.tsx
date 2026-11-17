@@ -1,4 +1,5 @@
 import {useEffect} from 'react';
+import {startUpdateChecks} from './updates';
 import {defaultProvider, get, loadState, notice, set, setExplorerCollapsed, useStore} from './store';
 import {AppRail} from './components/AppRail';
 import {Sidebar} from './components/Sidebar';
@@ -36,6 +37,7 @@ export function App() {
       setExplorerCollapsed(!get().explorerCollapsed);
     };
     document.addEventListener('keydown', onKey);
+    startUpdateChecks();
     return () => document.removeEventListener('keydown', onKey);
   }, []);
   return (
