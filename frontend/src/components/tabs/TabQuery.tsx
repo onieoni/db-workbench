@@ -753,7 +753,7 @@ export function TabQuery() {
         {" "}
         <div id="side-resize" className="side-resize" role="separator" aria-orientation="vertical" aria-label="오른쪽 패널 너비 조절" aria-valuemin={260} aria-valuemax={900} tabIndex={0} title="드래그 또는 ← → 키로 오른쪽 패널 너비 조절" {...sideWidth}></div>
         <aside id="request-side-panel" className="card request-side-panel">
-          <div className="side-tabs" role="tablist" aria-label="대화와 요청 히스토리">
+          <div className="side-tabs tab-list" role="tablist" aria-label="대화와 요청 히스토리">
             <button id="side-conversation-tab" role="tab" aria-controls="conversation-panel" aria-selected="false" tabIndex={-1}>대화</button>
             <button id="side-history-tab" role="tab" aria-controls="request-history-panel" aria-selected="true">히스토리</button>
           </div>

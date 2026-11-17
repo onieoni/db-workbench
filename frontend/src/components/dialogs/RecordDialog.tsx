@@ -2,7 +2,7 @@ import {type KeyboardEvent} from 'react';
 import {ResultGrid} from '../../legacy';
 import {activeResult, notice, set, useStore} from '../../store';
 import {useDialog} from '../../useDialog';
-import {Button, IconButton} from '../ui';
+import {Button, DialogHeading} from '../ui';
 
 // Record view: one row as column/value pairs (DBeaver's record mode), using the grid's current draft values.
 export function RecordDialog() {
@@ -35,14 +35,9 @@ export function RecordDialog() {
   };
   return (
     <dialog id="record-dialog" aria-labelledby="record-title" ref={ref} onClose={close} onKeyDown={onKeyDown}>
-      <div className="dialog-heading">
-        <div>
-          <div className="eyebrow">RECORD · READ ONLY</div>
-          <h2 id="record-title">{grid ? (tab!.title || '결과') + ' · ' + (grid.isAdded(r) ? '새 행 ' + (r - grid.base.length + 1) : (r + 1) + '행') : ''}</h2>
-          <small id="record-meta" className="muted">{grid ? (r + 1) + ' / ' + grid.rows() + (grid.deleted.has(r) ? ' · 삭제 예정' : '') + (changed ? ' · 저장하지 않은 변경 포함' : '') : ''}</small>
-        </div>
-        <IconButton label="닫기" data-close="record-dialog" onClick={() => ref.current?.close()}>✕</IconButton>
-      </div>
+      <DialogHeading eyebrow="RECORD · READ ONLY" title={grid ? (tab!.title || '결과') + ' · ' + (grid.isAdded(r) ? '새 행 ' + (r - grid.base.length + 1) : (r + 1) + '행') : ''} titleId="record-title" onClose={() => ref.current?.close()} closeProps={{'data-close': "record-dialog"}}>
+        <small id="record-meta" className="muted">{grid ? (r + 1) + ' / ' + grid.rows() + (grid.deleted.has(r) ? ' · 삭제 예정' : '') + (changed ? ' · 저장하지 않은 변경 포함' : '') : ''}</small>
+      </DialogHeading>
       <div id="record-body" className="record-body" tabIndex={0}>
         {grid && (
           <table>

@@ -2,7 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {get, set, useStore} from '../../store';
 import {runDump} from '../../tools';
 import {useDialog} from '../../useDialog';
-import {Button, IconButton, Field} from '../ui';
+import {Button, DialogHeading, Field} from '../ui';
 
 // Dump backup or restore of one scope with this PC's dump tools; the password is used for this job only.
 export function DumpDialog() {
@@ -35,13 +35,7 @@ export function DumpDialog() {
         close();
         runDump(job, secret, chosen);
       }}>
-        <div className="dialog-heading">
-          <div>
-            <div className="eyebrow">DUMP · 이 PC의 덤프 도구</div>
-            <h2 id="dump-title">{dump ? (restore ? '덤프로 복원 · ' : '덤프 백업 · ') + scope : '덤프 백업'}</h2>
-          </div>
-          <IconButton label="닫기" data-close="dump-dialog" onClick={close}>✕</IconButton>
-        </div>
+        <DialogHeading eyebrow="DUMP · 이 PC의 덤프 도구" title={dump ? (restore ? '덤프로 복원 · ' : '덤프 백업 · ') + scope : '덤프 백업'} titleId="dump-title" onClose={close} closeProps={{'data-close': "dump-dialog"}} />
         <p id="dump-description" className="panel-description">{description}</p>
         <label id="dump-file-row" hidden={!restore}>
           복원할 덤프 파일

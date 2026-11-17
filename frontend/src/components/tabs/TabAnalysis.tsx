@@ -4,7 +4,7 @@ import {analysisOf, askSchemaQuestion, cancelAnalysis, exportSchemaDocument, ope
 import {Markdown} from '../Markdown';
 import {ErDiagram} from '../../legacy';
 import {blocked, formatDate, hasScopes, NO_MODEL_HINT, noModel, set, useStore} from '../../store';
-import {Button, Check, EmptyState} from '../ui';
+import {Button, Check, EmptyState, Tabs} from '../ui';
 
 const STATES: Record<string, string> = {success: '완료', error: '실패', cancelled: '중단', running: '진행 중'};
 
@@ -229,13 +229,10 @@ export function TabAnalysis() {
           </div>
         </section>
         <section className="card analysis-center" aria-label="정리 문서와 관계 다이어그램">
-          <div className="analysis-views" role="tablist">
-            {(['doc', 'er'] as const).map(name => (
-              <button key={name} type="button" role="tab" className={view.view === name ? 'active' : undefined} data-analysis-view={name} aria-selected={view.view === name}
-                onClick={() => setView({view: name})}>{name === 'doc' ? '정리 문서' : '관계 다이어그램'}</button>
-            ))}
+          <Tabs className="analysis-views" selected={view.view} onSelect={name => setView({view: name as 'doc' | 'er'})}
+            tabs={(['doc', 'er'] as const).map(name => ({key: name, label: name === 'doc' ? '정리 문서' : '관계 다이어그램', props: {'data-analysis-view': name}}))}>
             <Button variant="quiet" className="analysis-export" id="export-schema-doc" onClick={exportSchemaDocument}>{label('export-schema-doc', 'Markdown 내보내기')}</Button>
-          </div>
+          </Tabs>
           <div id="analysis-doc-view" className="analysis-doc-view" hidden={view.view !== 'doc'}>
             <div id="analysis-viewer" className="analysis-viewer" hidden={!view.document}>
               <h3 id="analysis-document-title">{view.document?.title || '분석 문서'}</h3>

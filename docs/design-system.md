@@ -36,8 +36,12 @@ React 화면은 아래 부품을 쓴다. 모두 브라우저 기본 요소에 �
 | `Check` | 체크박스·라디오(`type="radio"`)와 오른쪽 글자 | `check` |
 | `Badge tone` | 상태 표시 | `badge`, `badge production` |
 | `EmptyState` | 목록이 비었을 때 안내 | `empty` |
+| `DialogHeading eyebrow title titleId onClose` | 창 머리: 맥락 한 줄, 제목, 그 아래 설명(children), ✕ 닫기 | `dialog-heading`, `eyebrow` |
+| `Tabs tabs selected onSelect` | 구간 탭(밑줄). 화살표·Home·End로 이동, 선택된 탭만 Tab 순서에 | `tab-list` |
 
 - `Button`·`IconButton`의 기본 `type`은 `button`이다. 폼 제출 버튼만 `type="submit"`을 적는다.
+- 창 아래쪽 동작 줄은 `<div className="dialog-actions">`. 결과·편집기 탭처럼 닫을 수 있는 문서 탭은 `.result-tab`·`.worksheet-tab` 모양(평평하고 선택 탭 위에 강조선).
+- 메뉴는 `.grid-context-menu`(탐색기·그리드 공통, 화살표·Home·End·Esc).
 - 입력·선택·여러 줄 입력은 `<input>`·`<select>`·`<textarea>`를 그대로 쓴다(공통 CSS가 모양을 정한다).
 
 ## 규칙

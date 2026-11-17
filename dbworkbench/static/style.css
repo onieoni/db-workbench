@@ -231,9 +231,9 @@ th{background:var(--surface-active);color:var(--text)}td{border-color:var(--bord
 
 /* Conversation mode keeps results in place and moves the same composer to the side. */
 .request-side-panel{align-self:start;position:sticky;top:24px;min-width:0;padding:0;overflow:visible}
-.side-tabs{display:flex;gap:20px;padding:0 16px;border-bottom:1px solid var(--border)}
-.side-tabs button{padding:13px 1px 11px;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--text-muted);font-size:var(--text-xs)}
-.side-tabs button[aria-selected="true"]{color:var(--accent-text);border-bottom-color:var(--accent);font-weight:600}
+.side-tabs{padding:0 16px}
+
+
 #request-history-panel{position:static;max-height:calc(100vh - 110px);overflow:auto;padding:16px}
 #request-history-panel .card-heading{margin-bottom:12px}
 #conversation-panel{display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden}
@@ -412,8 +412,8 @@ main:has(#workspace:not([hidden]) #tab-query:not([hidden])){padding-bottom:0}mai
 .result-filter.active{border-color:var(--accent)}.result-filter label{flex-direction:row;font-size:var(--text-xs);letter-spacing:1px;color:var(--text-muted);font-family:'SFMono-Regular',Consolas,monospace}
 .result-filter input{flex:1;min-width:0;border:0;background:transparent;padding:6px 4px;font-size:var(--text-xs);font-family:'SFMono-Regular',Consolas,monospace}.result-filter input:focus{outline:none}
 .result-filter:focus-within{outline:2px solid var(--accent);outline-offset:1px}.result-filter button{white-space:nowrap}
-#table-dialog{width:min(960px,92vw)}.table-dialog-tabs{display:flex;gap:18px;border-bottom:1px solid var(--border);margin-bottom:12px}
-.table-dialog-tabs button{border:0;border-radius:0;background:none;padding:8px 0 10px;color:var(--text-muted);font-size:var(--text-xs)}.table-dialog-tabs button.active{border-bottom:2px solid var(--accent);color:var(--accent);font-weight:700}
+#table-dialog{width:min(960px,92vw)}.table-dialog-tabs{margin-bottom:12px}
+
 .table-dialog-panel .table-wrap{max-height:55vh}.table-dialog-panel td{max-width:360px}
 .count-rows{font-size:var(--text-xs);padding:2px 6px;margin-left:4px}
 #record-dialog{width:min(820px,92vw)}.record-body{max-height:60vh;overflow:auto}.record-body table{white-space:normal}
@@ -536,9 +536,9 @@ main>header .eyebrow{display:none}
 .editor-splitter:hover,.editor-splitter:focus-visible{background-color:color-mix(in srgb,var(--accent) 27%,transparent);outline:none}
 .request-card .sql-editor,.request-card .sql-editor.ghost-sql{height:var(--editor-height,34vh);min-height:96px!important;max-height:none!important;resize:none;overflow:auto;white-space:pre;overflow-wrap:normal;font:var(--text-sm)/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:2;border-radius:0}
 .request-card .sql-editor::placeholder{font:var(--text-xs)/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text-subtle)}
-.worksheet-tabs{display:flex;align-items:stretch;gap:2px;overflow-x:auto;padding:4px 6px 0;border-bottom:1px solid var(--border);scrollbar-width:thin}
-.worksheet-tab{display:flex;align-items:center;flex:none;max-width:220px;border:1px solid transparent;border-bottom:0;border-radius:var(--radius-md) var(--radius-md) 0 0;color:var(--text-muted)}
-.worksheet-tab.active{background:var(--bg);border-color:var(--border);color:var(--text-strong);margin-bottom:-1px}
+.worksheet-tabs{display:flex;align-items:stretch;overflow-x:auto;padding:0;border-bottom:1px solid var(--border);scrollbar-width:thin}
+.worksheet-tab{display:flex;align-items:center;flex:none;max-width:220px;border:0;border-right:1px solid var(--border);border-top:2px solid transparent;border-radius:0;color:var(--text-muted)}
+.worksheet-tab.active{background:var(--surface-hover);border-top-color:var(--accent);color:var(--text-strong)}
 .worksheet-tab button{border:0;background:transparent;color:inherit;font-size:var(--text-xs);border-radius:var(--radius-sm)}
 .worksheet-label{padding:5px 4px 5px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:190px}
 .worksheet-close{padding:2px 7px;opacity:.55}.worksheet-close:hover{opacity:1;background:var(--surface-active)}
@@ -596,6 +596,12 @@ body{background:var(--bg);color:var(--text)}
 .update-toolbar .settings-button{width:26px;height:26px;padding:0;display:inline-flex;align-items:center;justify-content:center}
 /* Flat admin look (both themes): one blue for primary actions, flat 8px cards with thin borders, quiet shadows. */
 
+/* Section tabs (components/ui.tsx Tabs; also the side panel tabs that conversation.js switches). Document tabs
+   (results, editor) are .result-tab and .worksheet-tab: flat, with an accent line on top of the selected one. */
+.tab-list{display:flex;gap:18px;align-items:center;border-bottom:1px solid var(--border)}
+.tab-list [role=tab]{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:10px 2px;color:var(--text-muted);font-size:var(--text-xs)}
+.tab-list [role=tab]:hover{background:none;color:var(--text)}
+.tab-list [role=tab][aria-selected="true"]{color:var(--accent-text);border-bottom-color:var(--accent);font-weight:600}
 /* Button variants (components/ui.tsx Button): default = secondary, .primary, .quiet, .danger, .danger-solid; .icon-button for IconButton. */
 .primary,.primary:hover{background:var(--primary);border-color:var(--primary);color:var(--on-accent)}.primary:hover{background:var(--primary-hover);border-color:var(--primary-hover)}
 .card{border-radius:var(--radius-md);border:1px solid var(--border);box-shadow:none}
@@ -628,9 +634,9 @@ body{padding-left:60px}
 .analysis-run-item{padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg)}
 .analysis-run-item strong{display:block;font-size:var(--text-xs);font-weight:600}.analysis-run-item small{display:block;overflow-wrap:anywhere}
 .analysis-run-item.error{border-color:var(--danger-border)}
-.analysis-views{display:flex;gap:4px;align-items:center;margin-bottom:14px;border-bottom:1px solid var(--border)}
-.analysis-views button[data-analysis-view]{border:0;border-radius:0;background:none;padding:8px 12px;color:var(--text-muted);font-size:var(--text-xs);border-bottom:2px solid transparent}
-.analysis-views button[data-analysis-view].active{color:var(--accent-text);border-bottom-color:var(--primary);font-weight:600}
+.analysis-views{margin-bottom:14px}
+
+
 .analysis-views #export-schema-doc{margin-left:auto;font-size:var(--text-xs)}
 .analysis-center #analysis-document-body{max-height:none;line-height:1.7;overflow-wrap:anywhere}
 .markdown-body h3,.markdown-body h4{margin:18px 0 8px}.markdown-body p{margin:0 0 10px}.markdown-body blockquote{margin:0 0 10px;padding:2px 0 2px 12px;border-left:3px solid var(--border);color:var(--text-muted)}.markdown-body pre{max-height:360px;overflow:auto}

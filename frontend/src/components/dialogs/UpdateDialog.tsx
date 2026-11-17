@@ -2,7 +2,7 @@ import {canUpdate, checkUpdates, native, requestUpdate} from '../../updates';
 import {set, useStore} from '../../store';
 import {useDialog} from '../../useDialog';
 import {Markdown} from '../Markdown';
-import {Button, IconButton} from '../ui';
+import {Button, DialogHeading} from '../ui';
 
 const LABELS = (release: {currentVersion?: string; latestVersion?: string; message?: string}): Record<string, string> => ({
   available: '새 버전 v' + release.latestVersion + '을 사용할 수 있습니다.',
@@ -20,10 +20,7 @@ export function UpdateDialog() {
   const busy = update.updating || update.checking;
   return (
     <dialog id="update-dialog" aria-labelledby="update-title" ref={ref} onClose={() => set(state => ({update: {...state.update, open: false}}))}>
-      <div className="dialog-heading">
-        <h2 id="update-title">앱 업데이트</h2>
-        <IconButton label="닫기" id="close-update-dialog" onClick={() => ref.current?.close()}>✕</IconButton>
-      </div>
+      <DialogHeading title="앱 업데이트" titleId="update-title" onClose={() => ref.current?.close()} closeProps={{id: "close-update-dialog"}} />
       <p id="update-status" role="status">{status}</p>
       <div id="update-notes" className="update-notes" hidden={!release?.notes}>{release?.notes && <Markdown text={release.notes} />}</div>
       <p id="update-description" className="panel-description">

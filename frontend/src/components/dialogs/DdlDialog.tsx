@@ -1,7 +1,7 @@
 import {useRef} from 'react';
 import {notice, set, useStore} from '../../store';
 import {useDialog} from '../../useDialog';
-import {Button, IconButton} from '../ui';
+import {Button, DialogHeading} from '../ui';
 
 // Read-only DDL from the stored snapshot.
 export function DdlDialog() {
@@ -25,14 +25,9 @@ export function DdlDialog() {
   };
   return (
     <dialog id="ddl-dialog" aria-labelledby="ddl-title" ref={ref} onClose={close}>
-      <div className="dialog-heading">
-        <div>
-          <div className="eyebrow">TABLE DDL · READ ONLY</div>
-          <h2 id="ddl-title">{ddl?.title}</h2>
-          <small id="ddl-meta" className="muted">{ddl?.meta}</small>
-        </div>
-        <IconButton label="닫기" data-close="ddl-dialog" onClick={close}>✕</IconButton>
-      </div>
+      <DialogHeading eyebrow="TABLE DDL · READ ONLY" title={ddl?.title} titleId="ddl-title" onClose={close} closeProps={{'data-close': "ddl-dialog"}}>
+        <small id="ddl-meta" className="muted">{ddl?.meta}</small>
+      </DialogHeading>
       <pre id="ddl-body" className="ddl-body" tabIndex={0} ref={body}>{ddl?.body}</pre>
       <div className="dialog-actions">
         <Button variant="primary" id="ddl-copy" onClick={copy}>DDL 복사</Button>

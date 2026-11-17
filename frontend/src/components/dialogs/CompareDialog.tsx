@@ -2,7 +2,7 @@ import {useEffect, useState} from 'react';
 import {api} from '../../api';
 import {formatDate, runBusy, set, useStore} from '../../store';
 import {useDialog} from '../../useDialog';
-import {Button, IconButton, Field} from '../ui';
+import {Button, DialogHeading, Field} from '../ui';
 
 interface Comparison {
   left: {label: string; collectedAt: string}; right: {label: string; collectedAt: string};
@@ -38,14 +38,9 @@ export function CompareDialog() {
   const group = (title: string, names: string[]) => names.length ? <section className="compare-group"><h3>{title + ' (' + names.length + ')'}</h3><p>{names.join(', ')}</p></section> : null;
   return (
     <dialog id="compare-dialog" aria-labelledby="compare-title" ref={ref} onClose={() => set({compare: null})}>
-      <div className="dialog-heading">
-        <div>
-          <div className="eyebrow">SCHEMA COMPARE · READ ONLY</div>
-          <h2 id="compare-title">{compare ? (source?.name || '') + ' · ' + compare.scope : ''}</h2>
-          <small className="muted">탐색기에서 마지막으로 수집한 구조끼리 비교합니다. DB를 조회하지 않습니다.</small>
-        </div>
-        <IconButton label="닫기" data-close="compare-dialog" onClick={() => ref.current?.close()}>✕</IconButton>
-      </div>
+      <DialogHeading eyebrow="SCHEMA COMPARE · READ ONLY" title={compare ? (source?.name || '') + ' · ' + compare.scope : ''} titleId="compare-title" onClose={() => ref.current?.close()} closeProps={{'data-close': "compare-dialog"}}>
+        <small className="muted">탐색기에서 마지막으로 수집한 구조끼리 비교합니다. DB를 조회하지 않습니다.</small>
+      </DialogHeading>
       <div className="compare-target">
         <Field label="비교 대상">
           <select id="compare-target" value={target} onChange={event => setTarget(event.target.value)}>

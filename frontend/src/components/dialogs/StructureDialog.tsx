@@ -3,7 +3,7 @@ import {editor, submitRequest} from '../../query';
 import {SqlCompletion, type StructureColumn, type StructureDraft, type StructureIndex} from '../../sqlCompletion';
 import {get, set, useStore, type Table} from '../../store';
 import {useDialog} from '../../useDialog';
-import {Button, IconButton} from '../ui';
+import {Button, DialogHeading} from '../ui';
 
 // Structure editor: edits a draft of the collected structure; SqlCompletion.alterSql turns only the changes into DDL,
 // which goes through the editor and the normal structure-change preview. Nothing runs from this window.
@@ -121,14 +121,9 @@ export function StructureDialog() {
   const ref = useDialog(structure !== null);
   return (
     <dialog id="structure-dialog" aria-labelledby="structure-title" ref={ref} onClose={() => set({structure: null})}>
-      <div className="dialog-heading">
-        <div>
-          <div className="eyebrow">TABLE STRUCTURE · 미리보기 후 실행</div>
-          <h2 id="structure-title">{structure ? structure.table.schema + '.' + structure.table.name : ''}</h2>
-          <small className="muted">마지막으로 수집한 구조 기준입니다. 바꾼 항목만 SQL이 됩니다. 기본값은 SQL 식으로 입력합니다(문자열은 '값').</small>
-        </div>
-        <IconButton label="닫기" data-close="structure-dialog" onClick={() => ref.current?.close()}>✕</IconButton>
-      </div>
+      <DialogHeading eyebrow="TABLE STRUCTURE · 미리보기 후 실행" title={structure ? structure.table.schema + '.' + structure.table.name : ''} titleId="structure-title" onClose={() => ref.current?.close()} closeProps={{'data-close': "structure-dialog"}}>
+        <small className="muted">마지막으로 수집한 구조 기준입니다. 바꾼 항목만 SQL이 됩니다. 기본값은 SQL 식으로 입력합니다(문자열은 '값').</small>
+      </DialogHeading>
       {/* Kept while closed (with no table), like the rest of the page's markup; each opening starts a fresh draft. */}
       <Editor key={structure?.nonce ?? 0} engine={structure?.engine ?? 'mariadb'} table={structure?.table ?? CLOSED} />
     </dialog>

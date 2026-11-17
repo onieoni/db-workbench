@@ -3,7 +3,7 @@ import {api} from '../../api';
 import {revokeKnowledgeLookup, route, selectConnection} from '../../connections';
 import {blocked, get, loadState, notice, runBusy, set, useStore, type Connection, type ConnectionForm} from '../../store';
 import {useDialog} from '../../useDialog';
-import {Button, IconButton, Field, Check} from '../ui';
+import {Button, Check, DialogHeading, Field} from '../ui';
 
 interface Draft {
   id: string; name: string; environment: string; company: string; project: string; engine: string; port: string;
@@ -194,13 +194,7 @@ function ConnectionFormBody({form}: {form: ConnectionForm}) {
   const title = form.mode === 'edit' ? '연결 설정' : form.mode === 'duplicate' ? '연결 복제' : form.k8s ? '새 Kubernetes 연결' : '새 연결';
   return (
     <form id="connection-form" ref={formRef} className={draft.k8sEnabled ? 'k8s-mode' : undefined} inert={isBlocked} onSubmit={submit}>
-      <div className="dialog-heading">
-        <div>
-          <div className="eyebrow">CONNECTION SETTINGS</div>
-          <h2 id="form-title">{title}</h2>
-        </div>
-        <IconButton label="닫기" data-close="connection-dialog" onClick={close}>✕</IconButton>
-      </div>
+      <DialogHeading eyebrow="CONNECTION SETTINGS" title={title} titleId="form-title" onClose={close} closeProps={{'data-close': "connection-dialog"}} />
       <input type="hidden" {...text('id')} />
       <details id="k8s-settings" open={k8sOpen} onToggle={event => setK8sOpen(event.currentTarget.open)}>
         <summary>Kubernetes · kubectl port-forward</summary>

@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react';
 import {defaultProvider, noModel, savePreference, set, useStore, type ThemeChoice} from '../../store';
 import {useDialog} from '../../useDialog';
-import {Button, IconButton, Check} from '../ui';
+import {Button, Check, DialogHeading} from '../ui';
 
 // 설정: the theme (시스템 설정 따름 / 라이트 / 다크) applies at once and is saved in the app preferences.
 export function SettingsDialog() {
@@ -24,10 +24,7 @@ export function SettingsDialog() {
   const radio = (value: ThemeChoice) => ({type: 'radio', name: 'theme', value, checked: theme === value, onChange: () => choose(value)});
   return (
     <dialog id="settings-dialog" aria-labelledby="settings-title" ref={ref} onClose={close}>
-      <div className="dialog-heading">
-        <h2 id="settings-title">설정</h2>
-        <IconButton label="닫기" data-close="settings-dialog" onClick={close}>✕</IconButton>
-      </div>
+      <DialogHeading title="설정" titleId="settings-title" onClose={close} closeProps={{'data-close': "settings-dialog"}} />
       <fieldset className="settings-theme">
         <legend>화면 테마</legend>
         <label className="check">

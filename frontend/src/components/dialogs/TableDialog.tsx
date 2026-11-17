@@ -1,10 +1,9 @@
 import {useEffect, useRef, useState, type ReactNode} from 'react';
-import {flushSync} from 'react-dom';
 import {showDdl} from '../../connections';
 import {SqlCompletion} from '../../sqlCompletion';
 import {engineName, formatDate, set, useStore} from '../../store';
 import {useDialog} from '../../useDialog';
-import {IconButton, EmptyState} from '../ui';
+import {DialogHeading, EmptyState, Tabs} from '../ui';
 
 function Grid({headers, rows, empty}: {headers: string[]; rows: (string | number | null | undefined)[][]; empty: string}) {
   if (!rows.length) return <EmptyState>{empty}</EmptyState>;
@@ -50,36 +49,16 @@ export function TableDialog() {
         rows={info.referencedBy.map(x => [x.source, pairs(x.pairs)])} />],
     ];
   }
-  const select = (i: number) => {
-    const k = (i + views.length) % views.length;
-    flushSync(() => setCurrent(k));
-    (tabs.current?.children[k] as HTMLElement | undefined)?.focus();
-  };
   const table = value?.table;
   return (
     <dialog id="table-dialog" aria-labelledby="table-dialog-title" ref={ref} onClose={close}>
-      <div className="dialog-heading">
-        <div>
-          <div className="eyebrow">TABLE PROPERTIES · READ ONLY</div>
-          <h2 id="table-dialog-title">{table ? table.schema + '.' + table.name : ''}</h2>
-          <small id="table-dialog-meta" className="muted">
-            {value ? engineName(value.connection.engine) + ' · ' + (value.schema.collectedAt ? '수집 ' + formatDate(value.schema.collectedAt) : '수집 시각 없음') + ' · 최신 구조는 탐색기 ↻ 갱신' : ''}
-          </small>
-        </div>
-        <IconButton label="닫기" data-close="table-dialog" onClick={close}>✕</IconButton>
-      </div>
-      <div id="table-dialog-tabs" className="table-dialog-tabs" role="tablist" aria-label="테이블 속성" ref={tabs}>
-        {views.map(([label, count], i) => (
-          <button key={label} type="button" id={'table-tab-' + i} role="tab" aria-selected={i === current} tabIndex={i === current ? 0 : -1}
-            className={i === current ? 'active' : undefined} onClick={() => setCurrent(i)}
-            onKeyDown={event => {
-              const to = ({ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: views.length - 1} as Record<string, number>)[event.key];
-              if (to === undefined) return;
-              event.preventDefault();
-              select(to);
-            }}>{label + ' ' + count}</button>
-        ))}
-      </div>
+      <DialogHeading eyebrow="TABLE PROPERTIES · READ ONLY" title={table ? table.schema + '.' + table.name : ''} titleId="table-dialog-title" onClose={close} closeProps={{'data-close': "table-dialog"}}>
+        <small id="table-dialog-meta" className="muted">
+        {value ? engineName(value.connection.engine) + ' · ' + (value.schema.collectedAt ? '수집 ' + formatDate(value.schema.collectedAt) : '수집 시각 없음') + ' · 최신 구조는 탐색기 ↻ 갱신' : ''}
+        </small>
+      </DialogHeading>
+      <Tabs id="table-dialog-tabs" className="table-dialog-tabs" label="테이블 속성" listRef={tabs} selected={String(current)} onSelect={key => setCurrent(Number(key))}
+        tabs={views.map(([label, count], i) => ({key: String(i), label: label + ' ' + count, props: {id: 'table-tab-' + i}}))} />
       <div id="table-dialog-panel" className="table-dialog-panel" role="tabpanel" tabIndex={0} aria-labelledby={views.length ? 'table-tab-' + current : undefined}>
         {views[current]?.[2]()}
       </div>

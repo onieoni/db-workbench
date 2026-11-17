@@ -3,7 +3,7 @@ import {ErDiagram, type ErModel, type ErView} from '../../legacy';
 import {formatDate, notice, set, useStore} from '../../store';
 import {saveFile, stamp} from '../../tools';
 import {useDialog} from '../../useDialog';
-import {Button, IconButton} from '../ui';
+import {Button, DialogHeading} from '../ui';
 
 // ER diagram from the collected snapshot (no DB call): around a table (1–2 FK steps) or a whole schema.
 export function ErDialog() {
@@ -40,14 +40,9 @@ export function ErDialog() {
   const title = er ? hops ? selected.current + ' 주변' : er.scope + ' 전체' : '';
   return (
     <dialog id="er-dialog" aria-labelledby="er-title" ref={ref} onClose={close}>
-      <div className="dialog-heading">
-        <div>
-          <div className="eyebrow">ER DIAGRAM · READ ONLY</div>
-          <h2 id="er-title">{title}</h2>
-          <small id="er-meta" className="muted">{meta}</small>
-        </div>
-        <IconButton label="닫기" data-close="er-dialog" onClick={() => ref.current?.close()}>✕</IconButton>
-      </div>
+      <DialogHeading eyebrow="ER DIAGRAM · READ ONLY" title={title} titleId="er-title" onClose={() => ref.current?.close()} closeProps={{'data-close': "er-dialog"}}>
+        <small id="er-meta" className="muted">{meta}</small>
+      </DialogHeading>
       <div className="er-toolbar" role="toolbar" aria-label="ER 다이어그램 도구">
         <label className="er-scope">
           {"범위 "}

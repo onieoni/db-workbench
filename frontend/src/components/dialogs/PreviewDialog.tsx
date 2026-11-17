@@ -2,7 +2,7 @@ import {useEffect, useRef, type KeyboardEvent} from 'react';
 import {confirmWrite, previewExpiry} from '../../query';
 import {blocked, get, set, useStore} from '../../store';
 import {useDialog} from '../../useDialog';
-import {Button, IconButton, EmptyState} from '../ui';
+import {Button, DialogHeading, EmptyState} from '../ui';
 
 const ENVIRONMENTS: Record<string, string> = {development: '개발', staging: '스테이징', production: '운영'};
 const cellText = (value: string | null | undefined) => value === null ? 'NULL' : value === '' ? '(빈 문자열)' : value ?? '';
@@ -57,13 +57,7 @@ export function PreviewDialog() {
     <dialog id="preview-dialog" ref={ref} onKeyDown={onKeyDown}
       onCancel={event => { if (get().busy) event.preventDefault(); }}
       onClose={() => set({preview: null})}>
-      <div className="dialog-heading">
-        <div>
-          <div className="eyebrow">REVIEW BEFORE APPLY</div>
-          <h2>데이터 변경 미리보기</h2>
-        </div>
-        <IconButton label="닫기" data-close="preview-dialog" disabled={isBlocked} onClick={close}>✕</IconButton>
-      </div>
+      <DialogHeading eyebrow="REVIEW BEFORE APPLY" title="데이터 변경 미리보기" onClose={close} closeProps={{'data-close': "preview-dialog", disabled: isBlocked}} />
       <p id="preview-context">{context}</p>
       <pre id="preview-sql">{p?.sql}</pre>
       <section id="cell-preview-change" hidden={!cell || Boolean(cell.grid)}>
