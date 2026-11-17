@@ -1,6 +1,7 @@
 import {applyScopes, discoverScopes} from '../../connections';
 import {blocked, set, useStore} from '../../store';
 import {useDialog} from '../../useDialog';
+import {Button, IconButton, EmptyState} from '../ui';
 
 // Which DBs (MariaDB) or schemas (PostgreSQL) the explorer and queries may use. Listing them adds no access.
 export function ScopeDialog() {
@@ -30,7 +31,7 @@ export function ScopeDialog() {
             <div className="eyebrow">EXPLORER SCOPE</div>
             <h2 id="scope-title">{postgres ? '스키마 선택' : 'DB 선택'}</h2>
           </div>
-          <button type="button" data-close="scope-dialog" aria-label="닫기" onClick={close}>✕</button>
+          <IconButton label="닫기" data-close="scope-dialog" onClick={close}>✕</IconButton>
         </div>
         <p className="panel-description">목록을 불러온 뒤 조회할 범위를 직접 선택하세요. 목록을 불러오는 것만으로 조회 권한이 추가되지는 않습니다.</p>
         <button id="discover-scopes" type="button" onClick={discoverScopes}>
@@ -39,7 +40,7 @@ export function ScopeDialog() {
         <p id="scope-error" className="error" role="alert">{scope?.error}</p>
         <div id="scope-options">
           {!choices.length
-            ? <div className="empty">목록을 불러오면 선택할 범위가 표시됩니다.</div>
+            ? <EmptyState>목록을 불러오면 선택할 범위가 표시됩니다.</EmptyState>
             : choices.map(name => (
               <label key={name} className="check">
                 <input type="checkbox" value={name} checked={fixed(name) || selected.has(name)} disabled={fixed(name)} onChange={event => toggle(name, event.target.checked)} />
@@ -49,7 +50,7 @@ export function ScopeDialog() {
         </div>
         <div className="dialog-actions">
           <button type="button" data-close="scope-dialog" onClick={close}>취소</button>
-          <button id="apply-scopes" className="primary" type="submit">{busyKey === 'apply-scopes' ? '처리 중…' : '적용'}</button>
+          <Button variant="primary" id="apply-scopes" type="submit">{busyKey === 'apply-scopes' ? '처리 중…' : '적용'}</Button>
         </div>
       </form>
     </dialog>

@@ -4,6 +4,7 @@ import {openConnectionForm, openScopes, refreshSchema} from '../connections';
 import {blocked, formatDate, hasScopes, savePreference, set, setExplorerCollapsed, useStore} from '../store';
 import {Explorer} from './Explorer';
 import {checkUpdates} from '../updates';
+import {Button} from './ui';
 
 const MIN_WIDTH = 220;
 const maxWidth = () => Math.max(MIN_WIDTH, Math.min(640, Math.floor(window.innerWidth * .5)));
@@ -101,15 +102,15 @@ export function Sidebar() {
       <section id="table-sidebar" className="schema-panel" hidden={!hasConnections} inert={isBlocked}>
         <div className="explorer-tools">
           <input id="schema-filter" placeholder="테이블 검색…" aria-label="테이블 검색" value={filter} onChange={event => set({schemaFilter: event.target.value, filterToggles: {}})} />
-          <button id="refresh-schema" className="quiet" title="테이블 목록 갱신" aria-label="테이블 목록 갱신" disabled={!canRefresh} onClick={refreshSchema}>{refreshing ? '처리 중…' : '↻'}</button>
+          <Button variant="quiet" id="refresh-schema" title="테이블 목록 갱신" aria-label="테이블 목록 갱신" disabled={!canRefresh} onClick={refreshSchema}>{refreshing ? '처리 중…' : '↻'}</Button>
         </div>
         <small id="explorer-target" className="explorer-target">{active ? '조회 대상 · ' + active.name : '상단 목록에서 조회 대상을 선택하세요.'}</small>
         <div className="scope-toolbar">
-          <button id="select-scopes" className="quiet" disabled={!active} onClick={openScopes}>{active?.engine === 'postgres' ? '스키마 선택' : 'DB 선택'}</button>
-          <button id="open-analysis" className="quiet" disabled={!active} onClick={() => {
+          <Button variant="quiet" id="select-scopes" disabled={!active} onClick={openScopes}>{active?.engine === 'postgres' ? '스키마 선택' : 'DB 선택'}</Button>
+          <Button variant="quiet" id="open-analysis" disabled={!active} onClick={() => {
             flushSync(() => set({tab: 'analysis'}));
             document.getElementById('start-analysis')?.focus();
-          }}>자동 분석</button>
+          }}>자동 분석</Button>
         </div>
         <small id="schema-date" className="muted">{collectedAt ? '갱신 ' + formatDate(collectedAt) : ''}</small>
         <Explorer />
@@ -120,7 +121,7 @@ export function Sidebar() {
         <small>127.0.0.1 · 개인 전용</small>
         <div className="update-toolbar">
           <span id="app-version">{version}</span>
-          <button id="check-updates" className="quiet" type="button" disabled={updateBusy} onClick={() => checkUpdates(true)}>업데이트 확인</button>
+          <Button variant="quiet" id="check-updates" disabled={updateBusy} onClick={() => checkUpdates(true)}>업데이트 확인</Button>
         </div>
         <button id="update-notice" className="update-notice" type="button" hidden={release?.status !== 'available'} onClick={() => set(state => ({update: {...state.update, open: true}}))}>
           {release ? '↥ 새 버전 ' + (release.latestVersion || '') + ' 사용 가능' : <><span aria-hidden="true">↥</span>{" 새 버전이 있습니다"}</>}

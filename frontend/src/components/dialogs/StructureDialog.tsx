@@ -3,6 +3,7 @@ import {editor, submitRequest} from '../../query';
 import {SqlCompletion, type StructureColumn, type StructureDraft, type StructureIndex} from '../../sqlCompletion';
 import {get, set, useStore, type Table} from '../../store';
 import {useDialog} from '../../useDialog';
+import {Button, IconButton} from '../ui';
 
 // Structure editor: edits a draft of the collected structure; SqlCompletion.alterSql turns only the changes into DDL,
 // which goes through the editor and the normal structure-change preview. Nothing runs from this window.
@@ -62,17 +63,17 @@ function Editor({engine, table}: {engine: string; table: Table}) {
                   <td>{text(c.default, v => column(i, {default: v}), label + ' 기본값', locked)}</td>
                   <td>{text(c.comment, v => column(i, {comment: v}), label + ' 주석', locked)}</td>
                   <td>{c.original ? check(c.drop, v => column(i, {drop: v}), label + ' 삭제')
-                    : <button type="button" className="quiet" title="추가 취소" onClick={() => setDraft(d => ({...d, columns: d.columns.filter((_, j) => j !== i)}))}>✕</button>}</td>
+                    : <Button variant="quiet" title="추가 취소" onClick={() => setDraft(d => ({...d, columns: d.columns.filter((_, j) => j !== i)}))}>✕</Button>}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
-      <button id="structure-add-column" type="button" className="quiet" onClick={() => {
+      <Button variant="quiet" id="structure-add-column" onClick={() => {
         setDraft(d => ({...d, columns: [...d.columns, {original: null, name: '', type: '', nullable: true, default: '', comment: '', drop: false}]}));
         focusLast('structure-columns');
-      }}>＋ 컬럼 추가</button>
+      }}>＋ 컬럼 추가</Button>
       <h3 className="structure-heading">인덱스</h3>
       <div className="table-wrap structure-wrap">
         <table id="structure-indexes">
@@ -92,22 +93,22 @@ function Editor({engine, table}: {engine: string; table: Table}) {
                 <td>{text(x.name, v => index(i, {name: v}), '새 인덱스 이름')}</td>
                 <td>{text(x.columns.join(', '), v => index(i, {columns: v.split(',').map(s => s.trim()).filter(Boolean)}), '새 인덱스 컬럼')}</td>
                 <td>{check(x.unique, v => index(i, {unique: v}), '새 인덱스 UNIQUE')}</td>
-                <td><button type="button" className="quiet" title="추가 취소" onClick={() => setDraft(d => ({...d, indexes: d.indexes.filter((_, j) => j !== i)}))}>✕</button></td>
+                <td><Button variant="quiet" title="추가 취소" onClick={() => setDraft(d => ({...d, indexes: d.indexes.filter((_, j) => j !== i)}))}>✕</Button></td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <button id="structure-add-index" type="button" className="quiet" onClick={() => {
+      <Button variant="quiet" id="structure-add-index" onClick={() => {
         setDraft(d => ({...d, indexes: [...d.indexes, {original: null, name: '', columns: [], unique: false, drop: false}]}));
         focusLast('structure-indexes');
-      }}>＋ 인덱스 추가</button>
+      }}>＋ 인덱스 추가</Button>
       <h3 className="structure-heading">실행할 SQL</h3>
       <pre id="structure-sql" className="ddl-body">{result.errors.length ? '' : result.statements.length ? result.statements.join(';\n') + ';' : '(바뀐 내용이 없습니다)'}</pre>
       <p id="structure-error" className="error" role="alert">{result.errors.join(' ')}</p>
       <div className="dialog-actions">
         <button data-close="structure-dialog" type="button" onClick={() => (document.getElementById('structure-dialog') as HTMLDialogElement).close()}>취소</button>
-        <button id="structure-preview" className="primary" type="button" disabled={Boolean(result.errors.length || !result.statements.length)} onClick={preview}>구조 변경 미리보기</button>
+        <Button variant="primary" id="structure-preview" disabled={Boolean(result.errors.length || !result.statements.length)} onClick={preview}>구조 변경 미리보기</Button>
       </div>
     </>
   );
@@ -126,7 +127,7 @@ export function StructureDialog() {
           <h2 id="structure-title">{structure ? structure.table.schema + '.' + structure.table.name : ''}</h2>
           <small className="muted">마지막으로 수집한 구조 기준입니다. 바꾼 항목만 SQL이 됩니다. 기본값은 SQL 식으로 입력합니다(문자열은 '값').</small>
         </div>
-        <button data-close="structure-dialog" type="button" aria-label="닫기" onClick={() => ref.current?.close()}>✕</button>
+        <IconButton label="닫기" data-close="structure-dialog" onClick={() => ref.current?.close()}>✕</IconButton>
       </div>
       {/* Kept while closed (with no table), like the rest of the page's markup; each opening starts a fresh draft. */}
       <Editor key={structure?.nonce ?? 0} engine={structure?.engine ?? 'mariadb'} table={structure?.table ?? CLOSED} />

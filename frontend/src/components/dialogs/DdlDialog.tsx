@@ -1,6 +1,7 @@
 import {useRef} from 'react';
 import {notice, set, useStore} from '../../store';
 import {useDialog} from '../../useDialog';
+import {Button, IconButton} from '../ui';
 
 // Read-only DDL from the stored snapshot.
 export function DdlDialog() {
@@ -30,11 +31,11 @@ export function DdlDialog() {
           <h2 id="ddl-title">{ddl?.title}</h2>
           <small id="ddl-meta" className="muted">{ddl?.meta}</small>
         </div>
-        <button data-close="ddl-dialog" type="button" aria-label="닫기" onClick={close}>✕</button>
+        <IconButton label="닫기" data-close="ddl-dialog" onClick={close}>✕</IconButton>
       </div>
       <pre id="ddl-body" className="ddl-body" tabIndex={0} ref={body}>{ddl?.body}</pre>
       <div className="dialog-actions">
-        <button id="ddl-copy" className="primary" type="button" onClick={copy}>DDL 복사</button>
+        <Button variant="primary" id="ddl-copy" onClick={copy}>DDL 복사</Button>
       </div>
     </dialog>
   );

@@ -2,6 +2,7 @@ import {useEffect, useState} from 'react';
 import {api} from '../../api';
 import {formatDate, runBusy, set, useStore} from '../../store';
 import {useDialog} from '../../useDialog';
+import {Button, IconButton, Field} from '../ui';
 
 interface Comparison {
   left: {label: string; collectedAt: string}; right: {label: string; collectedAt: string};
@@ -43,17 +44,16 @@ export function CompareDialog() {
           <h2 id="compare-title">{compare ? (source?.name || '') + ' · ' + compare.scope : ''}</h2>
           <small className="muted">탐색기에서 마지막으로 수집한 구조끼리 비교합니다. DB를 조회하지 않습니다.</small>
         </div>
-        <button data-close="compare-dialog" type="button" aria-label="닫기" onClick={() => ref.current?.close()}>✕</button>
+        <IconButton label="닫기" data-close="compare-dialog" onClick={() => ref.current?.close()}>✕</IconButton>
       </div>
       <div className="compare-target">
-        <label>
-          비교 대상
+        <Field label="비교 대상">
           <select id="compare-target" value={target} onChange={event => setTarget(event.target.value)}>
             {compare && <option value="previous">{'이 ' + compare.scope + '의 지난 수집 시점'}</option>}
             {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
-        </label>
-        <button id="compare-run" className="primary" type="button" disabled={running} onClick={run}>{running ? '처리 중…' : '비교'}</button>
+        </Field>
+        <Button variant="primary" id="compare-run" disabled={running} onClick={run}>{running ? '처리 중…' : '비교'}</Button>
       </div>
       <p id="compare-summary" role="status">{summary}</p>
       <div id="compare-result" className="compare-result" tabIndex={0}>

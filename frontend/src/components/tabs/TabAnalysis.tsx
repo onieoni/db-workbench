@@ -4,6 +4,7 @@ import {analysisOf, askSchemaQuestion, cancelAnalysis, exportSchemaDocument, ope
 import {Markdown} from '../Markdown';
 import {ErDiagram} from '../../legacy';
 import {blocked, formatDate, hasScopes, NO_MODEL_HINT, noModel, set, useStore} from '../../store';
+import {Button, Check, EmptyState} from '../ui';
 
 const STATES: Record<string, string> = {success: '완료', error: '실패', cancelled: '중단', running: '진행 중'};
 
@@ -54,7 +55,7 @@ function Interviews({interviews}: {interviews: Interview[]}) {
   const open = ordered.filter(([, items]) => items.some(pending)), finished = ordered.length - open.length;
   const multiSchema = new Set(interviews.map(q => q.scope)).size > 1;
   const action = (label: string, key: string, run: () => void) => (
-    <button type="button" className="quiet" disabled={isBlocked} onClick={run}>{busyKey === key ? '처리 중…' : label}</button>
+    <Button variant="quiet" disabled={isBlocked} onClick={run}>{busyKey === key ? '처리 중…' : label}</Button>
   );
   return (
     <div id="analysis-interviews" className="interview-list">
@@ -91,9 +92,9 @@ function Interviews({interviews}: {interviews: Interview[]}) {
       })}
       {!open.length && !showDone && <p className="muted interview-empty">남은 질문이 없습니다.</p>}
       {finished > 0 && (
-        <button type="button" className="quiet interview-more" onClick={() => setView({showDone: !showDone})}>
+        <Button variant="quiet" className="interview-more" onClick={() => setView({showDone: !showDone})}>
           {showDone ? '완료한 테이블 숨기기' : '완료한 테이블 ' + finished + '개 보기'}
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -107,7 +108,7 @@ function SchemaThreads() {
   const roots = messages.filter(m => m.role === 'assistant' && (m.kind === 'schema_chat' || m.kind === 'schema_interview')).reverse().slice(0, 30);
   return (
     <div id="schema-threads" className="schema-threads">
-      {!roots.length && <div className="empty">아직 대화가 없습니다. 위에서 질문해 보세요.</div>}
+      {!roots.length && <EmptyState>아직 대화가 없습니다. 위에서 질문해 보세요.</EmptyState>}
       {roots.map(m => {
         const first = messages.find(x => x.role === 'user' && x.conversationId === m.conversationId)?.text;
         const title = m.kind === 'schema_interview' ? m.text.split('\n')[0].replace('스키마 업무 확인 · ', '') + ' · ' + (m.text.split('\n')[1] || '확인 질문') : first || '새 스키마 대화';
@@ -172,11 +173,8 @@ export function TabAnalysis() {
   const question = useRef<HTMLTextAreaElement>(null);
   const label = (key: string, idle: string) => busyKey === key ? '처리 중…' : idle;
   const scopeBox = (name: string): ReactNode => (
-    <label key={name} className="check">
-      <input type="checkbox" value={name} checked={view.scopes.includes(name)}
-        onChange={event => setView({scopes: event.target.checked ? [...view.scopes, name] : view.scopes.filter(s => s !== name)})} />
-      {name}
-    </label>
+    <Check key={name} value={name} checked={view.scopes.includes(name)}
+        onChange={event => setView({scopes: event.target.checked ? [...view.scopes, name] : view.scopes.filter(s => s !== name)})}>{name}</Check>
   );
   const sendQuestion = () => askSchemaQuestion(question.current!.value.trim(), () => { question.current!.value = ''; });
   return (
@@ -188,7 +186,7 @@ export function TabAnalysis() {
               <h2>스키마 자동 분석</h2>
               <small>구조를 읽어 테이블 설명과 관계 후보를 Markdown으로 정리합니다.</small>
             </div>
-            <button id="start-analysis" className="primary" disabled={!scoped || running || isBlocked || off} title={off ? NO_MODEL_HINT : ''} onClick={startAnalysis}>{label('start-analysis', '자동 분석')}</button>
+            <Button variant="primary" id="start-analysis" disabled={!scoped || running || isBlocked || off} title={off ? NO_MODEL_HINT : ''} onClick={startAnalysis}>{label('start-analysis', '자동 분석')}</Button>
           </div>
           {" "}
           <div id="analysis-scopes" className="analysis-scopes" aria-label="분석할 스키마" inert={running}>{allowed.map(scopeBox)}</div>
@@ -201,11 +199,11 @@ export function TabAnalysis() {
               <small id="analysis-current" className="muted">{running && analysis.job.current?.length ? '분석 중: ' + analysis.job.current.join(', ') : ''}</small>
               <progress id="analysis-bar" hidden={!running} max={analysis.job.total || undefined} value={analysis.job.total ? analysis.job.done : undefined}></progress>
             </div>
-            <button id="cancel-analysis" className="quiet" hidden={!running} disabled={Boolean(analysis.job.cancel)} onClick={cancelAnalysis}>{label('cancel-analysis', '분석 중지')}</button>
+            <Button variant="quiet" id="cancel-analysis" hidden={!running} disabled={Boolean(analysis.job.cancel)} onClick={cancelAnalysis}>{label('cancel-analysis', '분석 중지')}</Button>
           </div>
           {" "}
           <div id="analysis-documents">
-            {!analysis.scopes.length && <div className="empty">아직 분석 문서가 없습니다.</div>}
+            {!analysis.scopes.length && <EmptyState>아직 분석 문서가 없습니다.</EmptyState>}
             {analysis.scopes.map(scope => (
               <div key={scope.name} className="analysis-scope">
                 <strong>{scope.name}</strong>
@@ -213,7 +211,7 @@ export function TabAnalysis() {
                   {formatDate(scope.at) + ' · ' + scope.provider + (scope.stale ? ' · 구조 변경됨: 재분석 필요' : scope.needsQualityUpdate ? ' · 관계·범위·예외 보완 권장' : '')}
                 </small>
                 {scope.files.map(file => (
-                  <button key={file.id} className="quiet" onClick={() => openAnalysisDocument(file, 'document:' + file.id)}>{label('document:' + file.id, file.title)}</button>
+                  <Button variant="quiet" key={file.id} onClick={() => openAnalysisDocument(file, 'document:' + file.id)}>{label('document:' + file.id, file.title)}</Button>
                 ))}
               </div>
             ))}
@@ -221,7 +219,7 @@ export function TabAnalysis() {
           {" "}
           <h3 className="analysis-runs-title">분석 이력</h3>
           <div id="analysis-runs" className="analysis-runs">
-            {!(analysis.runs || []).length && <div className="empty">아직 분석한 기록이 없습니다.</div>}
+            {!(analysis.runs || []).length && <EmptyState>아직 분석한 기록이 없습니다.</EmptyState>}
             {(analysis.runs || []).map((run, i) => (
               <div key={i} className={'analysis-run-item' + (run.state === 'error' ? ' error' : '')} title={run.error}>
                 <strong>{formatDate(run.at)}</strong>
@@ -236,7 +234,7 @@ export function TabAnalysis() {
               <button key={name} type="button" role="tab" className={view.view === name ? 'active' : undefined} data-analysis-view={name} aria-selected={view.view === name}
                 onClick={() => setView({view: name})}>{name === 'doc' ? '정리 문서' : '관계 다이어그램'}</button>
             ))}
-            <button id="export-schema-doc" type="button" className="quiet analysis-export" onClick={exportSchemaDocument}>{label('export-schema-doc', 'Markdown 내보내기')}</button>
+            <Button variant="quiet" className="analysis-export" id="export-schema-doc" onClick={exportSchemaDocument}>{label('export-schema-doc', 'Markdown 내보내기')}</Button>
           </div>
           <div id="analysis-doc-view" className="analysis-doc-view" hidden={view.view !== 'doc'}>
             <div id="analysis-viewer" className="analysis-viewer" hidden={!view.document}>
@@ -263,7 +261,7 @@ export function TabAnalysis() {
           <form id="schema-question-form" className="schema-question-form" onSubmit={event => { event.preventDefault(); sendQuestion(); }}>
             <textarea id="schema-question" ref={question} rows={3} maxLength={10000} placeholder="예: orders.status 코드 값의 의미는? / order_lines는 orders와 어떤 관계야?"
               onKeyDown={event => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); sendQuestion(); } }} />
-            <button id="schema-question-send" className="primary" type="submit">{label('schema-question-send', '질문하기')}</button>
+            <Button variant="primary" id="schema-question-send" type="submit">{label('schema-question-send', '질문하기')}</Button>
           </form>
           <section id="analysis-interview-section" className="interview-section" hidden={!interviews.length}>
             <div className="interview-heading">

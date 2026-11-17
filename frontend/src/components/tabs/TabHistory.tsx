@@ -1,5 +1,6 @@
 import {refreshDetail} from '../../connections';
 import {notice, runBusy, useStore} from '../../store';
+import {EmptyState} from '../ui';
 
 interface Entry {at?: string; createdAt?: string; timestamp?: string; kind?: string; action?: string; status?: string; sql?: string; error?: string}
 
@@ -18,7 +19,7 @@ export function TabHistory() {
           </button>
         </div>
         <div id="history">
-          {!history.length && <div className="empty">아직 실행 기록이 없습니다.</div>}
+          {!history.length && <EmptyState>아직 실행 기록이 없습니다.</EmptyState>}
           {[...history].reverse().map((entry, i) => (
             <div key={i} className="history-item">
               <small>{[entry.at || entry.createdAt || entry.timestamp || '', entry.kind || entry.action || '', entry.status || ''].filter(Boolean).join(' · ')}</small>

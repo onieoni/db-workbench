@@ -5,6 +5,7 @@ import {browseExplorerTable, countTableRows, fillTableSql} from '../query';
 import {editStructure, showCompare, showEr, startDump, startImport} from '../tools';
 import {SqlCompletion} from '../sqlCompletion';
 import {blocked, engineName, get, set, useStore, type Connection, type Detail, type MenuItem, type Schema, type Table} from '../store';
+import {Button} from './ui';
 
 // Explorer: two fixed groups (Kubernetes first), each connection a tree of DB/schema → Tables → table → columns,
 // keys and indexes. Expanding a connection makes it the query target; folding never switches.
@@ -277,17 +278,17 @@ function ConnectionBranch({connection: c, ordered, folded, filter}: {connection:
   else if (!cached) body = (
     <div className="tree-empty">
       <p>{error || '펼치면 스키마·테이블을 불러옵니다.'}</p>
-      {error !== undefined && <button className="quiet" onClick={() => loadExplorer(c.id)}>다시 불러오기</button>}
+      {error !== undefined && <Button variant="quiet" onClick={() => loadExplorer(c.id)}>다시 불러오기</Button>}
     </div>
   );
   else if (!c.allowedSchemas.length) body = (
     <div className="scope-onboarding">
       <p>조회할 DB 또는 스키마를 선택하세요.</p>
-      <button className="primary" id={active ? 'onboard-scopes' : undefined} onClick={async () => {
+      <Button variant="primary" id={active ? 'onboard-scopes' : undefined} onClick={async () => {
         if (blocked(get())) return;
         if (get().active !== c.id) await selectConnection(c.id);
         if (get().active === c.id) { openScopes(); discoverScopes(); }
-      }}>DB 목록 불러오기</button>
+      }}>DB 목록 불러오기</Button>
     </div>
   );
   else body = <SchemaTree connection={c} schema={cached.schema} filter={filter} />;

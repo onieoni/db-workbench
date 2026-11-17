@@ -3,6 +3,7 @@ import {ErDiagram, type ErModel, type ErView} from '../../legacy';
 import {formatDate, notice, set, useStore} from '../../store';
 import {saveFile, stamp} from '../../tools';
 import {useDialog} from '../../useDialog';
+import {Button, IconButton} from '../ui';
 
 // ER diagram from the collected snapshot (no DB call): around a table (1–2 FK steps) or a whole schema.
 export function ErDialog() {
@@ -45,7 +46,7 @@ export function ErDialog() {
           <h2 id="er-title">{title}</h2>
           <small id="er-meta" className="muted">{meta}</small>
         </div>
-        <button data-close="er-dialog" type="button" aria-label="닫기" onClick={() => ref.current?.close()}>✕</button>
+        <IconButton label="닫기" data-close="er-dialog" onClick={() => ref.current?.close()}>✕</IconButton>
       </div>
       <div className="er-toolbar" role="toolbar" aria-label="ER 다이어그램 도구">
         <label className="er-scope">
@@ -60,14 +61,14 @@ export function ErDialog() {
             <option value="0">스키마 전체</option>
           </select>
         </label>
-        <button id="er-zoom-in" type="button" className="quiet" aria-label="확대" onClick={() => view.current?.zoomIn()}>＋</button>
-        <button id="er-zoom-out" type="button" className="quiet" aria-label="축소" onClick={() => view.current?.zoomOut()}>－</button>
-        <button id="er-fit" type="button" className="quiet" onClick={() => view.current?.fit()}>맞춤</button>
-        <button id="er-save" type="button" className="quiet" onClick={() => {
+        <Button variant="quiet" id="er-zoom-in" aria-label="확대" onClick={() => view.current?.zoomIn()}>＋</Button>
+        <Button variant="quiet" id="er-zoom-out" aria-label="축소" onClick={() => view.current?.zoomOut()}>－</Button>
+        <Button variant="quiet" id="er-fit" onClick={() => view.current?.fit()}>맞춤</Button>
+        <Button variant="quiet" id="er-save" onClick={() => {
           const current = model.current;
           if (!er || !current?.nodes.length) return;
           saveFile(new Blob([ErDiagram.svg(current)], {type: 'image/svg+xml'}), 'er-' + (hops ? selected.current! : er.scope).replace(/[^\w.-]+/g, '_') + '-' + stamp() + '.svg');
-        }}>SVG 저장</button>
+        }}>SVG 저장</Button>
         <small className="muted">드래그로 이동 · 휠로 확대 · 테이블 클릭 강조 · 더블클릭/Enter 속성 보기</small>
       </div>
       {/* Drawn by er-diagram.js. */}

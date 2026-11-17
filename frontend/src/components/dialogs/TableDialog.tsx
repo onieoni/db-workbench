@@ -4,9 +4,10 @@ import {showDdl} from '../../connections';
 import {SqlCompletion} from '../../sqlCompletion';
 import {engineName, formatDate, set, useStore} from '../../store';
 import {useDialog} from '../../useDialog';
+import {IconButton, EmptyState} from '../ui';
 
 function Grid({headers, rows, empty}: {headers: string[]; rows: (string | number | null | undefined)[][]; empty: string}) {
-  if (!rows.length) return <div className="empty">{empty}</div>;
+  if (!rows.length) return <EmptyState>{empty}</EmptyState>;
   return (
     <div className="table-wrap">
       <table>
@@ -65,7 +66,7 @@ export function TableDialog() {
             {value ? engineName(value.connection.engine) + ' · ' + (value.schema.collectedAt ? '수집 ' + formatDate(value.schema.collectedAt) : '수집 시각 없음') + ' · 최신 구조는 탐색기 ↻ 갱신' : ''}
           </small>
         </div>
-        <button data-close="table-dialog" type="button" aria-label="닫기" onClick={close}>✕</button>
+        <IconButton label="닫기" data-close="table-dialog" onClick={close}>✕</IconButton>
       </div>
       <div id="table-dialog-tabs" className="table-dialog-tabs" role="tablist" aria-label="테이블 속성" ref={tabs}>
         {views.map(([label, count], i) => (

@@ -2,13 +2,14 @@ import {useEffect, useRef, type KeyboardEvent} from 'react';
 import {confirmWrite, previewExpiry} from '../../query';
 import {blocked, get, set, useStore} from '../../store';
 import {useDialog} from '../../useDialog';
+import {Button, IconButton, EmptyState} from '../ui';
 
 const ENVIRONMENTS: Record<string, string> = {development: '개발', staging: '스테이징', production: '운영'};
 const cellText = (value: string | null | undefined) => value === null ? 'NULL' : value === '' ? '(빈 문자열)' : value ?? '';
 
 // Target rows of the preview as a plain table.
 function Rows({data}: {data: {columns?: (string | {name: string})[]; rows?: unknown[]; rowCount?: number}}) {
-  if (!data.columns?.length) return <div className="empty">{data.rowCount ? '결과 ' + data.rowCount + '행' : '조회 결과가 없습니다.'}</div>;
+  if (!data.columns?.length) return <EmptyState>{data.rowCount ? '결과 ' + data.rowCount + '행' : '조회 결과가 없습니다.'}</EmptyState>;
   const names = data.columns.map(c => typeof c === 'string' ? c : c.name);
   const shown = (value: unknown) => value === null ? 'NULL' : typeof value === 'object' ? JSON.stringify(value) : String(value ?? '');
   return (
@@ -24,7 +25,7 @@ function Rows({data}: {data: {columns?: (string | {name: string})[]; rows?: unkn
           ))}
         </tbody>
       </table>
-      {!data.rows?.length && <div className="empty">조건에 맞는 행이 없습니다.</div>}
+      {!data.rows?.length && <EmptyState>조건에 맞는 행이 없습니다.</EmptyState>}
     </>
   );
 }
@@ -61,7 +62,7 @@ export function PreviewDialog() {
           <div className="eyebrow">REVIEW BEFORE APPLY</div>
           <h2>데이터 변경 미리보기</h2>
         </div>
-        <button data-close="preview-dialog" aria-label="닫기" disabled={isBlocked} onClick={close}>✕</button>
+        <IconButton label="닫기" data-close="preview-dialog" disabled={isBlocked} onClick={close}>✕</IconButton>
       </div>
       <p id="preview-context">{context}</p>
       <pre id="preview-sql">{p?.sql}</pre>
@@ -88,9 +89,9 @@ export function PreviewDialog() {
       <p id="preview-error" className="error" role="alert">{preview?.error}</p>
       <div className="dialog-actions">
         <button data-close="preview-dialog" disabled={isBlocked} onClick={close}>취소</button>
-        <button id="confirm-write" className="danger-solid" title="⌘ / Ctrl + Enter" disabled={!preview?.armed || isBlocked} onClick={apply}>
+        <Button variant="danger-solid" id="confirm-write" title="⌘ / Ctrl + Enter" disabled={!preview?.armed || isBlocked} onClick={apply}>
           {applying ? '처리 중…' : '위 변경을 확인하고 적용'}
-        </button>
+        </Button>
       </div>
     </dialog>
   );

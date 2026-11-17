@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {api} from '../../api';
 import {refreshDetail, route} from '../../connections';
 import {formatDate, get, notice, runBusy, set, useStore} from '../../store';
+import {Button, EmptyState} from '../ui';
 
 interface Note {id: string; title: string; body: string}
 type SourceFile = string | {path: string};
@@ -40,7 +41,7 @@ export function TabKnowledge() {
         <h2>공유 스키마 문서</h2>
         <p>Markdown을 선택하고 관련 테이블과 기존 지식을 확인한 뒤 사용합니다. 원본 파일은 변경하지 않습니다.</p>
         {/* Both filled and handled by documents.js. */}
-        <button id="import-document" className="quiet">Markdown 가져오기</button>
+        <Button variant="quiet" id="import-document">Markdown 가져오기</Button>
         <div id="documents-list"></div>
       </section>
       {" "}
@@ -55,7 +56,7 @@ export function TabKnowledge() {
           <p id="source-status" className="muted">{active ? (sources.files || []).length + '개 파일' + (sources.indexedAt ? ' · 수집 ' + formatDate(sources.indexedAt) : '')
             + ' · 변경 ' + (sources.changed || []).length + ' · 삭제 ' + (sources.removed || []).length : ''}</p>
           <div id="sources">
-            {active && !files.length && <div className="empty">문서 경로를 설정한 후 문서를 갱신하세요.</div>}
+            {active && !files.length && <EmptyState>문서 경로를 설정한 후 문서를 갱신하세요.</EmptyState>}
             {files.map((path, i) => <div key={i} className="file-item">{path}</div>)}
           </div>
         </section>
@@ -74,7 +75,7 @@ export function TabKnowledge() {
             <input id="note-title" ref={title} required placeholder="예: 매출 집계 기준" value={note.title} onChange={event => { const value = event.target.value; setNote(n => ({...n, title: value})); }} />
             <label htmlFor="note-body">Markdown 내용</label>
             <textarea id="note-body" rows={12} required placeholder="확인한 업무 규칙과 해석을 기록하세요." value={note.body} onChange={event => { const value = event.target.value; setNote(n => ({...n, body: value})); }} />
-            <button className="primary" type="submit">{busyKey === 'note-save' ? '처리 중…' : '노트 저장'}</button>
+            <Button variant="primary" type="submit">{busyKey === 'note-save' ? '처리 중…' : '노트 저장'}</Button>
           </form>
         </section>
       </div>

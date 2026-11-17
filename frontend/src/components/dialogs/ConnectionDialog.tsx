@@ -3,6 +3,7 @@ import {api} from '../../api';
 import {revokeKnowledgeLookup, route, selectConnection} from '../../connections';
 import {blocked, get, loadState, notice, runBusy, set, useStore, type Connection, type ConnectionForm} from '../../store';
 import {useDialog} from '../../useDialog';
+import {Button, IconButton, Field, Check} from '../ui';
 
 interface Draft {
   id: string; name: string; environment: string; company: string; project: string; engine: string; port: string;
@@ -198,28 +199,22 @@ function ConnectionFormBody({form}: {form: ConnectionForm}) {
           <div className="eyebrow">CONNECTION SETTINGS</div>
           <h2 id="form-title">{title}</h2>
         </div>
-        <button type="button" data-close="connection-dialog" aria-label="닫기" onClick={close}>✕</button>
+        <IconButton label="닫기" data-close="connection-dialog" onClick={close}>✕</IconButton>
       </div>
       <input type="hidden" {...text('id')} />
       <details id="k8s-settings" open={k8sOpen} onToggle={event => setK8sOpen(event.currentTarget.open)}>
         <summary>Kubernetes · kubectl port-forward</summary>
-        <label className="check">
-          <input name="k8sEnabled" type="checkbox" checked={draft.k8sEnabled} onChange={event => setK8sMode(event.target.checked, event.target.checked ? {host: draft.k8sService.trim()} : {})} />
-          Kubernetes 서비스로 연결
-        </label>
+        <Check name="k8sEnabled" checked={draft.k8sEnabled} onChange={event => setK8sMode(event.target.checked, event.target.checked ? {host: draft.k8sService.trim()} : {})}>Kubernetes 서비스로 연결</Check>
         <div className="form-grid">
-          <label>
-            컨텍스트
+          <Field label="컨텍스트">
             <input ref={contextRef} {...text('k8sContext')} list="k8s-contexts" autoComplete="off" placeholder="kubeconfig 컨텍스트" required={draft.k8sEnabled} />
-          </label>
-          <label>
-            네임스페이스
+          </Field>
+          <Field label="네임스페이스">
             <input ref={namespaceRef} {...text('k8sNamespace')} list="k8s-namespaces" autoComplete="off" required={draft.k8sEnabled} />
-          </label>
-          <label>
-            서비스
+          </Field>
+          <Field label="서비스">
             <input name="k8sService" value={draft.k8sService} onChange={event => onService(event.target.value)} list="k8s-services" autoComplete="off" placeholder="DB 서비스 이름" required={draft.k8sEnabled} />
-          </label>
+          </Field>
         </div>
         <datalist id="k8s-contexts">{k8s.contexts.map(c => <option key={c.name} value={c.name} label={c.namespace} />)}</datalist>
         <datalist id="k8s-namespaces">{k8s.namespaces.map(n => <option key={n} value={n} />)}</datalist>
@@ -228,79 +223,61 @@ function ConnectionFormBody({form}: {form: ConnectionForm}) {
         <p id="k8s-status" className="error" role="status" aria-live="polite">{k8s.status}</p>
       </details>
       <div className="form-grid">
-        <label>
-          연결 이름
+        <Field label="연결 이름">
           <input {...text('name')} required placeholder="서비스 개발 DB" />
-        </label>
-        <label>
-          환경
+        </Field>
+        <Field label="환경">
           <select {...text('environment')}>
             <option value="development">개발</option>
             <option value="staging">스테이징</option>
             <option value="production">운영</option>
           </select>
-        </label>
-        <label>
-          회사
+        </Field>
+        <Field label="회사">
           <input {...text('company')} placeholder="회사 이름" />
-        </label>
-        <label>
-          프로젝트
+        </Field>
+        <Field label="프로젝트">
           <input {...text('project')} placeholder="프로젝트 이름" />
-        </label>
-        <label>
-          DB 엔진
+        </Field>
+        <Field label="DB 엔진">
           <select name="engine" value={draft.engine} onChange={event => update({engine: event.target.value, port: event.target.value === 'postgres' ? '5432' : '3306'})}>
             <option value="mariadb">MariaDB</option>
             <option value="postgres">PostgreSQL</option>
           </select>
-        </label>
-        <label>
-          <span id="port-label">{draft.k8sEnabled ? '서비스 포트' : '포트'}</span>
+        </Field>
+        <Field label={<span id="port-label">{draft.k8sEnabled ? '서비스 포트' : '포트'}</span>}>
           <input {...text('port')} type="number" min="1" max="65535" required />
-        </label>
-        <label>
-          DB 호스트
+        </Field>
+        <Field label="DB 호스트">
           <input {...text('host')} required={!draft.k8sEnabled} placeholder="localhost" />
-        </label>
-        <label>
-          <span id="database-label">{postgres ? '데이터베이스 (필수)' : '기본 데이터베이스 (선택)'}</span>
+        </Field>
+        <Field label={<span id="database-label">{postgres ? '데이터베이스 (필수)' : '기본 데이터베이스 (선택)'}</span>} helpId="database-help"
+          help={postgres ? '접속할 DB를 지정하세요.' : '비워 두고 저장할 수 있습니다. 저장 후 탐색기에서 조회할 DB를 선택하세요.'}>
           <input {...text('database')} required={postgres} placeholder={postgres ? '접속할 데이터베이스' : '비워두면 기본 DB 없이 연결'} />
-          <small id="database-help">{postgres ? '접속할 DB를 지정하세요.' : '비워 두고 저장할 수 있습니다. 저장 후 탐색기에서 조회할 DB를 선택하세요.'}</small>
-        </label>
-        <label>
-          사용자
+        </Field>
+        <Field label="사용자">
           <input {...text('user')} required autoComplete="off" />
-        </label>
-        <label>
-          비밀번호
+        </Field>
+        <Field label="비밀번호">
           <input {...text('password')} type="password" autoComplete="new-password" placeholder="수정 시 비워두면 기존 값 유지" />
-        </label>
+        </Field>
       </div>
-      <label className="check">
-        <input {...check('savePassword')} />
-        비밀번호를 시스템 Keychain에 저장
-      </label>
+      <Check {...check('savePassword')}>비밀번호를 시스템 Keychain에 저장</Check>
       <p id="knowledge-lookup-setting" className="panel-description" hidden={!lookupAlways}>
         {"참조 & 개인노트 대화의 읽기 조회를 이 DB에서 항상 허용하고 있습니다. "}
-        <button id="revoke-knowledge-lookup" type="button" className="quiet" onClick={revokeKnowledgeLookup}>허용 해제</button>
+        <Button variant="quiet" id="revoke-knowledge-lookup" onClick={revokeKnowledgeLookup}>허용 해제</Button>
       </p>
-      <label className="check write-option">
-        <input {...check('allowWrites')} />
-        이 연결에서 검토 후 데이터 변경 허용
-      </label>
+      <Check className="write-option" {...check('allowWrites')}>이 연결에서 검토 후 데이터 변경 허용</Check>
       <div className="form-grid">
-        <label>
-          TLS
+        <Field label="TLS">
           <select {...text('tls')}>
             <option value="disable">사용 안 함</option>
             <option value="verify">인증서 검증</option>
           </select>
-        </label>
-        <label>
-          CA 인증서 파일 경로
+        </Field>
+        <Field label="CA 인증서 파일 경로">
           <input {...text('caFile')} placeholder="/path/to/ca.pem" />
-        </label>
+        </Field>
       </div>
       <details>
         <summary>SSH 터널 · 키 또는 ssh-agent</summary>
@@ -312,22 +289,18 @@ function ConnectionFormBody({form}: {form: ConnectionForm}) {
           SSH 터널 사용
         </label>
         <div className="form-grid">
-          <label>
-            SSH 호스트
+          <Field label="SSH 호스트">
             <input {...text('sshHost')} />
-          </label>
-          <label>
-            SSH 포트
+          </Field>
+          <Field label="SSH 포트">
             <input {...text('sshPort')} type="number" min="1" max="65535" />
-          </label>
-          <label>
-            SSH 사용자
+          </Field>
+          <Field label="SSH 사용자">
             <input {...text('sshUser')} />
-          </label>
-          <label>
-            키 파일 경로 (선택)
+          </Field>
+          <Field label="키 파일 경로 (선택)">
             <input {...text('sshKeyFile')} placeholder="비워두면 ssh-agent 사용" />
-          </label>
+          </Field>
         </div>
         <small>시스템 known_hosts와 ssh-agent를 사용합니다.</small>
       </details>
@@ -338,14 +311,13 @@ function ConnectionFormBody({form}: {form: ConnectionForm}) {
       <small>MariaDB는 데이터베이스 이름, PostgreSQL은 스키마 이름을 입력합니다. MariaDB는 비워 두고 저장한 뒤 탐색기에서 DB 목록을 불러와 선택할 수 있습니다. 선택한 범위만 조회합니다.</small>
       <details>
         <summary>참조 문서 범위</summary>
-        <label>
-          원본 폴더
+        <Field label="원본 폴더">
           <input {...text('sourceRoot')} placeholder="/path/to/documents" />
-        </label>
-        <button type="button" id="suggest-davinci" className="quiet" onClick={() => update({
+        </Field>
+        <Button variant="quiet" id="suggest-davinci" onClick={() => update({
           sourceRoot: get().defaultSource || '/Users/selee/dev/davinci-ragllm-documents/src_docs',
           sourcePaths: '050_데이터 설계\n040_시스템 아키텍처/040-090_Database',
-        })}>DAVinCI 문서 경로 채우기</button>
+        })}>DAVinCI 문서 경로 채우기</Button>
         <label>
           하위 경로 (한 줄에 하나)
           <textarea {...text('sourcePaths')} rows={3} placeholder="050_데이터 설계" />
@@ -356,9 +328,9 @@ function ConnectionFormBody({form}: {form: ConnectionForm}) {
       <p id="form-error" className="error" role="alert">{error}</p>
       <div className="dialog-actions">
         <button id="test-connection" type="button" onClick={testConnection}>{label('test-connection', '연결 테스트')}</button>
-        <button id="delete-connection" type="button" className="danger" hidden={form.mode !== 'edit'} onClick={remove}>{label('delete-connection', '연결 삭제')}</button>
+        <Button variant="danger" id="delete-connection" hidden={form.mode !== 'edit'} onClick={remove}>{label('delete-connection', '연결 삭제')}</Button>
         <button type="button" data-close="connection-dialog" onClick={close}>취소</button>
-        <button className="primary" type="submit">{label('connection-save', '연결 저장')}</button>
+        <Button variant="primary" type="submit">{label('connection-save', '연결 저장')}</Button>
       </div>
     </form>
   );

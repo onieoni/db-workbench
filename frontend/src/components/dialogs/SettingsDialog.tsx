@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react';
 import {defaultProvider, noModel, savePreference, set, useStore, type ThemeChoice} from '../../store';
 import {useDialog} from '../../useDialog';
+import {Button, IconButton, Check} from '../ui';
 
 // 설정: the theme (시스템 설정 따름 / 라이트 / 다크) applies at once and is saved in the app preferences.
 export function SettingsDialog() {
@@ -25,7 +26,7 @@ export function SettingsDialog() {
     <dialog id="settings-dialog" aria-labelledby="settings-title" ref={ref} onClose={close}>
       <div className="dialog-heading">
         <h2 id="settings-title">설정</h2>
-        <button data-close="settings-dialog" type="button" aria-label="닫기" onClick={close}>✕</button>
+        <IconButton label="닫기" data-close="settings-dialog" onClick={close}>✕</IconButton>
       </div>
       <fieldset className="settings-theme">
         <legend>화면 테마</legend>
@@ -34,14 +35,8 @@ export function SettingsDialog() {
           {"시스템 설정 따름 "}
           <small className="muted">macOS의 라이트/다크 모드를 따라 바뀝니다</small>
         </label>
-        <label className="check">
-          <input {...radio('light')} />
-          라이트
-        </label>
-        <label className="check">
-          <input {...radio('dark')} />
-          다크
-        </label>
+        <Check {...radio('light')}>라이트</Check>
+        <Check {...radio('dark')}>다크</Check>
       </fieldset>
       <fieldset className="settings-theme">
         <legend>기본 AI 모델</legend>
@@ -58,7 +53,7 @@ export function SettingsDialog() {
       </fieldset>
       <p className="muted settings-version" id="settings-version">{version ? 'DB Workbench ' + version : ''}</p>
       <div className="dialog-actions">
-        <button data-close="settings-dialog" type="button" className="primary" onClick={close}>닫기</button>
+        <Button variant="primary" data-close="settings-dialog" onClick={close}>닫기</Button>
       </div>
     </dialog>
   );

@@ -6,6 +6,7 @@ import {TabAnalysis} from './tabs/TabAnalysis';
 import {TabHistory} from './tabs/TabHistory';
 import {TabKnowledge} from './tabs/TabKnowledge';
 import {TabQuery} from './tabs/TabQuery';
+import {Button} from './ui';
 
 // Status line under the header. Plain messages fade after a few seconds; errors stay.
 function Notice() {
@@ -34,8 +35,8 @@ function AnalysisGuidance() {
     <section id="analysis-guidance" className="analysis-hint" aria-label="DB 구조 분석 안내" hidden={!guidance?.show}>
       <strong>이 DB의 구조를 함께 정리할까요?</strong>
       <small id="analysis-guidance-text">{text}</small>
-      <button id="review-analysis" type="button" className="quiet" disabled={isBlocked || off} title={off ? NO_MODEL_HINT : ''} onClick={reviewAnalysis}>{guidance?.needsScopes ? 'DB·스키마 선택' : '분석 범위 선택'}</button>
-      <button id="defer-analysis" className="quiet" type="button" title="나중에 (탐색기의 자동 분석에서 다시 시작)" aria-label="분석 안내 닫기" disabled={isBlocked} onClick={deferAnalysis}>{deferring ? '처리 중…' : '✕'}</button>
+      <Button variant="quiet" id="review-analysis" disabled={isBlocked || off} title={off ? NO_MODEL_HINT : ''} onClick={reviewAnalysis}>{guidance?.needsScopes ? 'DB·스키마 선택' : '분석 범위 선택'}</Button>
+      <Button variant="quiet" id="defer-analysis" title="나중에 (탐색기의 자동 분석에서 다시 시작)" aria-label="분석 안내 닫기" disabled={isBlocked} onClick={deferAnalysis}>{deferring ? '처리 중…' : '✕'}</Button>
     </section>
   );
 }
@@ -78,7 +79,7 @@ export function MainArea() {
             <br />
             스키마와 문서를 바탕으로 질문해 보세요.
           </p>
-          <button id="welcome-add" className="primary" disabled={isBlocked} onClick={() => openConnectionForm('new')}>첫 연결 추가하기 ＋</button>
+          <Button variant="primary" id="welcome-add" disabled={isBlocked} onClick={() => openConnectionForm('new')}>첫 연결 추가하기 ＋</Button>
         </div>
         <div id="welcome-pick" hidden={!hasConnections}>
           <h2>작업할 DB를 선택하세요.</h2>

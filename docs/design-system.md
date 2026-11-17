@@ -24,6 +24,22 @@
 
 반투명 색은 토큰을 섞어 만든다: `color-mix(in srgb,var(--accent) 20%,transparent)`.
 
+## 기본 부품 (`frontend/src/components/ui.tsx`)
+
+React 화면은 아래 부품을 쓴다. 모두 브라우저 기본 요소에 공통 클래스를 붙일 뿐이라 기존 스크립트가 만드는 화면(그리드·대화·기억 등)도 같은 클래스로 같은 모양이 된다. 나머지 속성(`id`, `onClick`, `disabled` 등)은 그대로 요소에 전달된다.
+
+| 부품 | 쓰임 | 클래스 |
+|---|---|---|
+| `Button variant` | `secondary`(기본) · `primary`(주 동작, 화면·창마다 하나) · `quiet`(도구 줄, 부가 동작) · `danger`(위험 동작 글자) · `danger-solid`(되돌릴 수 없는 확정) | 없음 · `primary` · `quiet` · `danger` · `danger-solid` |
+| `IconButton label` | 아이콘만 있는 버튼. `label`이 읽기 이름과 툴팁이 된다. 창 닫기(✕)도 이것 | `icon-button` |
+| `Field label help helpId` | 이름표 + 입력 + 도움말 | `label`, `small` |
+| `Check` | 체크박스·라디오(`type="radio"`)와 오른쪽 글자 | `check` |
+| `Badge tone` | 상태 표시 | `badge`, `badge production` |
+| `EmptyState` | 목록이 비었을 때 안내 | `empty` |
+
+- `Button`·`IconButton`의 기본 `type`은 `button`이다. 폼 제출 버튼만 `type="submit"`을 적는다.
+- 입력·선택·여러 줄 입력은 `<input>`·`<select>`·`<textarea>`를 그대로 쓴다(공통 CSS가 모양을 정한다).
+
 ## 규칙
 
 - 글자 색 토큰은 `--bg`, `--surface`, `--surface-hover` 위에서 두 테마 모두 대비 4.5:1 이상이다. 다른 바탕 위에 글자를 둘 때는 `node tools/screenshots.cjs`의 대비 점검으로 확인한다.

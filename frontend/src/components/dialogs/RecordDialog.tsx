@@ -2,6 +2,7 @@ import {type KeyboardEvent} from 'react';
 import {ResultGrid} from '../../legacy';
 import {activeResult, notice, set, useStore} from '../../store';
 import {useDialog} from '../../useDialog';
+import {Button, IconButton} from '../ui';
 
 // Record view: one row as column/value pairs (DBeaver's record mode), using the grid's current draft values.
 export function RecordDialog() {
@@ -40,7 +41,7 @@ export function RecordDialog() {
           <h2 id="record-title">{grid ? (tab!.title || '결과') + ' · ' + (grid.isAdded(r) ? '새 행 ' + (r - grid.base.length + 1) : (r + 1) + '행') : ''}</h2>
           <small id="record-meta" className="muted">{grid ? (r + 1) + ' / ' + grid.rows() + (grid.deleted.has(r) ? ' · 삭제 예정' : '') + (changed ? ' · 저장하지 않은 변경 포함' : '') : ''}</small>
         </div>
-        <button data-close="record-dialog" type="button" aria-label="닫기" onClick={() => ref.current?.close()}>✕</button>
+        <IconButton label="닫기" data-close="record-dialog" onClick={() => ref.current?.close()}>✕</IconButton>
       </div>
       <div id="record-body" className="record-body" tabIndex={0}>
         {grid && (
@@ -56,7 +57,7 @@ export function RecordDialog() {
         )}
       </div>
       <div className="dialog-actions">
-        <button id="record-copy" type="button" className="quiet" onClick={copy}>이 레코드 복사 (TSV)</button>
+        <Button variant="quiet" id="record-copy" onClick={copy}>이 레코드 복사 (TSV)</Button>
         <button id="record-prev" type="button" disabled={!canPrev} onClick={() => show(r - 1)}>‹ 이전 행</button>
         <button id="record-next" type="button" disabled={!canNext} onClick={() => show(r + 1)}>다음 행 ›</button>
       </div>

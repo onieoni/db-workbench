@@ -9,6 +9,7 @@ import {importFileChosen} from '../../tools';
 import {SqlCompletion} from '../../sqlCompletion';
 import {refreshDetail} from '../../connections';
 import {activeResult, blocked, engineName, formatDate, get, hasScopes, NO_MODEL_HINT, noModel, notice, runBusy, savePreference, set, touchResults, useStore, type AppState, type ResultTab} from '../../store';
+import {Button, Badge, EmptyState} from '../ui';
 
 // Data 조회: result tabs above, the SQL editor below, conversation and request history on the right. The editor, the
 // result grid and the conversation panel are plain-script modules (dbworkbench/static), hosted on these elements;
@@ -211,7 +212,7 @@ function RequestHistory() {
   const providers = useStore(state => state.providers);
   const isBlocked = useStore(blocked);
   const busyKey = useStore(state => state.busyKey);
-  if (!entries.length) return <div id="request-history" inert={isBlocked}><div className="empty">{'SQL이나 자연어 요청을 실행하면\n여기에 기록됩니다.'}</div></div>;
+  if (!entries.length) return <div id="request-history" inert={isBlocked}><EmptyState>{'SQL이나 자연어 요청을 실행하면\n여기에 기록됩니다.'}</EmptyState></div>;
   return (
     <div id="request-history" inert={isBlocked}>
       {[...entries].reverse().map(e => {
@@ -229,10 +230,10 @@ function RequestHistory() {
             </button>
             {e.diagnostics !== undefined && e.diagnostics !== null && <Diagnostics value={e.diagnostics} />}
             {e.inputType === 'natural' && (
-              <button className="quiet" disabled={changed || busyKey === replayKey}
+              <Button variant="quiet" disabled={changed || busyKey === replayKey}
                 onClick={() => { if (!blocked(get())) performRequest(replayKey, 'replay', {requestId: e.id, input: e.input}); }}>
                 {busyKey === replayKey ? '처리 중…' : '당시 문맥으로 재실행'}
-              </button>
+              </Button>
             )}
             {changed && <small>연결 설정 변경됨 · 복사 후 대상을 확인하세요.</small>}
             {e.error && <p className="error">{e.error}</p>}
@@ -425,32 +426,32 @@ function useResultHeader() {
       </select>
     ),
     count: (
-      <button id="count-rows" className="quiet count-rows" type="button" title="필터를 포함한 전체 결과의 행 수 (COUNT)" onClick={countRows}
-        hidden={!whole || tab!.totalRows != null || !(result.truncated || result.offset)} disabled={busyKey === 'count-rows'}>{busyKey === 'count-rows' ? '처리 중…' : '전체 행 수'}</button>
+      <Button variant="quiet" className="count-rows" id="count-rows" title="필터를 포함한 전체 결과의 행 수 (COUNT)" onClick={countRows}
+        hidden={!whole || tab!.totalRows != null || !(result.truncated || result.offset)} disabled={busyKey === 'count-rows'}>{busyKey === 'count-rows' ? '처리 중…' : '전체 행 수'}</Button>
     ),
     title: <h2 id="result-title">{tab?.title || '조회 결과'}</h2>,
     exportButton: (
-      <button id="export-download" type="button" className="quiet export-download" title={saveLabel} aria-label={saveLabel} hidden={!response?.export} onClick={saveExport}>
+      <Button variant="quiet" className="export-download" id="export-download" title={saveLabel} aria-label={saveLabel} hidden={!response?.export} onClick={saveExport}>
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" />
         </svg>
-      </button>
+      </Button>
     ),
     meta: <small id="result-meta">{result ? resultMeta(tab!) : ''}</small>,
     continueButton: (
-      <button id="continue-result" className="quiet" hidden={continueHidden} onClick={() => {
+      <Button variant="quiet" id="continue-result" hidden={continueHidden} onClick={() => {
         if (blocked(get()) || !(currentView() || validExportTab(activeResult()))) return;
         const current = activeResult();
         editor.conversation.follow({contextRequestId: current?.response?.inputType === 'natural' ? current.requestId || null : null, viewContext: currentView(), resultTabId: validExportTab(current) ? current!.id : null});
-      }}>이 결과로 이어서 질문</button>
+      }}>이 결과로 이어서 질문</Button>
     ),
     refreshHidden: !(result && tab!.table),
     hint: <small id="result-edit-hint" className="result-edit-hint" hidden={!result} title={hint}>{hint}</small>,
     pager: (
       <div id="result-pager" className="result-pager" hidden={!pager}>
-        <button id="page-prev" className="quiet" type="button" disabled={!offset || busyKey === 'page-prev'} onClick={() => pageResult(-1)}>{busyKey === 'page-prev' ? '처리 중…' : '‹ 이전 500행'}</button>
+        <Button variant="quiet" id="page-prev" disabled={!offset || busyKey === 'page-prev'} onClick={() => pageResult(-1)}>{busyKey === 'page-prev' ? '처리 중…' : '‹ 이전 500행'}</Button>
         <small id="page-range" aria-live="polite">{pager ? (result.rowCount ? (offset + 1) + '–' + (offset + result.rowCount) + '행' : '더 이상 행이 없습니다') + (result.truncated ? ' · 다음 행 있음' : ' · 마지막') : ''}</small>
-        <button id="page-next" className="quiet" type="button" disabled={!result?.truncated || busyKey === 'page-next'} onClick={() => pageResult(1)}>{busyKey === 'page-next' ? '처리 중…' : '다음 500행 ›'}</button>
+        <Button variant="quiet" id="page-next" disabled={!result?.truncated || busyKey === 'page-next'} onClick={() => pageResult(1)}>{busyKey === 'page-next' ? '처리 중…' : '다음 500행 ›'}</Button>
       </div>
     ),
   };
@@ -476,13 +477,13 @@ function ResultFilter() {
       <input id="result-filter-input" key={(tab?.id || '') + ':' + (tab?.filter || '')} ref={input} type="text" autoComplete="off" spellCheck={false} maxLength={2000} disabled={isBlocked}
         defaultValue={tab?.filterDraft ?? tab?.filter ?? ''} onInput={event => { if (tab) tab.filterDraft = event.currentTarget.value; }}
         placeholder="결과 필터 조건 · 예: amount > 1000 AND customer LIKE '%김%' · Enter로 적용" />
-      <button id="result-filter-apply" className="quiet" type="submit" disabled={isBlocked}>적용</button>
-      <button id="result-filter-clear" className="quiet" type="button" disabled={isBlocked} onClick={() => {
+      <Button variant="quiet" id="result-filter-apply" type="submit" disabled={isBlocked}>적용</Button>
+      <Button variant="quiet" id="result-filter-clear" disabled={isBlocked} onClick={() => {
         if (!tab) return;
         input.current!.value = '';
         tab.filterDraft = null;
         if (tab.filter) requery(tab, {sort: tab.sort as {column: number; desc: boolean} | null, filter: null}, '필터를 지우고 다시 조회하는 중…');
-      }}>지우기</button>
+      }}>지우기</Button>
     </form>
   );
 }
@@ -501,7 +502,7 @@ function RequestFeedback() {
       <details id="generated-details" key={tab?.id} hidden={!generated}>
         <summary>실행 SQL 확인</summary>
         <pre id="generated-sql">{generated}</pre>
-        <button id="edit-generated" className="quiet" hidden={Boolean(response?.export)} onClick={() => loadEditor(generated)}>입력창으로 가져오기</button>
+        <Button variant="quiet" id="edit-generated" hidden={Boolean(response?.export)} onClick={() => loadEditor(generated)}>입력창으로 가져오기</Button>
       </details>
     </div>
   );
@@ -540,8 +541,8 @@ function MainContext() {
       <small id="main-context-label" title={localExport && useView ? '현재 INSERT 결과의 텍스트 표시만 로컬에서 처리할 수 있습니다.' : useView ? '현재 결과의 조회 SQL만 참조합니다. 결과 행과 이전 대화는 자동으로 보내지 않습니다.' : '선택한 DB의 스키마와 승인 지식은 계속 활용합니다.'}>
         {useView ? '현재 결과 기준 · ' + tab!.title : '새 질문 · 이전 대화와 결과 조건 없음'}
       </small>
-      <button id="main-new-question" type="button" className="quiet" hidden={!useView} disabled={isBlocked} onClick={startFreshQuestion}>새 질문</button>
-      <button id="main-use-result" type="button" className="quiet" hidden={!(view || localExport) || useView} disabled={isBlocked} onClick={useCurrentResult}>현재 결과 참조</button>
+      <Button variant="quiet" id="main-new-question" hidden={!useView} disabled={isBlocked} onClick={startFreshQuestion}>새 질문</Button>
+      <Button variant="quiet" id="main-use-result" hidden={!(view || localExport) || useView} disabled={isBlocked} onClick={useCurrentResult}>현재 결과 참조</Button>
     </div>
   );
 }
@@ -644,13 +645,13 @@ export function TabQuery() {
                 </div>
                 <ResultFilter />
                 {header.continueButton}
-                <button id="refresh-table" type="button" className="quiet" title="현재 탭 테이블 새로고침" aria-label="테이블 새로고침" hidden={header.refreshHidden} onClick={refreshTable}>
+                <Button variant="quiet" id="refresh-table" title="현재 탭 테이블 새로고침" aria-label="테이블 새로고침" hidden={header.refreshHidden} onClick={refreshTable}>
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M1 4v6h6" />
                     <path d="M23 20v-6h-6" />
                     <path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4-4.64 4.36A9 9 0 0 1 3.51 15" />
                   </svg>
-                </button>
+                </Button>
               </div>
               {header.hint}
               {/* Painted by paintResults(): the result grid owns this element's content. */}
@@ -662,7 +663,7 @@ export function TabQuery() {
           {" "}
           <div className="editor-bar">
             <div id="editor-splitter" className="editor-splitter" role="separator" aria-orientation="horizontal" aria-label="편집기 높이 조절" aria-valuemin={96} aria-valuemax={1200} tabIndex={0} title="드래그 또는 ↑ ↓ 키로 편집기 높이 조절 · 더블클릭: 편집기 줄이기 / 되돌리기" {...editorHeight.splitter}></div>
-            <button id="editor-collapse" type="button" className="quiet editor-collapse" title="편집기를 최소 높이로 줄여 결과를 크게 봅니다. 다시 누르면 되돌립니다." onClick={editorHeight.toggle}>{editorHeight.collapsed ? '편집기 펼치기' : '결과 크게'}</button>
+            <Button variant="quiet" className="editor-collapse" id="editor-collapse" title="편집기를 최소 높이로 줄여 결과를 크게 봅니다. 다시 누르면 되돌립니다." onClick={editorHeight.toggle}>{editorHeight.collapsed ? '편집기 펼치기' : '결과 크게'}</Button>
           </div>
           <div id="composer-home">
             <section id="query-composer" className="card request-card" aria-label="쿼리 입력">
@@ -698,31 +699,31 @@ export function TabQuery() {
                         </svg>
                         <select id="provider" aria-label="AI 제공자" value={provider} disabled={isBlocked} title={off ? NO_MODEL_HINT : ''} onChange={event => set({provider: event.target.value})}><ProviderOptions /></select>
                       </label>
-                      <button id="open-sql-file" className="quiet sql-file-button" type="button" title="SQL 파일을 새 편집기 탭으로 열기" aria-label="SQL 파일 열기" onClick={openSqlFile}>
+                      <Button variant="quiet" className="sql-file-button" id="open-sql-file" title="SQL 파일을 새 편집기 탭으로 열기" aria-label="SQL 파일 열기" onClick={openSqlFile}>
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                           <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
                           <path d="M14 3v5h5M9 14l2 2-2 2m4 0h3" />
                         </svg>
-                      </button>
-                      <button id="explain-request" className="quiet explain-button" type="button" title="입력한 조회 SQL의 실행 계획 보기 (EXPLAIN · 조회는 실행하지 않음)" disabled={!connection || isBlocked || !scoped} onClick={explainRequest}>{label('explain-request', '실행 계획')}</button>
-                      <button id="format-request" className="quiet explain-button" type="button" title="입력한 SQL 정렬 (⌘ / Ctrl + Shift + F) · 실행하지 않음" disabled={!connection || isBlocked} onClick={formatRequest}>정렬</button>
-                      <button id="save-sql" className="quiet sql-file-button" type="button" title="이 탭의 내용을 .sql 파일로 저장" aria-label="이 탭의 내용을 .sql 파일로 저장" disabled={isBlocked} onClick={saveSql}>
+                      </Button>
+                      <Button variant="quiet" className="explain-button" id="explain-request" title="입력한 조회 SQL의 실행 계획 보기 (EXPLAIN · 조회는 실행하지 않음)" disabled={!connection || isBlocked || !scoped} onClick={explainRequest}>{label('explain-request', '실행 계획')}</Button>
+                      <Button variant="quiet" className="explain-button" id="format-request" title="입력한 SQL 정렬 (⌘ / Ctrl + Shift + F) · 실행하지 않음" disabled={!connection || isBlocked} onClick={formatRequest}>정렬</Button>
+                      <Button variant="quiet" className="sql-file-button" id="save-sql" title="이 탭의 내용을 .sql 파일로 저장" aria-label="이 탭의 내용을 .sql 파일로 저장" disabled={isBlocked} onClick={saveSql}>
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                           <path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" />
                         </svg>
-                      </button>
+                      </Button>
                       <input id="import-file-input" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={event => importFileChosen(event.currentTarget)} />
                       <input id="sql-file-input" type="file" accept=".sql,text/plain,application/sql" hidden onChange={event => sqlFileChosen(event.currentTarget)} />
-                      <span id="write-status" className="badge">{connection ? connection.allowWrites ? '변경 허용 · 적용 전 확인' : '읽기 전용' : ''}</span>
+                      <Badge id="write-status">{connection ? connection.allowWrites ? '변경 허용 · 적용 전 확인' : '읽기 전용' : ''}</Badge>
                     </div>
-                    <button id="cancel-query" className="quiet cancel-query" type="button" title="실행 중인 DB 조회 취소" hidden={!busy || loading} disabled={cancelling}
-                      onClick={async () => { setCancelling(true); try { await cancelQuery(); } finally { setCancelling(false); } }}>조회 취소</button>
-                    <button id="run-script" className="quiet run-script" type="button" title="탭 전체를 스크립트로 실행 (⌥ / Alt + ⌘ / Ctrl + Enter)" onClick={runScript}>{label('run-script', '전체 실행')}</button>
-                    <button id="run-request" className="primary" type="submit" aria-label={busy ? '요청 처리 중' : '쿼리 실행'} aria-busy={busy} title="커서가 있는 문장 또는 선택한 부분 실행 (⌘ / Ctrl + Enter)" disabled={!connection || isBlocked || !scoped}>
+                    <Button variant="quiet" className="cancel-query" id="cancel-query" title="실행 중인 DB 조회 취소" hidden={!busy || loading} disabled={cancelling}
+                      onClick={async () => { setCancelling(true); try { await cancelQuery(); } finally { setCancelling(false); } }}>조회 취소</Button>
+                    <Button variant="quiet" className="run-script" id="run-script" title="탭 전체를 스크립트로 실행 (⌥ / Alt + ⌘ / Ctrl + Enter)" onClick={runScript}>{label('run-script', '전체 실행')}</Button>
+                    <Button variant="primary" id="run-request" type="submit" aria-label={busy ? '요청 처리 중' : '쿼리 실행'} aria-busy={busy} title="커서가 있는 문장 또는 선택한 부분 실행 (⌘ / Ctrl + Enter)" disabled={!connection || isBlocked || !scoped}>
                       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
                         <path d="M12 19V5m-6 6 6-6 6 6" />
                       </svg>
-                    </button>
+                    </Button>
                   </div>
                   {" "}
                 </div>
@@ -731,7 +732,7 @@ export function TabQuery() {
                   <small id="completion-status" className="completion-status">{completionStatus}</small>
                   <small id="editor-run-info" className="editor-run-info" aria-live="polite">
                     {runInfo?.text}
-                    {runInfo?.action && <>{' '}<button type="button" className="quiet editor-run-action" onClick={runInfo.action.run}>{runInfo.action.label}</button></>}
+                    {runInfo?.action && <>{' '}<Button variant="quiet" className="editor-run-action" onClick={runInfo.action.run}>{runInfo.action.label}</Button></>}
                   </small>
                   <small id="compose-shortcuts">⌘ / Ctrl + Enter 문장 실행 · ⌥ / Alt + ⌘ / Ctrl + Enter 전체 실행 · ⌘ / Ctrl + Shift + F 정렬</small>
                 </div>
@@ -760,8 +761,8 @@ export function TabQuery() {
             <div className="conversation-toolbar">
               <small id="conversation-context"></small>
               <div>
-                <button id="new-conversation" className="quiet" title="기록은 유지하고 아래에서 새 조회를 시작합니다.">새 조회</button>
-                <button id="undock-conversation" className="quiet" title="아래에서 새 조회 시작" aria-label="아래에서 새 조회 시작" hidden>↙</button>
+                <Button variant="quiet" id="new-conversation" title="기록은 유지하고 아래에서 새 조회를 시작합니다.">새 조회</Button>
+                <Button variant="quiet" id="undock-conversation" title="아래에서 새 조회 시작" aria-label="아래에서 새 조회 시작" hidden>↙</Button>
               </div>
             </div>
             <div id="conversation-messages" role="log" aria-label="AI 대화" aria-live="polite" aria-relevant="additions"></div>
@@ -769,7 +770,7 @@ export function TabQuery() {
           <section id="request-history-panel" className="request-history-panel" role="tabpanel" aria-labelledby="side-history-tab">
             <div className="card-heading">
               <h2>요청 히스토리</h2>
-              <button id="refresh-requests" className="quiet" disabled={refreshing} onClick={() => runBusy('refresh-requests', '히스토리를 가져오는 중…', async () => { await refreshDetail(); notice('히스토리를 갱신했습니다.'); })}>{refreshing ? '처리 중…' : '새로고침'}</button>
+              <Button variant="quiet" id="refresh-requests" disabled={refreshing} onClick={() => runBusy('refresh-requests', '히스토리를 가져오는 중…', async () => { await refreshDetail(); notice('히스토리를 갱신했습니다.'); })}>{refreshing ? '처리 중…' : '새로고침'}</Button>
             </div>
             <p className="panel-description">
               누르면 원문을 입력창에 불러옵니다.
@@ -793,7 +794,7 @@ export function TabQuery() {
                   <select id="side-provider" aria-label="대화 AI 제공자" value={provider} onChange={event => set({provider: event.target.value})}><ProviderOptions /></select>
                 </label>
                 <small>⌘ / Ctrl + Enter 전송</small>
-                <button id="run-conversation" className="primary" type="submit">{label('run-conversation', '보내기')}</button>
+                <Button variant="primary" id="run-conversation" type="submit">{label('run-conversation', '보내기')}</Button>
               </div>
             </form>
           </div>

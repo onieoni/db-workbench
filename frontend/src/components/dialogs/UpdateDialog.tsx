@@ -2,6 +2,7 @@ import {canUpdate, checkUpdates, native, requestUpdate} from '../../updates';
 import {set, useStore} from '../../store';
 import {useDialog} from '../../useDialog';
 import {Markdown} from '../Markdown';
+import {Button, IconButton} from '../ui';
 
 const LABELS = (release: {currentVersion?: string; latestVersion?: string; message?: string}): Record<string, string> => ({
   available: '새 버전 v' + release.latestVersion + '을 사용할 수 있습니다.',
@@ -21,7 +22,7 @@ export function UpdateDialog() {
     <dialog id="update-dialog" aria-labelledby="update-title" ref={ref} onClose={() => set(state => ({update: {...state.update, open: false}}))}>
       <div className="dialog-heading">
         <h2 id="update-title">앱 업데이트</h2>
-        <button id="close-update-dialog" type="button" aria-label="닫기" onClick={() => ref.current?.close()}>✕</button>
+        <IconButton label="닫기" id="close-update-dialog" onClick={() => ref.current?.close()}>✕</IconButton>
       </div>
       <p id="update-status" role="status">{status}</p>
       <div id="update-notes" className="update-notes" hidden={!release?.notes}>{release?.notes && <Markdown text={release.notes} />}</div>
@@ -33,7 +34,7 @@ export function UpdateDialog() {
       <p id="update-error" className="error" role="alert">{update.error}</p>
       <div className="dialog-actions">
         <button id="recheck-updates" type="button" disabled={busy} onClick={() => checkUpdates(true)}>다시 확인</button>
-        <button id="download-update" className="primary" type="button" disabled={busy || !canUpdate()} onClick={requestUpdate}>업데이트</button>
+        <Button variant="primary" id="download-update" disabled={busy || !canUpdate()} onClick={requestUpdate}>업데이트</Button>
       </div>
     </dialog>
   );
