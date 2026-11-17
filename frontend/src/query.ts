@@ -16,7 +16,7 @@ const message = (error: unknown) => (error as Error).message;
 export const switchToQuery = () => set({tab: 'query'});
 
 // A connection became the query target: its editor tabs, its latest result tab, no old progress.
-screenHooks.opened = detail => {
+screenHooks.opened.push(detail => {
   clearProgress();
   editor.sheets.load(detail.connection.id, detail.worksheets);
   const c = detail.connection;
@@ -27,7 +27,7 @@ screenHooks.opened = detail => {
     }
   }
   set(state => ({selectedTable: null, inputChoice: false, activeResultId: [...state.resultTabs].reverse().find(t => t.connectionId === c.id)?.id || null}));
-};
+});
 screenHooks.revised = () => invalidateGridEdits();
 screenHooks.mayClose = () => get().resultTabs.every(tab => tab.connectionId !== get().active || discardGridPrompt(tab));
 screenHooks.closed = () => {

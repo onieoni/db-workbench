@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react';
 import {openConnectionForm} from '../connections';
-import {blocked, engineName, useStore} from '../store';
+import {analysisOf, deferAnalysis, reviewAnalysis} from '../analysis';
+import {blocked, engineName, NO_MODEL_HINT, noModel, useStore} from '../store';
 import {TabAnalysis} from './tabs/TabAnalysis';
 import {TabHistory} from './tabs/TabHistory';
 import {TabKnowledge} from './tabs/TabKnowledge';
@@ -17,6 +18,26 @@ function Notice() {
     return () => clearTimeout(timer);
   }, [notice]);
   return <div id="notice" role="status" hidden={!notice} className={[notice?.error ? 'error' : '', faded ? 'faded' : ''].join(' ').trim() || undefined}>{notice?.text}</div>;
+}
+
+// Asks once per connection to analyse its structure; ✕ defers it to the explorer's 자동 분석.
+function AnalysisGuidance() {
+  const analysis = useStore(state => analysisOf(state.detail));
+  const isBlocked = useStore(blocked);
+  const off = useStore(noModel);
+  const deferring = useStore(state => state.busyKey === 'defer-analysis');
+  const guidance = analysis.guidance;
+  const text = !guidance?.needsScopes && analysis.scopes.some(s => s.needsQualityUpdate) ? '기존 문서의 관계·조회 범위·예외 항목을 보완하려면 재분석하세요. 기존 문서와 승인한 기억은 유지됩니다.'
+    : guidance?.needsScopes ? '먼저 사용할 DB·스키마 범위를 선택하세요. 선택한 범위의 구조만 분석합니다.'
+    : '선택한 AI로 테이블·컬럼·관계 후보를 분석하고, 업무 의미가 모호하면 질문을 정리합니다. 실제 데이터 행은 전송하지 않습니다. 아래에서 범위를 확인한 뒤 자동 분석을 시작하세요.';
+  return (
+    <section id="analysis-guidance" className="analysis-hint" aria-label="DB 구조 분석 안내" hidden={!guidance?.show}>
+      <strong>이 DB의 구조를 함께 정리할까요?</strong>
+      <small id="analysis-guidance-text">{text}</small>
+      <button id="review-analysis" type="button" className="quiet" disabled={isBlocked || off} title={off ? NO_MODEL_HINT : ''} onClick={reviewAnalysis}>{guidance?.needsScopes ? 'DB·스키마 선택' : '분석 범위 선택'}</button>
+      <button id="defer-analysis" className="quiet" type="button" title="나중에 (탐색기의 자동 분석에서 다시 시작)" aria-label="분석 안내 닫기" disabled={isBlocked} onClick={deferAnalysis}>{deferring ? '처리 중…' : '✕'}</button>
+    </section>
+  );
 }
 
 const ENVIRONMENTS: Record<string, string> = {development: '개발', staging: '스테이징', production: '운영'};
@@ -75,12 +96,7 @@ export function MainArea() {
       </section>
       {" "}
       <section id="workspace" hidden={!open} aria-busy={isBlocked} inert={loading}>
-        <section id="analysis-guidance" className="analysis-hint" aria-label="DB 구조 분석 안내" hidden>
-          <strong>이 DB의 구조를 함께 정리할까요?</strong>
-          <small id="analysis-guidance-text"></small>
-          <button id="review-analysis" type="button" className="quiet">분석 범위 선택</button>
-          <button id="defer-analysis" className="quiet" type="button" title="나중에 (탐색기의 자동 분석에서 다시 시작)" aria-label="분석 안내 닫기">✕</button>
-        </section>
+        <AnalysisGuidance />
         {" "}
         <TabQuery />
         {" "}

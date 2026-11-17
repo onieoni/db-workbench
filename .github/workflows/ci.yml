@@ -71,6 +71,11 @@ jobs:
           DB_WORKBENCH_UI=react node tests/browser_conversation_focus.cjs
           DB_WORKBENCH_UI=react node tests/browser_progress.cjs
           DB_WORKBENCH_UI=react node tests/browser_lookup.cjs
+          DB_WORKBENCH_UI=react node tests/browser_analysis_guidance.cjs
+          DB_WORKBENCH_UI=react node tests/browser_schema_analysis.cjs
+          DB_WORKBENCH_UI=react node tests/browser_no_model.cjs
+          DB_WORKBENCH_UI=react node tests/browser_memory.cjs
+          DB_WORKBENCH_UI=react node tests/browser_memory_review.cjs
           node tests/browser_workspace.cjs
           node tests/browser_cell_edit.cjs
           node tests/browser_cell_inline.cjs

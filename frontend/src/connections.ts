@@ -9,9 +9,10 @@ export const route = (suffix = '') => path(get().active!, suffix);
 // Each selection gets a number; an answer for an older selection is dropped.
 let selectionVersion = 0;
 
-// The query screen (query.ts) prepares for a newly opened connection and may stop a disconnect (unsaved cell edits).
+// Screens prepare for a newly opened connection (each adds a listener); the query screen (query.ts) may stop a
+// disconnect (unsaved cell edits).
 export const screenHooks = {
-  opened: (_detail: Detail) => {},
+  opened: [] as ((detail: Detail) => void)[],
   // The connection's settings changed (new revision): cell edits of its results are no longer valid.
   revised: () => {},
   mayClose: () => true,
@@ -39,7 +40,7 @@ export async function selectConnection(id: string) {
     if (version !== selectionVersion) return;
     set({active: id});
     setDetail(detail);
-    screenHooks.opened(detail);
+    for (const opened of screenHooks.opened) opened(detail);
     notice('');
     if (hasScopes(get()) && !detail.schema?.collectedAt) {
       notice('자동완성을 위해 테이블·컬럼 정보를 수집하는 중…');

@@ -4,15 +4,14 @@ import {ResultGrid, type GridOptions} from '../../legacy';
 import {activateResultTab, cancelQuery, countRows, currentView, discardGridPrompt, downloadAll, downloadResult, editor, explainRequest, filterByValue, formatRequest,
   loadEditor, openSqlFile, pageResult, performRequest, previewGrid, referenceItems, refreshTable, removeResultTab, requery, runScript, saveExport, saveSql, sortable, sortResult, sqlFileChosen,
   startFreshQuestion, submitRequest, useCurrentResult, validExportTab} from '../../query';
+import {attachMemory, paintThreads, renderMemoryRequests, updateMemory} from '../../knowledge';
 import {SqlCompletion} from '../../sqlCompletion';
 import {refreshDetail} from '../../connections';
-import {activeResult, blocked, engineName, formatDate, get, hasScopes, noModel, notice, runBusy, savePreference, set, touchResults, useStore, type AppState, type ResultTab} from '../../store';
+import {activeResult, blocked, engineName, formatDate, get, hasScopes, NO_MODEL_HINT, noModel, notice, runBusy, savePreference, set, touchResults, useStore, type AppState, type ResultTab} from '../../store';
 
 // Data 조회: result tabs above, the SQL editor below, conversation and request history on the right. The editor, the
 // result grid and the conversation panel are the current page's modules, hosted on these elements (plan step 5);
 // React renders the rest. The markup stays structurally fixed because those modules own parts of it.
-
-const NO_MODEL_HINT = 'AI 모델이 연결되지 않았습니다. SQL은 그대로 실행되고, 자연어 요청·자동 분석·대화는 Codex CLI 또는 Claude Code CLI를 설치하고 로그인한 뒤 사용할 수 있습니다.';
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -276,6 +275,7 @@ function useHostedModules() {
       },
       onNew: startFreshQuestion,
     });
+    attachMemory();
     syncCompletion(get());
     paintResults(get());
     // The browser tests reach these by name, as on the previous page where they were globals (test seam only).
@@ -290,7 +290,10 @@ function useHostedModules() {
       const detail = state.detail, before = prev.detail;
       if (detail?.connection !== before?.connection || detail?.schema !== before?.schema || detail?.dialect !== before?.dialect) syncCompletion(state);
       if (detail !== before || state.resultTabs !== prev.resultTabs || state.activeResultId !== prev.activeResultId) {
+        updateMemory();
         editor.conversation.update(detail, state.resultTabs, activeResult(state));
+        renderMemoryRequests();
+        paintThreads();
         // Switching to another result drops "새 질문".
         const tab = activeResult(state), key = tab && (currentView() || validExportTab(tab)) ? tab.id + ':' + tab.connectionRevision : null;
         if (key !== resultKey) { resultKey = key; if (state.mainFresh) set({mainFresh: false}); }

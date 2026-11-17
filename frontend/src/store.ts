@@ -171,7 +171,23 @@ export interface AppState {
   record: {tab: ResultTab; r: number} | null;
   // The write preview window (server preview with its one-use approval token). `armed` is false while applying.
   preview: Preview | null;
+  analysisView: AnalysisView;
 }
+
+// Screen state of the analysis tab: scopes to analyse, the open document or diagram, the open conversation thread and
+// interview table.
+export interface AnalysisView {
+  scopes: string[];
+  view: 'doc' | 'er';
+  document: {title: string; body: string} | null;
+  thread: string | null;
+  openTable: string | null;
+  showDone: boolean;
+}
+
+export const initialView = (detail: Detail | null): AnalysisView => ({
+  scopes: detail?.connection.allowedSchemas || [], view: 'doc', document: null, thread: null, openTable: null, showDone: false,
+});
 
 // A cell edit being reviewed: from the result grid (`grid`), or a single cell with its before/after values.
 export interface PreviewCell {
@@ -237,6 +253,7 @@ export const useStore = create<AppState>(() => ({
   tableProperties: null,
   record: null,
   preview: null,
+  analysisView: initialView(null),
 }));
 
 export const set = useStore.setState;
@@ -300,6 +317,8 @@ export function setExplorerCollapsed(explorerCollapsed: boolean) {
   set({explorerCollapsed});
   savePreference({explorerCollapsed}, '화면 설정을 저장하지 못했습니다');
 }
+
+export const NO_MODEL_HINT = 'AI 모델이 연결되지 않았습니다. SQL은 그대로 실행되고, 자연어 요청·자동 분석·대화는 Codex CLI 또는 Claude Code CLI를 설치하고 로그인한 뒤 사용할 수 있습니다.';
 
 // With no model installed the app runs in "SQL only" mode.
 export const noModel = (state: AppState) => !state.providerCatalog.some(provider => provider.available);

@@ -1,11 +1,14 @@
+import {analysisOf} from '../analysis';
 import {set, useStore, type Tab} from '../store';
 
 // Left menu: the icon buttons switch the work screen; 설정 sits at the bottom.
 export function AppRail() {
   const current = useStore(state => state.tab);
+  const running = useStore(state => analysisOf(state.detail).job.state === 'running');
   const screen = (tab: Tab) => ({
     'data-tab': tab,
-    className: tab === current ? 'active' : undefined,
+    // The analysis button marks a running analysis.
+    className: [tab === current ? 'active' : '', tab === 'analysis' && running ? 'running' : ''].filter(Boolean).join(' ') || undefined,
     'aria-current': tab === current ? 'page' as const : undefined,
     onClick: () => set({tab}),
   });

@@ -1,8 +1,9 @@
 import {useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode} from 'react';
 import {connectionAction, copyText, loadExplorer, openConnectionForm, openScopes, discoverScopes, reorderConnections, selectConnection, showDdl, type ConnectionAction} from '../connections';
+import {analysisOf, openAnalysisDocument, openInterview} from '../analysis';
 import {browseExplorerTable, countTableRows, fillTableSql} from '../query';
 import {SqlCompletion} from '../sqlCompletion';
-import {blocked, engineName, get, set, useStore, type Connection, type MenuItem, type Schema, type Table} from '../store';
+import {blocked, engineName, get, set, useStore, type Connection, type Detail, type MenuItem, type Schema, type Table} from '../store';
 
 // Explorer: two fixed groups (Kubernetes first), each connection a tree of DB/schema → Tables → table → columns,
 // keys and indexes. Expanding a connection makes it the query target; folding never switches.
@@ -110,6 +111,8 @@ function PartLine({text, detail, title}: {text: string; detail?: string; title?:
 // A table opens into folders like a DB tool: columns (open by default), keys and indexes.
 function TableParts({connection, table}: {connection: Connection; table: Table}) {
   const info = SqlCompletion.tableInfo(table, []), pk = table.primaryKey || [];
+  const detail = useStore(state => state.active === connection.id ? state.detail : null);
+  const busyKey = useStore(state => state.busyKey);
   const id = table.schema + '.' + table.name;
   const folder = (label: string, part: string, items: ReactNode[], open = false) => (
     <Branch connectionId={connection.id} branchKey={'table-' + part + ':' + id} kind="table-part-branch" label={label} count={items.length} defaultOpen={open}>{items}</Branch>
@@ -130,8 +133,31 @@ function TableParts({connection, table}: {connection: Connection; table: Table})
           detail={index.columns.join(', ') || (index.unique ? 'UNIQUE' : '')}
           title={index.name + (index.primary ? ' · 기본키' : index.unique ? ' · 고유' : '') + ' · ' + (index.definition || index.columns.join(', '))} />
       )))}
+      {detail && <AiNotes detail={detail} table={table} busyKey={busyKey} folder={folder} />}
     </>
   );
+}
+
+// For the query target: the table's analysis summary, approved DB memories and the AI questions with their answers.
+function AiNotes({detail, table, busyKey, folder}: {detail: Detail; table: Table; busyKey: string | null; folder: (label: string, part: string, items: ReactNode[]) => ReactNode}) {
+  const analysis = analysisOf(detail), same = (x: {schema: string; name: string}) => x.schema === table.schema && x.name === table.name;
+  const note = (key: string, label: string, text: string, extra: string, title: string, onClick?: () => void) => {
+    const content = <><small>{label}</small><span>{text}</span>{extra && <span className="ai-note-extra">{extra}</span>}</>;
+    return onClick ? <button key={key} type="button" className="ai-note" title={title} onClick={onClick}>{busyKey === key ? '처리 중…' : content}</button>
+      : <div key={key} className="ai-note" title={title}>{content}</div>;
+  };
+  const notes: ReactNode[] = [];
+  const file = analysis.scopes.find(x => x.name === table.schema && !x.stale)?.files.find(f => f.table === table.name);
+  if (file) notes.push(note('document:' + file.id, '✦ AI 요약', file.summary || '분석 문서 보기', '', '클릭: 분석 문서 열기', () => openAnalysisDocument(file, 'document:' + file.id)));
+  for (const m of ((detail.memory as {memories?: {id: string; title: string; disabled?: boolean; needsReview?: boolean; tables?: {schema: string; name: string}[]}[]})?.memories || [])) {
+    if (!m.disabled && !m.needsReview && (m.tables || []).some(same)) notes.push(note('memory:' + m.id, '✔ 승인한 기억', m.title, '', '승인한 DB 기억 · 다음 조회에 사용합니다'));
+  }
+  for (const q of analysis.interviews || []) {
+    if (q.scope !== table.schema || q.table !== table.name || q.skipped) continue;
+    notes.push(note('interview:' + q.id, q.answered ? '✎ 답변함 · 기억 승인 전' : '? 확인 필요', q.question, q.answered ? '답: ' + q.answers[q.answers.length - 1] : '',
+      q.question + (q.answered ? '\n답: ' + q.answers.join('\n답: ') : '') + '\n클릭: 확인 대화 열기', () => openInterview(q, 'interview:' + q.id)));
+  }
+  return notes.length ? <>{folder('AI 분석', 'ai', notes)}</> : null;
 }
 
 function TableEntry({connection, table, schema}: {connection: Connection; table: Table; schema: Schema}) {
