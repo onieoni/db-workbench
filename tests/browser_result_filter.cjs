@@ -24,7 +24,10 @@ for(const bad of ['id = 1) UNION SELECT 1','id IN (SELECT id FROM secret.t)']){a
 await submit("SELECT id, amount / 1000 AS k, NULL AS nil FROM main.orders WHERE id < 5");
 await page.locator('td[data-row="0"][data-column="nil"]').click({button:'right'});await page.getByRole('menuitem',{name:'NULL 아닌 행만 보기'}).waitFor();await page.keyboard.press('Escape');
 await filterWith('k >= 3');assert.deepEqual(await ids(),['3','4']);
-assert.match(await page.evaluate(()=>currentView().sql),/dbw_filtered.*k >= 3/,'follow-up questions use the filtered read');
+// Follow-up questions refer to the filtered read (the request's viewContext); the request is stopped before any AI call.
+const followUp=new Promise(resolve=>require('./route_once.cjs')(page,'**/execute',route=>{resolve(route.request().postDataJSON());route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:'테스트에서 중단'})});}));
+await page.fill('#request-input','이 결과에서 k가 가장 큰 행은?');await page.click('#run-request');
+assert.match((await followUp).viewContext.sql,/dbw_filtered.*k >= 3/,'follow-up questions use the filtered read');await idle();
 // A fresh run starts unfiltered.
 await submit('SELECT * FROM main.orders WHERE id < 3');assert.equal(await page.inputValue('#result-filter-input'),'');assert.equal(await page.locator('#result-filter').evaluate(e=>e.classList.contains('active')),false);
 assert.deepEqual(errors,[]);

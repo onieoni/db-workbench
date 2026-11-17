@@ -53,7 +53,7 @@ export interface Conversation {
 export interface GridOptions {
   sort: ((column: number) => void) | null;
   filterValue: ((column: number, value: unknown, exclude: boolean) => void) | null;
-  references: ((row: unknown[]) => unknown[]) | null;
+  references: ((row: unknown[]) => [string, () => void][]) | null;
   record: ((row: number) => void) | null;
   canEdit: () => boolean;
   blocked: () => boolean;
@@ -72,7 +72,12 @@ declare global {
     // Set on the result container by the result grid.
     gridUpdate?: (() => void) | null;
     gridFinish?: (() => void) | null;
+    gridSelect?: (row: number, column: number) => void;
   }
 }
 
-export const ResultGrid = resultGrid as {render(root: HTMLElement, result: unknown, tab: ResultTab, options: GridOptions): void};
+export const ResultGrid = resultGrid as {
+  render(root: HTMLElement, result: unknown, tab: ResultTab, options: GridOptions): void;
+  exportBlob(format: string, columns: string[], rows: unknown[][]): Blob;
+  formatTSV(rows: unknown[][]): string;
+};

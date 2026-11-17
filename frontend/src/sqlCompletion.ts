@@ -9,8 +9,8 @@ type Pairs = [string, string][];
 export interface TableInfo {
   columns: {position: number; name: string; type: string; nullable: boolean; default?: string | null; primaryKey: boolean; generated?: boolean; collation?: string}[];
   indexes: {name: string; primary?: boolean; unique?: boolean; definition?: string; columns: string[]}[];
-  foreignKeys: {target: string; pairs: Pairs}[];
-  referencedBy: {source: string; pairs: Pairs}[];
+  foreignKeys: {target: string; schema: string; table: string; pairs: Pairs}[];
+  referencedBy: {source: string; schema: string; table: string; pairs: Pairs}[];
 }
 
 export interface TableSql {
@@ -35,4 +35,6 @@ export const SqlCompletion = shared as {
   buildIndex(input: {connection: unknown; schema: unknown; dialectProfile: unknown}): {keywords: string[]};
   statementAt(engine: string, text: string, start: number, end: number): Statement | null;
   statementRanges(engine: string, text: string): {from: number; to: number}[];
+  quoteIdent(engine: string, name: string): string;
+  sqlString(engine: string, value: unknown): string;
 };

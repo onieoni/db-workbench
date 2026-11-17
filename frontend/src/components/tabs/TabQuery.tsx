@@ -1,8 +1,9 @@
 import {useEffect, useRef, useState, type KeyboardEvent} from 'react';
 import {api} from '../../api';
 import {ResultGrid, type GridOptions} from '../../legacy';
-import {activateResultTab, cancelQuery, currentView, discardGridPrompt, editor, explainRequest, formatRequest, loadEditor, openSqlFile, pageResult,
-  refreshTable, removeResultTab, runScript, saveExport, saveSql, sqlFileChosen, startFreshQuestion, submitRequest, useCurrentResult, validExportTab} from '../../query';
+import {activateResultTab, cancelQuery, countRows, currentView, discardGridPrompt, downloadAll, downloadResult, editor, explainRequest, filterByValue, formatRequest,
+  loadEditor, openSqlFile, pageResult, referenceItems, refreshTable, removeResultTab, requery, runScript, saveExport, saveSql, sortable, sortResult, sqlFileChosen,
+  startFreshQuestion, submitRequest, useCurrentResult, validExportTab} from '../../query';
 import {SqlCompletion} from '../../sqlCompletion';
 import {activeResult, blocked, engineName, get, hasScopes, noModel, notice, set, useStore, type AppState, type ResultTab} from '../../store';
 
@@ -14,14 +15,17 @@ const NO_MODEL_HINT = 'AI 모델이 연결되지 않았습니다. SQL은 그대�
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-// Cell edits, sort, filter, record view and FK navigation join in later steps of plan step 5.
-const gridOptions = (): GridOptions => ({
-  sort: null, filterValue: null, references: null, record: null,
+// Cell edits join in plan step 5c.
+const gridOptions = (tab: ResultTab, data: {explain?: boolean; source?: unknown}): GridOptions => ({
+  sort: sortable(tab) ? column => sortResult(tab, column) : null,
+  filterValue: sortable(tab) && !data.explain ? (column, value, exclude) => filterByValue(tab, column, value, exclude) : null,
+  references: data.source ? row => referenceItems(tab, row) : null,
+  record: r => set({record: {tab, r}}),
   canEdit: () => false, blocked: () => blocked(get()), notice, preview: () => {},
 });
 
-function renderTable(target: HTMLElement, data: {columns?: (string | {name: string})[]; rows?: unknown[][]; rowCount?: number; edit?: {values?: string[][]}}, tab: ResultTab) {
-  if (data.rows?.length) { ResultGrid.render(target, data, tab, gridOptions()); return; }
+function renderTable(target: HTMLElement, data: {columns?: (string | {name: string})[]; rows?: unknown[][]; rowCount?: number; explain?: boolean; source?: unknown}, tab: ResultTab) {
+  if (data.rows?.length) { ResultGrid.render(target, data, tab, gridOptions(tab, data)); return; }
   const make = (tag: string, text?: string, className?: string) => {
     const element = document.createElement(tag);
     if (text !== undefined) element.textContent = text;
@@ -197,7 +201,27 @@ function useResultHeader() {
   const pager = Boolean(result && !response.export && tab!.sql && (offset || result.truncated));
   const continueHidden = !tab?.response?.result || tab.response.explain || !connection || tab.connectionId !== connection.id || tab.connectionRevision !== connection.revision;
   const hint = result ? editHint(tab!, Boolean(connection?.allowWrites)) : '';
+  const whole = Boolean(result && sortable(tab) && !response.explain);
   return {
+    download: (
+      <select id="result-download" className="result-download" aria-label="결과 다운로드" title="현재 결과 탭의 행을 파일로 저장" hidden={!result?.columns?.length} value=""
+        onChange={event => { const format = event.target.value; if (format.startsWith('all-')) downloadAll(format.slice(4)); else if (format) downloadResult(format); }}>
+        <option value="">다운로드…</option>
+        <optgroup label="불러온 행">
+          <option value="csv">CSV</option>
+          <option value="xlsx">Excel (XLSX)</option>
+          <option value="json">JSON</option>
+        </optgroup>
+        <optgroup id="download-all" label="전체 결과 (모든 행)" hidden={!whole}>
+          <option value="all-csv" disabled={!whole}>전체 CSV</option>
+          <option value="all-json" disabled={!whole}>전체 JSON</option>
+        </optgroup>
+      </select>
+    ),
+    count: (
+      <button id="count-rows" className="quiet count-rows" type="button" title="필터를 포함한 전체 결과의 행 수 (COUNT)" onClick={countRows}
+        hidden={!whole || tab!.totalRows != null || !(result.truncated || result.offset)} disabled={busyKey === 'count-rows'}>{busyKey === 'count-rows' ? '처리 중…' : '전체 행 수'}</button>
+    ),
     title: <h2 id="result-title">{tab?.title || '조회 결과'}</h2>,
     exportButton: (
       <button id="export-download" type="button" className="quiet export-download" title={saveLabel} aria-label={saveLabel} hidden={!response?.export} onClick={saveExport}>
@@ -224,6 +248,37 @@ function useResultHeader() {
       </div>
     ),
   };
+}
+
+// WHERE condition on the tab's own SQL. What is typed stays with the tab until applied.
+function ResultFilter() {
+  useStore(state => state.resultTabs);
+  const tab = useStore(state => activeResult(state));
+  const isBlocked = useStore(blocked);
+  const input = useRef<HTMLInputElement>(null);
+  const shown = Boolean(tab?.status === 'success' && tab.response.result && sortable(tab) && !tab.response.explain);
+  return (
+    <form id="result-filter" className={'result-filter' + (tab?.filter ? ' active' : '')} hidden={!shown} onSubmit={event => {
+      event.preventDefault();
+      if (!tab) return;
+      const text = input.current!.value.trim();
+      if (!text && !tab.filter) { notice('필터 조건을 입력하세요.', true); return; }
+      requery(tab, {sort: tab.sort as {column: number; desc: boolean} | null, filter: text || null}, text ? '필터를 적용하여 다시 조회하는 중…' : '필터를 지우고 다시 조회하는 중…');
+    }}>
+      <label htmlFor="result-filter-input">WHERE</label>
+      {/* A new tab or filter starts from the tab's draft or applied condition. */}
+      <input id="result-filter-input" key={(tab?.id || '') + ':' + (tab?.filter || '')} ref={input} type="text" autoComplete="off" spellCheck={false} maxLength={2000} disabled={isBlocked}
+        defaultValue={tab?.filterDraft ?? tab?.filter ?? ''} onInput={event => { if (tab) tab.filterDraft = event.currentTarget.value; }}
+        placeholder="결과 필터 조건 · 예: amount > 1000 AND customer LIKE '%김%' · Enter로 적용" />
+      <button id="result-filter-apply" className="quiet" type="submit" disabled={isBlocked}>적용</button>
+      <button id="result-filter-clear" className="quiet" type="button" disabled={isBlocked} onClick={() => {
+        if (!tab) return;
+        input.current!.value = '';
+        tab.filterDraft = null;
+        if (tab.filter) requery(tab, {sort: tab.sort as {column: number; desc: boolean} | null, filter: null}, '필터를 지우고 다시 조회하는 중…');
+      }}>지우기</button>
+    </form>
+  );
 }
 
 function RequestFeedback() {
@@ -366,28 +421,12 @@ export function TabQuery() {
                   <div className="result-title-row">
                     {header.title}
                     {header.exportButton}
-                    <select id="result-download" className="result-download" aria-label="결과 다운로드" title="현재 결과 탭의 행을 파일로 저장" hidden>
-                      <option value="">다운로드…</option>
-                      <optgroup label="불러온 행">
-                        <option value="csv">CSV</option>
-                        <option value="xlsx">Excel (XLSX)</option>
-                        <option value="json">JSON</option>
-                      </optgroup>
-                      <optgroup id="download-all" label="전체 결과 (모든 행)">
-                        <option value="all-csv">전체 CSV</option>
-                        <option value="all-json">전체 JSON</option>
-                      </optgroup>
-                    </select>
+                    {header.download}
                   </div>
                   {header.meta}
-                  <button id="count-rows" className="quiet count-rows" type="button" title="필터를 포함한 전체 결과의 행 수 (COUNT)" hidden>전체 행 수</button>
+                  {header.count}
                 </div>
-                <form id="result-filter" className="result-filter" hidden>
-                  <label htmlFor="result-filter-input">WHERE</label>
-                  <input id="result-filter-input" type="text" autoComplete="off" spellCheck={false} maxLength={2000} disabled={isBlocked} placeholder="결과 필터 조건 · 예: amount > 1000 AND customer LIKE '%김%' · Enter로 적용" />
-                  <button id="result-filter-apply" className="quiet" type="submit" disabled={isBlocked}>적용</button>
-                  <button id="result-filter-clear" className="quiet" type="button" disabled={isBlocked}>지우기</button>
-                </form>
+                <ResultFilter />
                 {header.continueButton}
                 <button id="refresh-table" type="button" className="quiet" title="현재 탭 테이블 새로고침" aria-label="테이블 새로고침" hidden={header.refreshHidden} onClick={refreshTable}>
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

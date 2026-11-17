@@ -1,7 +1,7 @@
 import {flushSync} from 'react-dom';
 import {api, type ApiError} from './api';
 import {refreshDetail, route, screenHooks, selectConnection, useTableConnection} from './connections';
-import type {Completion, Conversation, Highlight, Sheets} from './legacy';
+import {ResultGrid, type Completion, type Conversation, type Highlight, type Sheets} from './legacy';
 import {SqlCompletion, type Statement} from './sqlCompletion';
 import {activeResult, blocked, get, hasScopes, notice, runBusy, set, touchResults, type ResultTab, type Table} from './store';
 
@@ -145,6 +145,142 @@ function showScriptResults(response: Response, label: string, prefix = 'SQL') {
   touchResults();
 }
 
+// ---- Result tools
+
+// Sort, filter, counting and full downloads re-run the tab's own SQL.
+export const sortable = (tab: ResultTab | undefined) => Boolean(tab?.response && !tab.response.export && (tab.response.pageSql || tab.sql));
+const tabQuery = (tab: ResultTab) => ({sql: tab.response.pageSql || tab.sql, ...(tab.filter ? {filter: tab.filter} : {})});
+type Sort = {column: number; desc: boolean} | null;
+
+function sameTarget(tab: ResultTab, action: string) {
+  const state = get();
+  if (tab.connectionId === state.active && tab.connectionRevision === state.detail?.connection.revision) return true;
+  notice('연결이 바뀌어 ' + action + ' 수 없습니다. 다시 실행하세요.', true);
+  return false;
+}
+
+// Sort and filter re-run the tab's SQL from the first page; the server validates both again.
+export function requery(tab: ResultTab, {sort, filter}: {sort: Sort; filter: string | null}, text: string) {
+  if (blocked(get()) || !sortable(tab) || !sameTarget(tab, '다시 조회할') || !discardGridPrompt(tab)) return;
+  return runBusy('requery', text, async () => {
+    const page = await api<Response>(route('/query'), {sql: tab.response.pageSql || tab.sql, offset: 0, ...(sort ? {sort} : {}), ...(filter ? {filter} : {})});
+    if (!tab.response) return;
+    if ((filter || null) !== tab.filter) tab.totalRows = null;
+    tab.sort = sort;
+    tab.filter = filter || null;
+    tab.filterDraft = null;
+    tab.response.result = page;
+    delete tab.grid;
+    touchResults();
+    if (activeResult() === tab) document.getElementById('results')!.scrollTop = 0;
+    notice(filter ? '필터를 적용했습니다: ' + page.rowCount + (page.truncated ? '행 이상' : '행') : '');
+  });
+}
+
+// Header sort re-runs the tab's SQL with ORDER BY <result column position>; the third click restores the SQL's own order.
+export function sortResult(tab: ResultTab, column: number) {
+  const current = tab.sort as Sort;
+  const next = current?.column !== column ? {column, desc: false} : current.desc ? null : {column, desc: true};
+  return requery(tab, {sort: next, filter: tab.filter || null}, '정렬하여 다시 조회하는 중…');
+}
+
+const columnName = (column: string | {name: string}) => typeof column === 'string' ? column : column.name;
+
+// "이 값으로 필터" / "이 값 제외" from a cell, added to the tab's filter.
+export function filterByValue(tab: ResultTab, column: number, value: unknown, exclude: boolean) {
+  const engine = get().detail!.connection.engine, name = SqlCompletion.quoteIdent(engine, columnName(tab.response.result.columns[column]));
+  const condition = value === null ? name + (exclude ? ' IS NOT NULL' : ' IS NULL') : name + (exclude ? ' <> ' : ' = ') + SqlCompletion.sqlString(engine, value);
+  const old = tab.filter;
+  return requery(tab, {sort: tab.sort as Sort, filter: old ? (/\bor\b/i.test(old) ? '(' + old + ')' : old) + ' AND ' + condition : condition}, '필터를 적용하여 다시 조회하는 중…');
+}
+
+// A new SQL tab, run like a typed statement.
+function openSqlTab(sql: string) {
+  const state = get();
+  if (blocked(state)) return;
+  return performRequest('run-request', 'execute', {input: sql, provider: state.provider, inputType: 'sql', connectionRevision: state.detail!.connection.revision, contextRequestId: null, viewContext: null});
+}
+
+// FK navigation from a plain single-table result row (server-detected `source`): opens the referenced rows, or the
+// rows referencing this one, as a normal validated SQL request in a new tab. Values are the row as read from the DB.
+export function referenceItems(tab: ResultTab, row: unknown[]): [string, () => void][] {
+  const state = get(), data = tab.response.result, tables = state.detail?.schema?.tables || [];
+  const table = tables.find(t => t.schema === data.source.schema && t.name === data.source.table);
+  if (!table || tab.connectionId !== state.active) return [];
+  const engine = state.detail!.connection.engine, q = (name: string) => SqlCompletion.quoteIdent(engine, name);
+  const names: string[] = data.columns.map(columnName), info = SqlCompletion.tableInfo(table, tables);
+  const where = (pairs: [string, string][]) => {
+    const parts = [];
+    for (const [column, value] of pairs) {
+      const i = names.indexOf(value);
+      if (i < 0 || row[i] === null || row[i] === undefined) return null;
+      parts.push(q(column) + ' = ' + SqlCompletion.sqlString(engine, row[i]));
+    }
+    return parts.join(' AND ');
+  };
+  const open = (schema: string, name: string, condition: string) => () => openSqlTab('SELECT *\nFROM ' + q(schema) + '.' + q(name) + '\nWHERE ' + condition);
+  const items: [string, () => void][] = [];
+  for (const fk of info.foreignKeys) {
+    const condition = where(fk.pairs.map(([local, remote]) => [remote, local]));
+    if (condition) items.push(['참조 행 열기 → ' + fk.target + ' (' + fk.pairs.map(p => p[0]).join(', ') + ')', open(fk.schema, fk.table, condition)]);
+  }
+  for (const ref of info.referencedBy) {
+    const condition = where(ref.pairs);
+    if (condition) items.push(['이 행을 참조하는 행 → ' + ref.source + ' (' + ref.pairs.map(p => p[0]).join(', ') + ')', open(ref.schema, ref.table, condition)]);
+  }
+  return items.slice(0, 8);
+}
+
+const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
+
+// The loaded rows of the active tab as a file. Exact edit snapshots keep big integers/decimals as text.
+export function downloadResult(format: string) {
+  const tab = activeResult(), result = tab?.response?.result;
+  if (!tab || !result?.columns?.length) return;
+  const columns: string[] = result.columns.map(columnName);
+  const rows = result.edit?.values || (result.rows || []).map((row: unknown[] | Record<string, unknown>) => Array.isArray(row) ? row : columns.map(c => row[c]));
+  let blob: Blob;
+  try { blob = ResultGrid.exportBlob(format, columns, rows); } catch (error) { notice(message(error), true); return; }
+  saveBlob(blob, (tab.table ? tab.table.name : 'db-workbench-result') + '-' + stamp() + '.' + format);
+  notice((result.offset || result.truncated ? '현재 페이지 ' : '') + rows.length + '행을 ' + format.toUpperCase() + ' 파일로 저장했습니다.' + (tab.grid?.dirty() ? ' 저장하지 않은 셀 변경은 포함하지 않았습니다.' : ''));
+}
+
+function usableTab(tab: ResultTab | undefined): tab is ResultTab {
+  return Boolean(tab && sortable(tab) && !blocked(get()) && sameTarget(tab, '다시 조회할'));
+}
+
+export function countRows() {
+  const tab = activeResult();
+  if (!usableTab(tab)) return;
+  return runBusy('count-rows', '전체 결과의 행 수를 세는 중…', async () => {
+    const r = await api<{rowCount: string | number}>(route('/count'), tabQuery(tab));
+    tab.totalRows = r.rowCount;
+    touchResults();
+    notice('전체 ' + BigInt(r.rowCount).toLocaleString() + '행' + (tab.filter ? ' (필터 적용)' : '') + ' · 지금 기준');
+  });
+}
+
+// Every row, streamed by the server; an interrupted stream rejects here instead of saving a partial file.
+export function downloadAll(format: string) {
+  const tab = activeResult();
+  if (!usableTab(tab)) return;
+  return runBusy('download-all', '전체 결과를 ' + format.toUpperCase() + '로 내려받는 중… 최대 5분·1,000,000행 · 조회 취소로 멈출 수 있습니다.', async () => {
+    const response = await fetch('/api' + route('/export-stream'), {method: 'POST', headers: {'X-DB-Workbench': '1', 'Content-Type': 'application/json'},
+      body: JSON.stringify({...tabQuery(tab), format, ...(tab.sort ? {sort: tab.sort} : {})})});
+    if (!response.ok) {
+      let text = '전체 내보내기를 시작하지 못했습니다.';
+      try { text = (await response.json()).error || text; } catch { /* keep the generic message */ }
+      throw new Error(text);
+    }
+    let blob: Blob;
+    try { blob = await response.blob(); } catch {
+      throw new Error('전체 내보내기가 중간에 멈춰 파일을 저장하지 않았습니다(조회 취소·5분 제한·1,000,000행 초과·연결 오류). 원인은 감사 기록에서 확인하세요.');
+    }
+    saveBlob(blob, (tab.table ? tab.table.name : 'db-workbench-result') + '-all-' + stamp() + '.' + format);
+    notice('전체 결과를 ' + format.toUpperCase() + ' 파일로 저장했습니다' + (tab.filter ? ' (필터 적용)' : '') + '.');
+  });
+}
+
 // ---- Request status line
 
 let progressGeneration = 0, progressPoll: ReturnType<typeof setTimeout> | undefined, progressDismiss: ReturnType<typeof setTimeout> | undefined;
@@ -250,8 +386,8 @@ export async function formatRequest() {
   }
 }
 
-function download(text: string, type: string, name: string) {
-  const url = URL.createObjectURL(new Blob([text], {type})), link = document.createElement('a');
+function saveBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob), link = document.createElement('a');
   link.href = url;
   link.download = name;
   link.click();
@@ -262,13 +398,13 @@ export function saveSql() {
   const sql = input().value;
   if (!sql.trim()) { notice('저장할 내용이 없습니다.', true); return; }
   const name = editor.sheets.title().replace(/[\\/:*?"<>|]+/g, '_');
-  download(sql.endsWith('\n') ? sql : sql + '\n', 'application/sql;charset=utf-8', /\.sql$/i.test(name) ? name : name + '.sql');
+  saveBlob(new Blob([sql.endsWith('\n') ? sql : sql + '\n'], {type: 'application/sql;charset=utf-8'}), /\.sql$/i.test(name) ? name : name + '.sql');
   notice('“' + editor.sheets.title() + '” 탭을 .sql 파일로 저장했습니다.');
 }
 
 export function saveExport() {
   const output = activeResult()?.response?.export;
-  if (output) download(output.script, 'application/sql;charset=utf-8', output.filename || 'db-workbench-export.sql');
+  if (output) saveBlob(new Blob([output.script], {type: 'application/sql;charset=utf-8'}), output.filename || 'db-workbench-export.sql');
 }
 
 // Cancel bypasses the server's connection lock; the running read then fails with a cancellation message.

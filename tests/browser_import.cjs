@@ -25,7 +25,7 @@ await importFile({name:'bad.csv',mimeType:'text/csv',buffer:Buffer.from('id,nope
 assert.equal(await count(),'154');
 // Read-only connections do not offer import.
 const pg=await C.idByName(page,'PostgreSQL');
-await page.evaluate(async id=>{const c=state.connections.find(x=>x.id===id);await api('/connections',{...c,allowWrites:false});},pg);await page.reload();await require('./browser_start.cjs')(page);await idle();
+await page.evaluate(async id=>{const call=(path,body)=>fetch('/api'+path,{method:'POST',headers:{'X-DB-Workbench':'1','Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json());const c=state.connections.find(x=>x.id===id);await call('/connections',{...c,allowWrites:false});},pg);await page.reload();await require('./browser_start.cjs')(page);await idle();
 await C.pick(page,pg);await idle();await page.fill('#schema-filter','orders');
 const pgRow=page.locator('.connection-branch[data-connection="'+pg+'"] .table-row:visible').filter({has:page.locator('.table-select[data-table="orders"]')}).first();
 await pgRow.click({button:'right'});assert.equal(await page.getByRole('menuitem',{name:/가져오기/}).count(),0);await page.keyboard.press('Escape');

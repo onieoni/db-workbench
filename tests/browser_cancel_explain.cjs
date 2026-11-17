@@ -15,7 +15,7 @@ for(const cid of [maria,pg]){
   assert.match(await page.locator('#notice').innerText(),/사용자가 조회를 취소/);assert.equal(await page.locator('#cancel-query').isVisible(),false);
 }
 // Cancel with nothing running in the DB (e.g. while busy elsewhere) is a harmless no-op message.
-const empty=await page.evaluate(async()=>(await api(route('/cancel-query'),{})).cancelled);assert.equal(empty,0);
+const empty=await page.evaluate(async()=>{const call=(path,body)=>fetch('/api'+path,{method:'POST',headers:{'X-DB-Workbench':'1','Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json());return (await call('/connections/'+encodeURIComponent(state.active)+'/cancel-query',{})).cancelled;});assert.equal(empty,0);
 // EXPLAIN: a new plan tab, never sortable or pageable, from validated SQL only.
 await page.fill('#request-input','SELECT * FROM main.orders WHERE id > 5 ORDER BY amount');let runs=0;page.on('request',r=>{if(/\/(execute|query)$/.test(new URL(r.url()).pathname))runs++;});
 await page.click('#explain-request');await idle();

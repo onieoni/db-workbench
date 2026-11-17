@@ -95,7 +95,9 @@ export interface ResultTab {
   totalRows?: string | number | null;
   editStale?: boolean;
   gridWidths?: number[];
-  grid?: {dirty(): boolean; discard(): void; rows(): number};
+  // The result grid's draft (result-grid.js Draft).
+  grid?: {dirty(): boolean; discard(): void; rows(): number; value(r: number, c: number): string | null | undefined;
+    edits: Map<string, unknown>; deleted: Set<number>; base: unknown[]; isAdded(r: number): boolean};
 }
 
 export interface MenuItem {
@@ -161,6 +163,8 @@ export interface AppState {
   scope: {selected: string[]; error: string} | null;
   ddl: {title: string; meta: string; body: string} | null;
   tableProperties: {connection: Connection; table: Table; schema: Schema} | null;
+  // Record view: one row of a result tab as column/value pairs.
+  record: {tab: ResultTab; r: number} | null;
 }
 
 export const useStore = create<AppState>(() => ({
@@ -200,6 +204,7 @@ export const useStore = create<AppState>(() => ({
   scope: null,
   ddl: null,
   tableProperties: null,
+  record: null,
 }));
 
 export const set = useStore.setState;

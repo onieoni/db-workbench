@@ -5,7 +5,7 @@ const C=require('./connections.cjs');
 try{const [data]=await Promise.race([once(child.stdout,'data'),once(child,'exit').then(([code])=>{throw new Error('Fixture exited before ready: '+code);})]);browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
 await page.goto('http://127.0.0.1:'+Number(String(data).trim()));await require('./browser_start.cjs')(page);const idle=()=>page.waitForFunction(()=>document.querySelector('#workspace').getAttribute('aria-busy')==='false');await idle();
 const maria=await C.active(page);
-await page.evaluate(async id=>{const c=state.connections.find(x=>x.id===id);await api('/connections',{...c,environment:'production'});},maria);await page.reload();await require('./browser_start.cjs')(page);await idle();
+await page.evaluate(async id=>{const call=(path,body)=>fetch('/api'+path,{method:'POST',headers:{'X-DB-Workbench':'1','Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json());const c=state.connections.find(x=>x.id===id);await call('/connections',{...c,environment:'production'});},maria);await page.reload();await require('./browser_start.cjs')(page);await idle();
 await C.pick(page,maria);await idle();
 const name=await page.evaluate(()=>state.detail.connection.name);
 const submit=async text=>{await page.fill('#request-input',text);await page.click('#run-request');await idle();};
