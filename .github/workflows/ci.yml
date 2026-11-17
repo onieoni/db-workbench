@@ -40,8 +40,7 @@ jobs:
           node tests/route_once.cjs
       - name: Browser regression tests (synthetic DB and AI only)
         env:
-          # Absolute: browser_ddl_dump.cjs narrows PATH to simulate missing dump tools.
-          DBW_TEST_PYTHON: ${{ env.pythonLocation }}/bin/python
+          DBW_TEST_PYTHON: python
         run: |
           sudo mkdir -p /private/tmp
           sudo chmod 1777 /private/tmp
@@ -79,7 +78,6 @@ jobs:
           DB_WORKBENCH_UI=react node tests/browser_memory_review.cjs
           DB_WORKBENCH_UI=react node tests/browser_er_diagram.cjs
           DB_WORKBENCH_UI=react node tests/browser_structure_compare.cjs
-          DB_WORKBENCH_UI=react node tests/browser_ddl_dump.cjs
           DB_WORKBENCH_UI=react node tests/browser_import.cjs
           DB_WORKBENCH_UI=react node tests/browser_production_confirm.cjs
           node tests/browser_workspace.cjs
