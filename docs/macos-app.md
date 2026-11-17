@@ -42,7 +42,7 @@ npm ci --prefix frontend && npm run build --prefix frontend   # React UI → dbw
 ```sh
 .venv/bin/python -m unittest discover -s tests
 PYTHONPYCACHEPREFIX=build/pycache .venv/bin/python -m compileall -q dbworkbench tests tools
-node --check dbworkbench/static/app.js
+npm run build --prefix frontend
 node tests/sql_completion.cjs
 DBW_DESKTOP_EXECUTABLE="$PWD/dist/macos/DB Workbench.app/Contents/Resources/backend/db-workbench-server" \
   .venv/bin/python -m unittest discover -s tests -p test_desktop.py -v

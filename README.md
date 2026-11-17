@@ -25,11 +25,12 @@ cd /Users/selee/dev/db-workbench
 ./start.command
 ```
 
-첫 실행은 Python 가상환경과 의존성을 준비합니다. 화면은 http://127.0.0.1:8765 에 열립니다. 터미널에서 Ctrl+C로 종료합니다. Python 3.9 이상, 사용할 Codex/Claude CLI 로그인, SSH 연결 시 OpenSSH가 필요합니다. 기존 CLI 구독 한도가 적용됩니다. 별도 LLM API 키는 필요하지 않습니다.
+첫 실행은 Python 가상환경과 의존성을 준비하고, 화면이 빌드되어 있지 않으면 `frontend/`를 빌드합니다(Git 체크아웃에서 실행할 때 Node.js 22 이상 필요, 릴리스 소스 ZIP에는 빌드된 화면이 들어 있습니다). 화면은 http://127.0.0.1:8765 에 열립니다. 터미널에서 Ctrl+C로 종료합니다. Python 3.9 이상, 사용할 Codex/Claude CLI 로그인, SSH 연결 시 OpenSSH가 필요합니다. 기존 CLI 구독 한도가 적용됩니다. 별도 LLM API 키는 필요하지 않습니다.
 
 직접 실행:
 
 ```sh
+npm ci --prefix frontend && npm run build --prefix frontend   # 화면 빌드 (처음 한 번, frontend/ 변경 후)
 .venv/bin/python -m dbworkbench --open
 # 다른 포트나 데이터 위치
 .venv/bin/python -m dbworkbench --port 8767 --data-dir /path/to/private-state
@@ -202,9 +203,7 @@ stores.lat=위도, stores.lon=경도; WGS84 도 단위.
 ```sh
 .venv/bin/python -m unittest discover -s tests -v
 .venv/bin/python -m compileall -q dbworkbench
-node --check dbworkbench/static/app.js
-node --check dbworkbench/static/editor-completion.js
-node --check dbworkbench/static/sql-completion.js
+npm run build --prefix frontend
 node tests/sql_completion.cjs
 node tests/result_export.cjs
 ```
@@ -225,7 +224,7 @@ node tests/result_export.cjs
 
 ## 파일 구성
 
-`store.py` 연결/개인 상태 · `knowledge.py` 원본 및 개인 MD 검색 · `providers.py` CLI SQL 제안 · `sql_policy.py` SQL 검증 · `tunnel.py` SSH 수명 관리 · `database.py` DB 실행 · `analysis.py` 구조 분석·생성 MD·백그라운드 작업 · `requests.py` 입력 분류·요청 히스토리·재실행 · `server.py` HTTP API · `static/` 화면.
+`store.py` 연결/개인 상태 · `knowledge.py` 원본 및 개인 MD 검색 · `providers.py` CLI SQL 제안 · `sql_policy.py` SQL 검증 · `tunnel.py` SSH 수명 관리 · `database.py` DB 실행 · `analysis.py` 구조 분석·생성 MD·백그라운드 작업 · `requests.py` 입력 분류·요청 히스토리·재실행 · `server.py` HTTP API · `frontend/` 화면(React, `npm run build`로 `static/ui/`에 빌드) · `static/` 스타일시트와 화면이 함께 쓰는 SQL·그리드·편집기 스크립트.
 
 설계와 API 계약은 `docs/`에 있습니다. 다음 확장 후보는 실제 DB 통합 테스트, 문서/스키마 차이 보기, 관계가 있는 테이블의 변경 지원, 선택한 지식 공유입니다.
 

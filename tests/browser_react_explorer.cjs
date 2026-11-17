@@ -1,10 +1,9 @@
-// React UI step 4 (docs/superpowers/plans/2026-11-16-react-ui.md): explorer and connection management on the React
-// page. These are the parts of browser_explorer.cjs, browser_connection_tools.cjs and browser_workspace.cjs that do not
-// need the right-hand panel or cell edits; browser_explorer.cjs itself also runs against the React page.
+// Explorer and connection management: tree, filter, selection, table menu, ordering, row tools, connection form and
+// scope selection, in more detail than browser_explorer.cjs and browser_connection_tools.cjs.
 // Synthetic local DB only. Needs `npm run build --prefix frontend` first.
 const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{once}=require('node:events'),assert=require('node:assert/strict'),path=require('node:path');
 const C=require('./connections.cjs');
-(async()=>{const child=spawn(process.env.DBW_TEST_PYTHON||path.resolve(__dirname,'../.venv/bin/python'),[path.join(__dirname,'workspace_fixture.py')],{env:{...process.env,DB_WORKBENCH_UI:'react'}});let browser;child.stderr.on('data',b=>process.stderr.write(b));
+(async()=>{const child=spawn(process.env.DBW_TEST_PYTHON||path.resolve(__dirname,'../.venv/bin/python'),[path.join(__dirname,'workspace_fixture.py')]);let browser;child.stderr.on('data',b=>process.stderr.write(b));
 try{const [data]=await Promise.race([once(child.stdout,'data'),once(child,'exit').then(([code])=>{throw new Error('Fixture exited before ready: '+code);})]);
 browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];
 page.on('pageerror',e=>errors.push(e.message));// Responses the test makes fail on purpose are logged by the browser as resource errors.

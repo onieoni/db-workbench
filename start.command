@@ -8,4 +8,8 @@ fi
 if ! .venv/bin/python -c 'import pymysql, psycopg, sqlglot, keyring' >/dev/null 2>&1; then
   .venv/bin/python -m pip install -r requirements.lock
 fi
+# The screen is built from frontend/ (source archives already include it).
+if [[ ! -f dbworkbench/static/ui/app.js ]]; then
+  npm ci --prefix frontend && npm run build --prefix frontend
+fi
 exec .venv/bin/python -m dbworkbench --open "$@"

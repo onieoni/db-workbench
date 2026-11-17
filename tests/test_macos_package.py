@@ -38,8 +38,7 @@ Load command 2
             root = Path(directory) / 'source'
             static = root / 'dbworkbench/static'
             static.mkdir(parents=True)
-            for name in ('index.html', 'app.js', 'style.css', 'sql-completion.js', 'editor-completion.js',
-                         'conversation.js', 'result-grid.js', 'updates.js', 'memory.js', 'documents.js', 'diagnostics.js', 'er-diagram.js', 'worksheets.js', 'editor-highlight.js', 'theme-boot.js', 'dialects.json', 'ui/index.html', 'ui/app.js'):
+            for name in ('style.css', 'theme-boot.js', 'dialects.json', 'ui/index.html', 'ui/app.js', 'sql-completion.js'):
                 (static / name).parent.mkdir(exist_ok=True)
                 (static / name).write_text('synthetic asset')
             for name in ('credentials.json', 'notes.md', '.env', 'connections.json'):
@@ -47,10 +46,9 @@ Load command 2
             output = Path(directory) / 'staged'
             stage_assets(root, output)
             staged = [p for p in output.rglob('*') if p.is_file()]
-            self.assertEqual(len(staged), 18)
+            self.assertEqual(sorted(p.relative_to(output).as_posix() for p in staged), ['dialects.json', 'style.css', 'theme-boot.js', 'ui/app.js', 'ui/index.html'])
             self.assertEqual((output / 'dialects.json').read_text(), 'synthetic asset')
-            self.assertTrue((output / 'result-grid.js').is_file())
-            self.assertTrue((output / 'ui/app.js').is_file())
+            self.assertFalse((output / 'sql-completion.js').exists(), 'scripts bundled into ui/app.js are not shipped separately')
             self.assertFalse(any(p.read_text() == 'private data' for p in staged))
 
     def test_symlink_assets_are_rejected_before_copy(self):
@@ -60,7 +58,7 @@ Load command 2
             static = root / 'dbworkbench/static'
             static.mkdir(parents=True)
             secret = Path(directory) / 'private'; secret.write_text('private')
-            (static / 'index.html').symlink_to(secret)
+            (static / 'style.css').symlink_to(secret)
             output = Path(directory) / 'staged'
             with self.assertRaises(ValueError):
                 stage_assets(root, output)

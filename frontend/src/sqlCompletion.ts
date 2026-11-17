@@ -1,5 +1,5 @@
-// The SQL helpers are shared with the current page, which loads the same file as a plain script, so they stay in
-// dbworkbench/static until the cutover (plan step 9). That file has no type declarations.
+// The SQL helpers live in dbworkbench/static (also used by the Node and Python tests, and they read dialects.json next to
+// them); the bundle includes them. That file has no type declarations.
 // @ts-ignore TS7016
 import shared from '../../dbworkbench/static/sql-completion.js';
 import type {Table} from './store';

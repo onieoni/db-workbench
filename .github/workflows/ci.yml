@@ -45,61 +45,42 @@ jobs:
           sudo mkdir -p /private/tmp
           sudo chmod 1777 /private/tmp
           node tests/browser_react_ui.cjs
-          DB_WORKBENCH_UI=react node tests/browser_theme.cjs
-          DB_WORKBENCH_UI=react node tests/browser_app_rail.cjs
+          node tests/browser_theme.cjs
+          node tests/browser_app_rail.cjs
           node tests/browser_react_explorer.cjs
-          DB_WORKBENCH_UI=react node tests/browser_explorer.cjs
-          DB_WORKBENCH_UI=react node tests/browser_result_filter.cjs
-          DB_WORKBENCH_UI=react node tests/browser_export_all.cjs
-          DB_WORKBENCH_UI=react node tests/browser_cancel_explain.cjs
-          DB_WORKBENCH_UI=react node tests/browser_cell_edit.cjs
-          DB_WORKBENCH_UI=react node tests/browser_cell_inline.cjs
-          DB_WORKBENCH_UI=react node tests/browser_scripts.cjs
-          DB_WORKBENCH_UI=react node tests/browser_references.cjs
-          DB_WORKBENCH_UI=react node tests/browser_grid_height.cjs
-          DB_WORKBENCH_UI=react node tests/browser_cross_connection_tabs.cjs
-          DB_WORKBENCH_UI=react node tests/browser_format_save.cjs
-          DB_WORKBENCH_UI=react node tests/browser_editor_highlight.cjs
-          DB_WORKBENCH_UI=react node tests/browser_editor_nl.cjs
-          DB_WORKBENCH_UI=react node tests/browser_dialects.cjs
-          DB_WORKBENCH_UI=react node tests/browser_panels.cjs
-          DB_WORKBENCH_UI=react node tests/browser_connection_tools.cjs
-          DB_WORKBENCH_UI=react node tests/browser_editor.cjs
-          DB_WORKBENCH_UI=react node tests/browser_side_panel_width.cjs
-          DB_WORKBENCH_UI=react node tests/browser_grid_usability.cjs
-          DB_WORKBENCH_UI=react node tests/browser_conversation.cjs
-          DB_WORKBENCH_UI=react node tests/browser_conversation_focus.cjs
-          DB_WORKBENCH_UI=react node tests/browser_progress.cjs
-          DB_WORKBENCH_UI=react node tests/browser_lookup.cjs
-          DB_WORKBENCH_UI=react node tests/browser_analysis_guidance.cjs
-          DB_WORKBENCH_UI=react node tests/browser_schema_analysis.cjs
-          DB_WORKBENCH_UI=react node tests/browser_no_model.cjs
-          DB_WORKBENCH_UI=react node tests/browser_memory.cjs
-          DB_WORKBENCH_UI=react node tests/browser_memory_review.cjs
-          DB_WORKBENCH_UI=react node tests/browser_er_diagram.cjs
-          DB_WORKBENCH_UI=react node tests/browser_structure_compare.cjs
-          DB_WORKBENCH_UI=react node tests/browser_import.cjs
-          DB_WORKBENCH_UI=react node tests/browser_production_confirm.cjs
-          DB_WORKBENCH_UI=react node tests/browser_documents.cjs
-          DB_WORKBENCH_UI=react node tests/browser_diagnostics.cjs
-          DB_WORKBENCH_UI=react node tests/browser_workspace.cjs
-          DB_WORKBENCH_UI=react node tests/browser_updates.cjs
-          node tests/browser_workspace.cjs
+          node tests/browser_explorer.cjs
+          node tests/browser_result_filter.cjs
+          node tests/browser_export_all.cjs
+          node tests/browser_cancel_explain.cjs
           node tests/browser_cell_edit.cjs
           node tests/browser_cell_inline.cjs
-          node tests/browser_production_confirm.cjs
+          node tests/browser_scripts.cjs
+          node tests/browser_references.cjs
           node tests/browser_grid_height.cjs
-          node tests/browser_grid_usability.cjs
           node tests/browser_cross_connection_tabs.cjs
+          node tests/browser_format_save.cjs
+          node tests/browser_editor_highlight.cjs
+          node tests/browser_editor_nl.cjs
+          node tests/browser_dialects.cjs
+          node tests/browser_panels.cjs
+          node tests/browser_connection_tools.cjs
+          node tests/browser_editor.cjs
+          node tests/browser_side_panel_width.cjs
+          node tests/browser_grid_usability.cjs
           node tests/browser_conversation.cjs
           node tests/browser_conversation_focus.cjs
-          node tests/browser_memory.cjs
-          node tests/browser_memory_review.cjs
-          node tests/browser_analysis_guidance.cjs
-          node tests/browser_documents.cjs
           node tests/browser_progress.cjs
           node tests/browser_lookup.cjs
-          node tests/browser_explorer.cjs
-          node tests/browser_updates.cjs
+          node tests/browser_analysis_guidance.cjs
+          node tests/browser_schema_analysis.cjs
           node tests/browser_no_model.cjs
-          node tests/browser_scripts.cjs
+          node tests/browser_memory.cjs
+          node tests/browser_memory_review.cjs
+          node tests/browser_er_diagram.cjs
+          node tests/browser_structure_compare.cjs
+          node tests/browser_import.cjs
+          node tests/browser_production_confirm.cjs
+          node tests/browser_documents.cjs
+          node tests/browser_diagnostics.cjs
+          node tests/browser_workspace.cjs
+          node tests/browser_updates.cjs

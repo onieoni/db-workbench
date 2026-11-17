@@ -18,9 +18,9 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-ASSETS = ('index.html', 'app.js', 'style.css', 'sql-completion.js', 'editor-completion.js',
-          'conversation.js', 'result-grid.js', 'updates.js', 'memory.js', 'documents.js', 'diagnostics.js', 'er-diagram.js', 'worksheets.js', 'editor-highlight.js', 'theme-boot.js', 'dialects.json',
-          'ui/index.html', 'ui/app.js')  # ui/: `npm run build` in frontend/
+# The screen is frontend/'s build (ui/, `npm run build` in frontend/), which bundles the shared scripts; the server also
+# serves the stylesheet and theme script, and reads dialects.json.
+ASSETS = ('ui/index.html', 'ui/app.js', 'style.css', 'theme-boot.js', 'dialects.json')
 
 
 def stage_assets(root, output):

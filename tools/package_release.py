@@ -14,6 +14,9 @@ def build(root,output,tag):
     # Only explicit source types and named launch/dependency/doc files are distributable.
     paths=[p for p in (root/'dbworkbench').rglob('*') if p.suffix in ('.py','.js','.css','.html') and '__pycache__' not in p.parts]
     paths += [root/'dbworkbench/static/dialects.json']
+    # The screen is the built frontend (`npm run build --prefix frontend`); a source archive without it shows no UI.
+    for name in ('index.html','app.js'):
+        if not (root/'dbworkbench/static/ui'/name).is_file():raise ValueError('Build the UI first: npm run build --prefix frontend')
     paths += [root/p for p in ('README.md','start.command','requirements.txt','requirements.lock')]
     output.mkdir(parents=True,exist_ok=True);archive=output/(prefix+'.zip')
     with zipfile.ZipFile(archive,'w',compression=zipfile.ZIP_DEFLATED) as z:

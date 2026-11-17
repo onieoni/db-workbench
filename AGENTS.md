@@ -8,7 +8,7 @@ Personal loopback-only Python app. See README.md and docs/superpowers/specs/2026
 - Keep DB execution separate from AI proposal. Never auto-apply writes.
 - Maintain engine-specific SQL AST validation, read-only transactions, schema allowlists, one-use preview tokens, and target revalidation.
 - Changes affecting SQL, credentials, connection identity, or confirmation need regression tests.
-- Run `.venv/bin/python -m unittest discover -s tests`, Python compilation, and `node --check dbworkbench/static/app.js` before completion.
+- Run `.venv/bin/python -m unittest discover -s tests`, Python compilation, and `npm run build --prefix frontend` (type check and bundle of the React screen) before completion. Run the browser tests for screens you changed.
 - Never use live company databases for tests without explicit target authorization. Offline transaction fixtures are not vendor integration tests.
 - Default branch prefix for new work: codex/.
 

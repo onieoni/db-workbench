@@ -52,7 +52,7 @@ tools/release.sh 0.7.4
    ```sh
    .venv/bin/python -m unittest discover -s tests
    .venv/bin/python -m compileall -q dbworkbench tests
-   node --check dbworkbench/static/app.js
+   npm run build --prefix frontend
    node tests/browser_grid_height.cjs
    ```
 

@@ -19,21 +19,19 @@ class HTTPTests(unittest.TestCase):
   for headers in [{'Origin':'https://evil.example'},{'Host':'evil.example'},{'X-DB-Workbench':''}]:
    with self.subTest(headers=headers),self.assertRaises(urllib.error.HTTPError) as e:self.request('/api/state',headers=headers)
    self.assertEqual(e.exception.code,403)
- def test_react_ui_is_served_only_when_selected_and_only_allowlisted_files(self):
-  import os
+ def test_page_is_the_built_ui_and_only_allowlisted_files(self):
   from pathlib import Path
   from unittest.mock import patch
   static=Path(self.tmp.name)/'static';(static/'ui').mkdir(parents=True)
-  (static/'index.html').write_text('legacy page');(static/'ui/index.html').write_text('react page')
-  (static/'ui/app.js').write_text('react script');(static/'ui/secret.js').write_text('not served')
+  (static/'ui/index.html').write_text('react page');(static/'ui/app.js').write_text('react script');(static/'ui/secret.js').write_text('not served')
+  (static/'style.css').write_text('css');(static/'sql-completion.js').write_text('bundled, not served')
   with patch('dbworkbench.server.STATIC',static):
-   with patch.dict(os.environ,{'DB_WORKBENCH_UI':''}):self.assertEqual(self.request('/').read(),b'legacy page')
-   with patch.dict(os.environ,{'DB_WORKBENCH_UI':'react'}):
-    page=self.request('/');self.assertEqual(page.read(),b'react page')
-    self.assertIn("script-src 'self'",page.headers['Content-Security-Policy'])
+   page=self.request('/');self.assertEqual(page.read(),b'react page')
+   self.assertIn("script-src 'self'",page.headers['Content-Security-Policy'])
    script=self.request('/static/ui/app.js');self.assertEqual(script.read(),b'react script')
    self.assertIn('javascript',script.headers['Content-Type'])
-   for path in ('/static/ui/secret.js','/static/ui/index.html','/static/ui/../index.html'):
+   self.assertEqual(self.request('/static/style.css').read(),b'css')
+   for path in ('/static/ui/secret.js','/static/ui/index.html','/static/ui/../index.html','/static/sql-completion.js','/static/app.js','/index.html'):
     with self.subTest(path=path),self.assertRaises(urllib.error.HTTPError) as e:self.request(path)
     self.assertEqual(e.exception.code,404)
    (static/'ui/app.js').unlink()

@@ -11,7 +11,7 @@ import {refreshDetail} from '../../connections';
 import {activeResult, blocked, engineName, formatDate, get, hasScopes, NO_MODEL_HINT, noModel, notice, runBusy, savePreference, set, touchResults, useStore, type AppState, type ResultTab} from '../../store';
 
 // Data 조회: result tabs above, the SQL editor below, conversation and request history on the right. The editor, the
-// result grid and the conversation panel are the current page's modules, hosted on these elements (plan step 5);
+// result grid and the conversation panel are plain-script modules (dbworkbench/static), hosted on these elements;
 // React renders the rest. The markup stays structurally fixed because those modules own parts of it.
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;

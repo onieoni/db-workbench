@@ -1,5 +1,5 @@
-// Modules shared with the current page, which loads them as plain scripts. Until the cutover (plan step 9) the React
-// page hosts them on the same elements instead of keeping a second copy. They have no type declarations.
+// Plain-script modules in dbworkbench/static, also loaded by the Node tests; the page hosts them on its elements and
+// the bundle includes them. They have no type declarations.
 // worksheets.js, editor-completion.js, editor-highlight.js, conversation.js and diagnostics.js set window globals;
 // result-grid.js exports through CommonJS.
 import '../../dbworkbench/static/worksheets.js';

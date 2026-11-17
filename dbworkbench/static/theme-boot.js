@@ -1,5 +1,5 @@
 // Applies the saved theme before the page paints (no light/dark flash). The choice — 'system', 'light' or 'dark' —
-// is also saved in the app preferences; app.js keeps both in sync from the 설정 window.
+// is also saved in the app preferences; the 설정 window keeps both in sync.
 (function(){
   let choice='system';try{choice=localStorage.getItem('dbw-theme')||'system';}catch(e){}
   const dark=window.matchMedia('(prefers-color-scheme: dark)');

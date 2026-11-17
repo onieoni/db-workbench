@@ -617,11 +617,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.respond(200,result);return
                 raise LookupError('API를 찾지 못했습니다.')
             if self.command!='GET':raise LookupError('페이지를 찾지 못했습니다.')
-            asset={'/':'index.html','/static/app.js':'app.js','/static/result-grid.js':'result-grid.js','/static/sql-completion.js':'sql-completion.js','/static/editor-completion.js':'editor-completion.js','/static/style.css':'style.css','/static/conversation.js':'conversation.js','/static/updates.js':'updates.js','/static/memory.js':'memory.js','/static/documents.js':'documents.js','/static/diagnostics.js':'diagnostics.js','/static/er-diagram.js':'er-diagram.js','/static/worksheets.js':'worksheets.js','/static/editor-highlight.js':'editor-highlight.js','/static/theme-boot.js':'theme-boot.js'}.get(path)
-            # React UI (docs/superpowers/plans/2026-11-16-react-ui.md): built by `npm run build` in frontend/ and
-            # opened only with DB_WORKBENCH_UI=react until it replaces the page above.
-            if path=='/' and os.environ.get('DB_WORKBENCH_UI')=='react':asset='ui/index.html'
-            elif path=='/static/ui/app.js':asset='ui/app.js'
+            # The screen is the React build of frontend/ (`npm run build`); its stylesheet and theme script are served as is.
+            asset={'/':'ui/index.html','/static/ui/app.js':'ui/app.js','/static/style.css':'style.css','/static/theme-boot.js':'theme-boot.js'}.get(path)
             if not asset:raise LookupError('페이지를 찾지 못했습니다.')
             file=STATIC/asset
             if not file.is_file():raise LookupError('화면 파일이 없습니다. frontend에서 npm run build를 실행하세요.')
