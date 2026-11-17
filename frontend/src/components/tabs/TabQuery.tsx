@@ -5,6 +5,7 @@ import {activateResultTab, cancelQuery, countRows, currentView, discardGridPromp
   loadEditor, openSqlFile, pageResult, performRequest, previewGrid, referenceItems, refreshTable, removeResultTab, requery, runScript, saveExport, saveSql, sortable, sortResult, sqlFileChosen,
   startFreshQuestion, submitRequest, useCurrentResult, validExportTab} from '../../query';
 import {attachMemory, paintThreads, renderMemoryRequests, updateMemory} from '../../knowledge';
+import {importFileChosen} from '../../tools';
 import {SqlCompletion} from '../../sqlCompletion';
 import {refreshDetail} from '../../connections';
 import {activeResult, blocked, engineName, formatDate, get, hasScopes, NO_MODEL_HINT, noModel, notice, runBusy, savePreference, set, touchResults, useStore, type AppState, type ResultTab} from '../../store';
@@ -284,6 +285,7 @@ function useHostedModules() {
       syncConversation: () => editor.conversation.update(get().detail, get().resultTabs, activeResult()),
       conversation: editor.conversation,
       renderResultTabs: touchResults,
+      ResultGrid,
     });
     let resultKey: string | null = null;
     return useStore.subscribe((state, prev) => {
@@ -707,7 +709,7 @@ export function TabQuery() {
                           <path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" />
                         </svg>
                       </button>
-                      <input id="import-file-input" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden />
+                      <input id="import-file-input" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={event => importFileChosen(event.currentTarget)} />
                       <input id="sql-file-input" type="file" accept=".sql,text/plain,application/sql" hidden onChange={event => sqlFileChosen(event.currentTarget)} />
                       <span id="write-status" className="badge">{connection ? connection.allowWrites ? '변경 허용 · 적용 전 확인' : '읽기 전용' : ''}</span>
                     </div>

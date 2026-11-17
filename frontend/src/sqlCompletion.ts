@@ -37,4 +37,11 @@ export const SqlCompletion = shared as {
   statementRanges(engine: string, text: string): {from: number; to: number}[];
   quoteIdent(engine: string, name: string): string;
   sqlString(engine: string, value: unknown): string;
+  editableDefault(engine: string, value: unknown): string;
+  alterSql(engine: string, table: Table, draft: StructureDraft): {statements: string[]; errors: string[]};
 };
+
+// Structure editor draft: the collected columns and non-primary indexes with the user's changes.
+export interface StructureColumn {original: string | null; name: string; type: string; nullable: boolean; default: string; comment: string; drop: boolean; generated?: boolean}
+export interface StructureIndex {original: string | null; name: string; columns: string[]; unique: boolean; drop: boolean}
+export interface StructureDraft {name: string; columns: StructureColumn[]; indexes: StructureIndex[]}

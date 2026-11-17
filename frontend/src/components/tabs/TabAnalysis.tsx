@@ -1,15 +1,9 @@
 import {Fragment, useEffect, useRef, useState, type ReactNode} from 'react';
-// @ts-ignore TS7016 -- shared with the current page as a plain script (plan step 9 moves it)
-import erDiagram from '../../../../dbworkbench/static/er-diagram.js';
 import {analysisOf, askSchemaQuestion, cancelAnalysis, exportSchemaDocument, openAnalysisDocument, openInterview, openSchemaThread, pollAnalysis,
   setView, skipInterview, startAnalysis, type Analysis, type Interview} from '../../analysis';
 import {parseMarkdown, type Block} from '../../knowledge';
-import {blocked, formatDate, hasScopes, NO_MODEL_HINT, noModel, set, useStore, type Table} from '../../store';
-
-const ErDiagram = erDiagram as {
-  layout(tables: Table[], options: {hops: number}): {tooMany?: number; limit?: number; nodes: unknown[]};
-  mount(container: HTMLElement, model: unknown, handlers: {onOpen?: (key: string) => void}): void;
-};
+import {ErDiagram} from '../../legacy';
+import {blocked, formatDate, hasScopes, NO_MODEL_HINT, noModel, set, useStore} from '../../store';
 
 // Markdown subset as React text (never HTML).
 function Parts({parts}: {parts: {text: string; bold?: boolean; code?: boolean; href?: string}[]}) {

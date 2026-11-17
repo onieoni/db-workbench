@@ -2,6 +2,7 @@ import {useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type
 import {connectionAction, copyText, loadExplorer, openConnectionForm, openScopes, discoverScopes, reorderConnections, selectConnection, showDdl, type ConnectionAction} from '../connections';
 import {analysisOf, openAnalysisDocument, openInterview} from '../analysis';
 import {browseExplorerTable, countTableRows, fillTableSql} from '../query';
+import {editStructure, showCompare, showEr, startDump, startImport} from '../tools';
 import {SqlCompletion} from '../sqlCompletion';
 import {blocked, engineName, get, set, useStore, type Connection, type Detail, type MenuItem, type Schema, type Table} from '../store';
 
@@ -168,7 +169,6 @@ function TableEntry({connection, table, schema}: {connection: Connection; table:
   const working = useStore(state => state.busyKey === busyKey);
   const name = table.schema + '.' + table.name;
   const browse = () => browseExplorerTable(connection.id, table, busyKey);
-  // ER, import and structure editing join with the schema tools (plan step 6).
   const items = (): MenuItem[] => {
     const sql = SqlCompletion.tableSql(connection.engine, table);
     const templates = ([['SELECT', sql.select], ['INSERT', sql.insert], ['UPDATE', sql.update], ['DELETE', sql.delete]] as [string, string | undefined][])
@@ -180,6 +180,11 @@ function TableEntry({connection, table, schema}: {connection: Connection; table:
       {label: '이름 복사', run: () => copyText(table.name, '테이블 이름')},
       {label: '전체 이름 복사', run: () => copyText(sql.qualified, '전체 이름')},
       ...templates,
+      ...(connection.allowWrites ? [
+        {label: 'CSV / XLSX 가져오기…', run: () => startImport(connection.id, table)},
+        {label: '구조 편집…', run: () => editStructure(connection.id, table)},
+      ] : []),
+      {label: 'ER 다이어그램 (주변 테이블)', run: () => showEr(connection, schema, {scope: table.schema, focus: table.schema + '.' + table.name})},
       {label: 'DDL 보기 · 복사', run: () => showDdl(connection.id, table)},
     ];
   };
@@ -209,7 +214,12 @@ function SchemaTree({connection, schema, filter}: {connection: Connection; schem
     if (filter && !scoped.length) return null;
     return (
       <Branch key={scope} connectionId={connection.id} branchKey={'scope:' + scope} kind={postgres ? 'schema-branch' : 'database-branch'} label={scope} forceOpen={!!filter}
-        details={{'data-scope': scope}}>
+        details={{'data-scope': scope}} summary={menuHandlers(() => [
+          {label: 'ER 다이어그램 (스키마 전체)', run: () => showEr(connection, schema, {scope})},
+          {label: '스키마 비교…', run: () => showCompare(connection.id, scope)},
+          {label: '덤프 백업…', run: () => startDump(connection.id, scope, false)},
+          ...(connection.allowWrites ? [{label: '덤프로 복원…', run: () => startDump(connection.id, scope, true)}] : []),
+        ])}>
         <Branch connectionId={connection.id} branchKey={'tables:' + scope} kind="tables-branch" label="Tables" count={scoped.length} forceOpen={!!filter}>
           {!scoped.length && <div className="tree-empty">{schema.collectedAt ? '테이블이 없습니다.' : '↻ 버튼으로 테이블을 불러오세요.'}</div>}
           {scoped.map(table => <TableEntry key={table.name} connection={connection} table={table} schema={schema} />)}

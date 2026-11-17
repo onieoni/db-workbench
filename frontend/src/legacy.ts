@@ -9,8 +9,10 @@ import '../../dbworkbench/static/diagnostics.js';
 import '../../dbworkbench/static/conversation.js';
 // @ts-ignore TS7016
 import resultGrid from '../../dbworkbench/static/result-grid.js';
+// @ts-ignore TS7016
+import erDiagram from '../../dbworkbench/static/er-diagram.js';
 import type {Statement} from './sqlCompletion';
-import type {ResultTab} from './store';
+import type {ResultTab, Table} from './store';
 
 export interface Sheets {
   load(connectionId: string, saved: unknown): void;
@@ -76,6 +78,15 @@ declare global {
     gridSelect?: (row: number, column: number) => void;
   }
 }
+
+export interface ErModel {tooMany?: number; limit?: number; nodes: unknown[]; edges: unknown[]; external?: number}
+export interface ErView {zoomIn(): void; zoomOut(): void; fit(): void}
+
+export const ErDiagram = erDiagram as {
+  layout(tables: Table[], options: {focus?: string | null; hops: number}): ErModel;
+  mount(container: HTMLElement, model: ErModel, handlers: {onOpen?: (key: string) => void; onSelect?: (key: string) => void}): ErView;
+  svg(model: ErModel): string;
+};
 
 export const ResultGrid = resultGrid as {
   render(root: HTMLElement, result: unknown, tab: ResultTab, options: GridOptions): void;

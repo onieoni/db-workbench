@@ -172,6 +172,11 @@ export interface AppState {
   // The write preview window (server preview with its one-use approval token). `armed` is false while applying.
   preview: Preview | null;
   analysisView: AnalysisView;
+  // Explorer schema tools: ER diagram window, schema compare, dump backup/restore, structure editor.
+  er: {connection: Connection; schema: Schema; scope: string; focus: string | null} | null;
+  compare: {connectionId: string; scope: string} | null;
+  dump: {connectionId: string; scope: string; restore: boolean} | null;
+  structure: {engine: string; table: Table; nonce: number} | null;
 }
 
 // Screen state of the analysis tab: scopes to analyse, the open document or diagram, the open conversation thread and
@@ -254,6 +259,10 @@ export const useStore = create<AppState>(() => ({
   record: null,
   preview: null,
   analysisView: initialView(null),
+  er: null,
+  compare: null,
+  dump: null,
+  structure: null,
 }));
 
 export const set = useStore.setState;
