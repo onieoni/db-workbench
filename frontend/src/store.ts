@@ -140,6 +140,9 @@ export interface AppState {
   progress: {state: 'pending' | 'done' | 'error'; label: string; start: number; leaving: boolean} | null;
   // "새 질문": the next editor request ignores the current result.
   mainFresh: boolean;
+  // Right-hand panel: open view ('conversation' / 'history') or closed; the rail toggle reopens the last one.
+  sidePanel: string | null;
+  lastSide: string;
   // Screen state
   tab: Tab;
   notice: {text: string; error: boolean} | null;
@@ -212,6 +215,8 @@ export const useStore = create<AppState>(() => ({
   editorRunInfo: null,
   progress: null,
   mainFresh: false,
+  sidePanel: null,
+  lastSide: 'history',
   tab: 'query',
   notice: null,
   settingsOpen: false,

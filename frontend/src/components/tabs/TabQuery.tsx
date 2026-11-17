@@ -2,10 +2,11 @@ import {useEffect, useRef, useState, type KeyboardEvent} from 'react';
 import {api} from '../../api';
 import {ResultGrid, type GridOptions} from '../../legacy';
 import {activateResultTab, cancelQuery, countRows, currentView, discardGridPrompt, downloadAll, downloadResult, editor, explainRequest, filterByValue, formatRequest,
-  loadEditor, openSqlFile, pageResult, previewGrid, referenceItems, refreshTable, removeResultTab, requery, runScript, saveExport, saveSql, sortable, sortResult, sqlFileChosen,
+  loadEditor, openSqlFile, pageResult, performRequest, previewGrid, referenceItems, refreshTable, removeResultTab, requery, runScript, saveExport, saveSql, sortable, sortResult, sqlFileChosen,
   startFreshQuestion, submitRequest, useCurrentResult, validExportTab} from '../../query';
 import {SqlCompletion} from '../../sqlCompletion';
-import {activeResult, blocked, engineName, get, hasScopes, noModel, notice, set, useStore, type AppState, type ResultTab} from '../../store';
+import {refreshDetail} from '../../connections';
+import {activeResult, blocked, engineName, formatDate, get, hasScopes, noModel, notice, runBusy, savePreference, set, touchResults, useStore, type AppState, type ResultTab} from '../../store';
 
 // Data 조회: result tabs above, the SQL editor below, conversation and request history on the right. The editor, the
 // result grid and the conversation panel are the current page's modules, hosted on these elements (plan step 5);
@@ -68,6 +69,193 @@ function syncCompletion(state: AppState) {
   editor.highlight.setKeywords(index.keywords);
 }
 
+// ---- Layout
+
+// Right-hand panel: conversation or history, or closed (the results get the width). Saved in the app preferences.
+export function setSide(mode: string | null, persist = true) {
+  set(state => ({sidePanel: mode, lastSide: mode || state.lastSide}));
+  if (persist) savePreference({sidePanel: mode}, '화면 설정을 저장하지 못했습니다');
+}
+
+// Sticky only pins when content is taller than the screen, so the query column is stretched to the viewport and the
+// composer sits at its bottom. Default result height ends just above the composer so its resize grip stays reachable;
+// a user drag sets an inline height and wins. On one-screen desktops CSS flex sizes the grid, so measured heights clear.
+const oneScreen = matchMedia('(min-width: 901px) and (min-height: 560px)');
+export function fitResults() {
+  const column = document.querySelector<HTMLElement>('.query-column'), results = byId('results'), composer = byId('composer-home');
+  if (!column?.offsetParent) return;
+  if (oneScreen.matches) { column.style.minHeight = ''; results.style.removeProperty('--results-fit'); return; }
+  const minHeight = Math.max(0, Math.floor(window.innerHeight - (column.getBoundingClientRect().top + window.scrollY))) + 'px';
+  if (column.style.minHeight !== minHeight) column.style.minHeight = minHeight;
+  if (results.style.height || !results.offsetParent) return;
+  const fit = Math.max(160, Math.floor(window.innerHeight - composer.offsetHeight - (results.getBoundingClientRect().top + window.scrollY) - 12)) + 'px';
+  if (results.style.getPropertyValue('--results-fit') !== fit) results.style.setProperty('--results-fit', fit);
+}
+
+function useLayout() {
+  const side = useStore(state => state.sidePanel);
+  // conversation.js also sets classes on this element, so the open state is a class toggle, not a React className.
+  useEffect(() => {
+    byId('query-work-grid').classList.toggle('side-closed', !side);
+    fitResults();
+  }, [side]);
+  useEffect(() => {
+    const observer = new ResizeObserver(() => fitResults());
+    observer.observe(document.querySelector('main')!);
+    window.addEventListener('resize', fitResults);
+    oneScreen.addEventListener('change', fitResults);
+    return () => { observer.disconnect(); window.removeEventListener('resize', fitResults); oneScreen.removeEventListener('change', fitResults); };
+  }, []);
+}
+
+// A resize bar: drag or arrow keys, clamped, saved as a layout preference when released. `measure` is the current size.
+function useResizer({min, max, measure, apply, step, save, keys}: {
+  min: number; max: () => number; measure: () => number; apply: (value: number) => void; step: (key: string) => number;
+  save: (value: number) => void; keys: string[];
+}) {
+  const [value, setValue] = useState<number>();
+  const drag = useRef<{start: number; size: number} | null>(null);
+  const clamp = (v: number) => Math.round(Math.max(min, Math.min(max(), v)));
+  const set = (v: number, persist: boolean) => { const next = clamp(v); apply(next); setValue(next); if (persist) save(next); };
+  return {
+    value, set,
+    handlers: (axis: 'x' | 'y', direction: 1 | -1) => ({
+      'aria-valuenow': value,
+      onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+        if (event.button !== 0) return;
+        drag.current = {start: axis === 'x' ? event.clientX : event.clientY, size: measure()};
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      },
+      onPointerMove: (event: React.PointerEvent) => { if (drag.current) set(drag.current.size + direction * ((axis === 'x' ? event.clientX : event.clientY) - drag.current.start), false); },
+      onPointerUp: (event: React.PointerEvent) => {
+        if (!drag.current) return;
+        set(drag.current.size + direction * ((axis === 'x' ? event.clientX : event.clientY) - drag.current.start), true);
+        drag.current = null;
+      },
+      onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+        if (!keys.includes(event.key)) return;
+        event.preventDefault();
+        set(measure() + step(event.key), true);
+      },
+    }),
+  };
+}
+
+// Right panel width: drag the bar left of the panel or use ← →.
+function useSideWidth() {
+  const saved = useStore(state => state.preferences.sidePanelWidth);
+  const resizer = useResizer({
+    min: 260, max: () => Math.max(260, Math.min(900, Math.floor(window.innerWidth * .5))), keys: ['ArrowLeft', 'ArrowRight'],
+    measure: () => byId('request-side-panel').getBoundingClientRect().width,
+    apply: width => { const grid = byId('query-work-grid'); grid.style.setProperty('--side-width', width + 'px'); grid.classList.add('side-sized'); },
+    step: key => key === 'ArrowLeft' ? 24 : -24,
+    save: width => savePreference({sidePanelWidth: width}, '오른쪽 패널 너비를 저장하지 못했습니다'),
+  });
+  useEffect(() => { if (saved) resizer.set(saved, false); }, [saved]);
+  return resizer.handlers('x', -1);
+}
+
+// Editor height: drag the bar under the editor or use ↑ ↓; Enter, double click or 결과 크게 shrinks it to its minimum
+// to give the results the room, and the same brings the last height back.
+const EDITOR_MIN = 96;
+function useEditorHeight() {
+  const saved = useStore(state => state.preferences.editorHeight);
+  const restore = useRef<number | null>(null);
+  const measure = () => byId('request-input').getBoundingClientRect().height;
+  const resizer = useResizer({
+    min: EDITOR_MIN, max: () => Math.max(EDITOR_MIN, Math.min(1200, window.innerHeight - 260)), keys: ['ArrowUp', 'ArrowDown'], measure,
+    apply: height => document.querySelector<HTMLElement>('.query-column')!.style.setProperty('--editor-height', height + 'px'),
+    step: key => key === 'ArrowDown' ? 24 : -24,
+    save: height => savePreference({editorHeight: height}, '편집기 높이를 저장하지 못했습니다'),
+  });
+  useEffect(() => { if (saved) resizer.set(saved, false); }, [saved]);
+  const toggle = () => {
+    const height = measure();
+    if (height > EDITOR_MIN + 4) { restore.current = height; resizer.set(EDITOR_MIN, true); }
+    else resizer.set(restore.current || Math.round(window.innerHeight * .22), true);
+  };
+  const handlers = resizer.handlers('y', 1);
+  return {
+    splitter: {...handlers, onDoubleClick: toggle, onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+      if (event.key === 'Enter') { event.preventDefault(); toggle(); return; }
+      handlers.onKeyDown(event);
+    }},
+    collapsed: resizer.value !== undefined && resizer.value <= EDITOR_MIN + 4,
+    toggle,
+  };
+}
+
+// Diagnostics of a request, drawn by diagnostics.js (text only).
+function Diagnostics({value}: {value: unknown}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const node = window.RequestDiagnostics.render(value);
+    ref.current!.replaceChildren(...(node ? [node] : []));
+  }, [value]);
+  // A layout-neutral host, so the block sits in the entry as on the previous page.
+  return <span ref={ref} style={{display: 'contents'}} />;
+}
+
+interface RequestEntry {
+  id: string; at: string; input: string; inputType: string; status: string; provider?: string; connectionRevision: number;
+  error?: string; sql?: string; formattedSql?: string; diagnostics?: unknown;
+}
+
+const STATUSES: Record<string, string> = {success: '완료', error: '실패', preview: '변경 미리보기', pending: '처리 상태 미확인'};
+
+// Requests of the query target, newest first. Loading puts the text into the editor; nothing runs.
+function RequestHistory() {
+  const entries = useStore(state => state.detail?.requests as RequestEntry[] | undefined) || [];
+  const revision = useStore(state => state.detail?.connection.revision);
+  const providers = useStore(state => state.providers);
+  const isBlocked = useStore(blocked);
+  const busyKey = useStore(state => state.busyKey);
+  if (!entries.length) return <div id="request-history" inert={isBlocked}><div className="empty">{'SQL이나 자연어 요청을 실행하면\n여기에 기록됩니다.'}</div></div>;
+  return (
+    <div id="request-history" inert={isBlocked}>
+      {[...entries].reverse().map(e => {
+        const changed = e.connectionRevision !== revision, replayKey = 'replay:' + e.id;
+        return (
+          <div key={e.id + e.at} className="request-entry">
+            <button className="request-load" title="원문을 입력창에 불러오기" onClick={() => {
+              if (blocked(get())) return;
+              loadEditor(e.input);
+              if (e.provider && providers[e.provider]) set({provider: e.provider});
+              notice(changed ? '원문을 불러왔습니다. 연결 설정이 변경된 기록이므로 대상 DB를 확인한 뒤 실행하세요.' : '원문을 입력창에 불러왔습니다. 실행 버튼을 누르면 조회합니다.');
+            }}>
+              <small>{formatDate(e.at) + ' · ' + (e.inputType === 'natural' ? '자연어' : 'SQL') + ' · ' + (STATUSES[e.status] || e.status)}</small>
+              <span className="request-text">{e.input}</span>
+            </button>
+            {e.diagnostics !== undefined && e.diagnostics !== null && <Diagnostics value={e.diagnostics} />}
+            {e.inputType === 'natural' && (
+              <button className="quiet" disabled={changed || busyKey === replayKey}
+                onClick={() => { if (!blocked(get())) performRequest(replayKey, 'replay', {requestId: e.id, input: e.input}); }}>
+                {busyKey === replayKey ? '처리 중…' : '당시 문맥으로 재실행'}
+              </button>
+            )}
+            {changed && <small>연결 설정 변경됨 · 복사 후 대상을 확인하세요.</small>}
+            {e.error && <p className="error">{e.error}</p>}
+            {e.inputType === 'natural' && e.sql && (
+              <details>
+                <summary>당시 생성된 SQL</summary>
+                <button type="button" className="history-sql-load" aria-label="당시 생성된 SQL을 입력창으로 가져오기" onClick={() => {
+                  if (blocked(get())) return;
+                  loadEditor(e.formattedSql || e.sql!);
+                  notice(changed ? 'SQL을 불러왔습니다. 연결 설정이 변경된 기록이므로 대상 DB를 확인한 뒤 실행하세요.' : 'SQL을 입력창에 불러왔습니다. 실행 버튼을 누르면 조회합니다.');
+                }}>
+                  <pre>{e.formattedSql || e.sql}</pre>
+                  <span className="history-sql-hint">↙ 클릭하여 입력창으로 가져오기</span>
+                </button>
+              </details>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 // The editor, completion, highlighting and the conversation panel attach once; they follow the store from then on.
 function useHostedModules() {
   useEffect(() => {
@@ -80,7 +268,7 @@ function useHostedModules() {
     editor.highlight = window.EditorHighlight.attach(input, byId('editor-highlight'), engine);
     editor.conversation = window.ConversationPanel.attach({
       onLayout: () => {},
-      onShow: () => {},
+      onShow: mode => { if (get().sidePanel !== mode) setSide(mode); },
       onResult: id => {
         const state = get(), tab = state.resultTabs.find(t => t.id === id);
         if (blocked(state) || (tab && tab.connectionId !== state.active)) return;
@@ -90,6 +278,13 @@ function useHostedModules() {
     });
     syncCompletion(get());
     paintResults(get());
+    // The browser tests reach these by name, as on the previous page where they were globals (test seam only).
+    Object.assign(window, {
+      activeResult: () => activeResult(),
+      syncConversation: () => editor.conversation.update(get().detail, get().resultTabs, activeResult()),
+      conversation: editor.conversation,
+      renderResultTabs: touchResults,
+    });
     let resultKey: string | null = null;
     return useStore.subscribe((state, prev) => {
       const detail = state.detail, before = prev.detail;
@@ -382,6 +577,16 @@ function editorKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
 
 export function TabQuery() {
   useHostedModules();
+  useLayout();
+  const sideWidth = useSideWidth();
+  const editorHeight = useEditorHeight();
+  const side = useStore(state => state.sidePanel);
+  const refreshing = useStore(state => state.busyKey === 'refresh-requests');
+  const rail = (name: string) => ({
+    'aria-pressed': side === name,
+    className: side === name ? 'active' : undefined,
+    onClick: () => { if (get().sidePanel === name) setSide(null); else editor.conversation.show(name); },
+  });
   const tab = useStore(state => state.tab);
   const connection = useStore(state => state.detail?.connection);
   const schema = useStore(state => state.detail?.schema);
@@ -449,8 +654,8 @@ export function TabQuery() {
           </section>
           {" "}
           <div className="editor-bar">
-            <div id="editor-splitter" className="editor-splitter" role="separator" aria-orientation="horizontal" aria-label="편집기 높이 조절" aria-valuemin={96} aria-valuemax={1200} tabIndex={0} title="드래그 또는 ↑ ↓ 키로 편집기 높이 조절 · 더블클릭: 편집기 줄이기 / 되돌리기"></div>
-            <button id="editor-collapse" type="button" className="quiet editor-collapse" title="편집기를 최소 높이로 줄여 결과를 크게 봅니다. 다시 누르면 되돌립니다.">결과 크게</button>
+            <div id="editor-splitter" className="editor-splitter" role="separator" aria-orientation="horizontal" aria-label="편집기 높이 조절" aria-valuemin={96} aria-valuemax={1200} tabIndex={0} title="드래그 또는 ↑ ↓ 키로 편집기 높이 조절 · 더블클릭: 편집기 줄이기 / 되돌리기" {...editorHeight.splitter}></div>
+            <button id="editor-collapse" type="button" className="quiet editor-collapse" title="편집기를 최소 높이로 줄여 결과를 크게 봅니다. 다시 누르면 되돌립니다." onClick={editorHeight.toggle}>{editorHeight.collapsed ? '편집기 펼치기' : '결과 크게'}</button>
           </div>
           <div id="composer-home">
             <section id="query-composer" className="card request-card" aria-label="쿼리 입력">
@@ -538,7 +743,7 @@ export function TabQuery() {
           {" "}
         </div>
         {" "}
-        <div id="side-resize" className="side-resize" role="separator" aria-orientation="vertical" aria-label="오른쪽 패널 너비 조절" aria-valuemin={260} aria-valuemax={900} tabIndex={0} title="드래그 또는 ← → 키로 오른쪽 패널 너비 조절"></div>
+        <div id="side-resize" className="side-resize" role="separator" aria-orientation="vertical" aria-label="오른쪽 패널 너비 조절" aria-valuemin={260} aria-valuemax={900} tabIndex={0} title="드래그 또는 ← → 키로 오른쪽 패널 너비 조절" {...sideWidth}></div>
         <aside id="request-side-panel" className="card request-side-panel">
           <div className="side-tabs" role="tablist" aria-label="대화와 요청 히스토리">
             <button id="side-conversation-tab" role="tab" aria-controls="conversation-panel" aria-selected="false" tabIndex={-1}>대화</button>
@@ -557,14 +762,14 @@ export function TabQuery() {
           <section id="request-history-panel" className="request-history-panel" role="tabpanel" aria-labelledby="side-history-tab">
             <div className="card-heading">
               <h2>요청 히스토리</h2>
-              <button id="refresh-requests" className="quiet">새로고침</button>
+              <button id="refresh-requests" className="quiet" disabled={refreshing} onClick={() => runBusy('refresh-requests', '히스토리를 가져오는 중…', async () => { await refreshDetail(); notice('히스토리를 갱신했습니다.'); })}>{refreshing ? '처리 중…' : '새로고침'}</button>
             </div>
             <p className="panel-description">
               누르면 원문을 입력창에 불러옵니다.
               <br />
               실행 버튼을 눌러 조회하세요.
             </p>
-            <div id="request-history"></div>
+            <RequestHistory />
           </section>
           <div id="side-composer" hidden>
             <form id="conversation-form" onSubmit={event => { event.preventDefault(); submitRequest('natural', true); }}>
@@ -587,19 +792,20 @@ export function TabQuery() {
           </div>
         </aside>
         <nav id="side-rail" className="side-rail" aria-label="오른쪽 패널">
-          <button id="rail-toggle" className="panel-toggle" type="button" aria-pressed="false" title="오른쪽 패널 열기/닫기" aria-label="오른쪽 패널 열기/닫기">
+          <button id="rail-toggle" className="panel-toggle" type="button" aria-pressed={Boolean(side)} title="오른쪽 패널 열기/닫기" aria-label="오른쪽 패널 열기/닫기"
+            onClick={() => { if (get().sidePanel) setSide(null); else editor.conversation.show(get().lastSide); }}>
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
               <rect x="3.5" y="4.5" width="17" height="15" rx="3" />
               <path d="M14.5 4.5v15" />
             </svg>
           </button>
-          <button id="rail-conversation" type="button" aria-pressed="false" title="대화" aria-label="대화 패널">
+          <button id="rail-conversation" type="button" title="대화" aria-label="대화 패널" {...rail('conversation')}>
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M4 5h16v11H9l-5 4z" />
             </svg>
             <span>대화</span>
           </button>
-          <button id="rail-history" type="button" aria-pressed="false" title="요청 히스토리" aria-label="요청 히스토리 패널">
+          <button id="rail-history" type="button" title="요청 히스토리" aria-label="요청 히스토리 패널" {...rail('history')}>
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="8" />
               <path d="M12 8v4l3 2" />

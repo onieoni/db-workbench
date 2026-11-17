@@ -66,6 +66,7 @@ declare global {
     Worksheets: {attach(options: {input: HTMLTextAreaElement; strip: HTMLElement; save: (id: string, body: unknown) => Promise<unknown>; notice: (text: string, error?: boolean) => void; engine: () => string}): Sheets};
     EditorCompletion: {attach(editor: HTMLTextAreaElement, popup: HTMLElement, list: HTMLElement): Completion};
     EditorHighlight: {attach(editor: HTMLTextAreaElement, layer: HTMLElement, engine: () => string): Highlight};
+    RequestDiagnostics: {render(value: unknown): HTMLElement | null};
     ConversationPanel: {attach(options: {onNew: () => void; onResult: (id: string) => void; onLayout: () => void; onShow: (mode: string) => void}): Conversation};
   }
   interface HTMLElement {

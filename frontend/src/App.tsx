@@ -25,7 +25,8 @@ export function App() {
       .then(() => {
         const {preferences} = get();
         if (preferences.theme) DbwTheme.set(preferences.theme);
-        set({explorerCollapsed: preferences.explorerCollapsed === true, provider: defaultProvider(get())});
+        set(state => ({explorerCollapsed: preferences.explorerCollapsed === true, provider: defaultProvider(get()),
+          sidePanel: preferences.sidePanel || null, lastSide: preferences.sidePanel || state.lastSide}));
       })
       .catch(error => notice('앱을 불러오지 못했습니다: ' + error.message, true))
       .finally(() => { document.documentElement.dataset.loaded = 'true'; });

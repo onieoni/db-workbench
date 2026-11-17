@@ -539,13 +539,13 @@ export async function cancelQuery() {
 
 // ---- Requests
 
-export function performRequest(key: string, action: string, payload: Record<string, unknown> & {input: string; inputType: string}, origin: Origin | null = null) {
+export function performRequest(key: string, action: string, payload: Record<string, unknown> & {input: string; inputType?: string}, origin: Origin | null = null) {
   return runBusy(key, '요청을 처리하는 중… 필요한 대상 확인 후 최종 결과까지 이어갑니다.', async () => {
     resetOutput();
     switchToQuery();
     const text = payload.input, side = key === 'run-conversation';
     editor.conversation.begin(text, payload, side);
-    const progressId = beginProgress(payload.inputType);
+    const progressId = beginProgress(payload.inputType || '');
     try {
       const response = await api<Response>(route('/' + action), {...payload, progressId});
       editor.conversation.end();
