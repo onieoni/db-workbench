@@ -1,5 +1,5 @@
 import {useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode} from 'react';
-import {connectionAction, copyText, loadExplorer, openConnectionForm, openScopes, discoverScopes, reorderConnections, selectConnection, showDdl, type ConnectionAction} from '../connections';
+import {connectionAction, copyText, loadExplorer, openConnectionForm, openScopes, reorderConnections, selectConnection, showDdl, type ConnectionAction} from '../connections';
 import {analysisOf, openAnalysisDocument, openInterview} from '../analysis';
 import {browseExplorerTable, countTableRows, fillTableSql} from '../query';
 import {editStructure, showCompare, showEr, startDump, startImport} from '../tools';
@@ -250,6 +250,7 @@ function ConnectionBranch({connection: c, ordered, folded, filter}: {connection:
   const items = (): MenuItem[] => [
     active ? {label: '연결 해제', run: () => connectionAction(c, 'disconnect')} : {label: '연결 (조회 대상으로)', run: () => connectionAction(c, 'connect')},
     {label: '테이블 목록 새로고침', run: () => connectionAction(c, 'refresh')},
+    ...(active ? [{label: c.engine === 'postgres' ? '스키마 선택…' : 'DB 선택…', run: openScopes}] : []),
     {label: '연결 설정', run: () => connectionAction(c, 'settings')},
     {label: '연결 복제', run: () => connectionAction(c, 'duplicate')},
   ];
@@ -287,7 +288,7 @@ function ConnectionBranch({connection: c, ordered, folded, filter}: {connection:
       <Button variant="primary" id={active ? 'onboard-scopes' : undefined} onClick={async () => {
         if (blocked(get())) return;
         if (get().active !== c.id) await selectConnection(c.id);
-        if (get().active === c.id) { openScopes(); discoverScopes(); }
+        if (get().active === c.id) openScopes();
       }}>DB 목록 불러오기</Button>
     </div>
   );

@@ -183,10 +183,12 @@ export async function revokeKnowledgeLookup() {
   }
 }
 
+// Opens the DB/schema picker and refreshes the server's list, so DBs created or granted since the last look show up.
 export function openScopes() {
   const state = get();
   if (blocked(state) || !state.detail) return;
   set({scope: {selected: state.detail.connection.allowedSchemas, error: ''}});
+  return discoverScopes();
 }
 
 export function discoverScopes() {

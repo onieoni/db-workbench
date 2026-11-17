@@ -27,9 +27,9 @@ export function ScopeDialog() {
         applyScopes(choices.filter(name => fixed(name) || selected.has(name)));
       }}>
         <DialogHeading eyebrow="EXPLORER SCOPE" title={postgres ? '스키마 선택' : 'DB 선택'} titleId="scope-title" onClose={close} closeProps={{'data-close': "scope-dialog"}} />
-        <p className="panel-description">목록을 불러온 뒤 조회할 범위를 직접 선택하세요. 목록을 불러오는 것만으로 조회 권한이 추가되지는 않습니다.</p>
+        <p className="panel-description">서버에서 보이는 목록을 열 때마다 새로 불러옵니다. 조회할 범위를 직접 선택하세요. 목록을 불러오는 것만으로 조회 권한이 추가되지는 않습니다.</p>
         <button id="discover-scopes" type="button" onClick={discoverScopes}>
-          {busyKey === 'discover-scopes' ? '처리 중…' : postgres ? '스키마 목록 불러오기' : 'DB 목록 불러오기'}
+          {busyKey === 'discover-scopes' ? '처리 중…' : postgres ? '스키마 목록 다시 불러오기' : 'DB 목록 다시 불러오기'}
         </button>
         <p id="scope-error" className="error" role="alert">{scope?.error}</p>
         <div id="scope-options">

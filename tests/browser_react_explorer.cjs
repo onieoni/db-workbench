@@ -129,6 +129,11 @@ assert.equal(await page.locator(target+' .database-branch[data-scope="main"] > .
 assert.equal(await page.locator(target+' .database-branch[data-scope="main"]').evaluate(e=>e.open),false,'a newly added scope starts folded');
 await page.click('#select-scopes');assert.equal(await page.locator('#scope-title').innerText(),'DB 선택');await page.check('#scope-options input[value="archive"]');
 await page.click('#apply-scopes');await idle();assert.equal(await page.locator(target+' .database-branch[data-scope="archive"]').count(),1);
+// Opening the picker again (here from the connection menu) refreshes the server's list: a DB created since shows up.
+await require('./route_once.cjs')(page,'**/discover-scopes',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({schemas:['archive','main','reports'],collectedAt:'2026-11-17T00:00:00Z'})}));
+await page.locator(target+' > summary').click({button:'right'});await page.getByRole('menuitem',{name:'DB 선택…'}).click();await idle();
+assert.deepEqual(await page.locator('#scope-options input').evaluateAll(xs=>xs.map(x=>x.value+(x.checked?'+':''))),['archive+','main+','reports']);
+await page.locator('#scope-dialog [data-close]').first().click();
 // Deleting asks first, closes the workspace and removes the row.
 await C.settings(page);page.once('dialog',d=>d.accept());await page.click('#delete-connection');await idle();
 assert.equal(await page.locator('#connection-dialog').isVisible(),false);assert.equal(await C.active(page),'');assert.equal(await page.locator('#schema > .connection-branch').count(),2);
