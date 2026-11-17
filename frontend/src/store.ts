@@ -71,6 +71,33 @@ export interface Detail {
   [key: string]: unknown;
 }
 
+// A result tab. Tabs are mutable records shared with the result grid (it keeps its draft on `grid`); after changing
+// one, call touchResults() so the screen updates.
+export interface ResultTab {
+  id: string;
+  title: string;
+  number: number;
+  input: string;
+  table: Table | null;
+  status: 'loading' | 'success' | 'error';
+  error?: string;
+  connectionId: string;
+  connectionRevision: number;
+  connectionName: string;
+  // Server response; typed when the screens that read it move.
+  response?: any;
+  sql?: string;
+  requestId?: string;
+  scriptLabel?: string;
+  sort?: unknown;
+  filter?: string | null;
+  filterDraft?: string | null;
+  totalRows?: string | number | null;
+  editStale?: boolean;
+  gridWidths?: number[];
+  grid?: {dirty(): boolean; discard(): void; rows(): number};
+}
+
 export interface MenuItem {
   label: string;
   run: () => void;
@@ -95,8 +122,21 @@ export interface AppState {
   detail: Detail | null;
   busy: boolean;
   loadingConnection: boolean;
-  resultTabs: {connectionId: string; id: string}[];
+  resultTabs: ResultTab[];
   activeResultId: string | null;
+  resultCounter: number;
+  // The table last browsed from the explorer (highlighted there).
+  selectedTable: Table | null;
+  // AI model for requests from the editor and the side conversation.
+  provider: string;
+  // A request that could be SQL or a question asks which one it is.
+  inputChoice: boolean;
+  // Below the editor: what ran last, with an optional follow-up action.
+  editorRunInfo: {text: string; action?: {label: string; run: () => void}} | null;
+  // The request status line above the editor.
+  progress: {state: 'pending' | 'done' | 'error'; label: string; start: number; leaving: boolean} | null;
+  // "새 질문": the next editor request ignores the current result.
+  mainFresh: boolean;
   // Screen state
   tab: Tab;
   notice: {text: string; error: boolean} | null;
@@ -135,6 +175,13 @@ export const useStore = create<AppState>(() => ({
   loadingConnection: false,
   resultTabs: [],
   activeResultId: null,
+  resultCounter: 0,
+  selectedTable: null,
+  provider: '',
+  inputChoice: false,
+  editorRunInfo: null,
+  progress: null,
+  mainFresh: false,
   tab: 'query',
   notice: null,
   settingsOpen: false,
@@ -225,6 +272,9 @@ export function defaultProvider(state: AppState) {
   const available = state.providerCatalog.filter(provider => provider.available);
   return (available.find(provider => provider.id === state.preferences.defaultProvider) || available[0])?.id || '';
 }
+
+export const touchResults = () => set(state => ({resultTabs: [...state.resultTabs]}));
+export const activeResult = (state: AppState = get()) => state.resultTabs.find(t => t.id === state.activeResultId);
 
 export const hasScopes = (state: AppState) => Boolean(state.detail?.connection.allowedSchemas.length);
 

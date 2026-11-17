@@ -1,5 +1,6 @@
 import {useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode} from 'react';
-import {connectionAction, copyText, loadExplorer, openConnectionForm, openScopes, discoverScopes, reorderConnections, selectConnection, showDdl, useTableConnection, type ConnectionAction} from '../connections';
+import {connectionAction, copyText, loadExplorer, openConnectionForm, openScopes, discoverScopes, reorderConnections, selectConnection, showDdl, type ConnectionAction} from '../connections';
+import {browseExplorerTable, countTableRows, fillTableSql} from '../query';
 import {SqlCompletion} from '../sqlCompletion';
 import {blocked, engineName, get, set, useStore, type Connection, type MenuItem, type Schema, type Table} from '../store';
 
@@ -136,13 +137,23 @@ function TableParts({connection, table}: {connection: Connection; table: Table})
 function TableEntry({connection, table, schema}: {connection: Connection; table: Table; schema: Schema}) {
   const key = connection.id + ':columns:' + table.schema + '.' + table.name;
   const open = useStore(state => state.expanded[key] === true);
+  const selected = useStore(state => connection.id === state.active && state.selectedTable?.schema === table.schema && state.selectedTable?.name === table.name);
+  const busyKey = 'table:' + connection.id + ':' + table.schema + '.' + table.name;
+  const working = useStore(state => state.busyKey === busyKey);
   const name = table.schema + '.' + table.name;
+  const browse = () => browseExplorerTable(connection.id, table, busyKey);
+  // ER, import and structure editing join with the schema tools (plan step 6).
   const items = (): MenuItem[] => {
     const sql = SqlCompletion.tableSql(connection.engine, table);
+    const templates = ([['SELECT', sql.select], ['INSERT', sql.insert], ['UPDATE', sql.update], ['DELETE', sql.delete]] as [string, string | undefined][])
+      .filter(([, text]) => text).map(([kind, text]) => ({label: kind + ' 문 만들기', run: () => fillTableSql(connection.id, kind, text!)}));
     return [
+      {label: '처음 500행 조회', run: browse},
       {label: '속성 보기', run: () => set({tableProperties: {connection, table, schema}})},
+      {label: '행 수 조회', run: () => countTableRows(connection.id, table, sql.count)},
       {label: '이름 복사', run: () => copyText(table.name, '테이블 이름')},
       {label: '전체 이름 복사', run: () => copyText(sql.qualified, '전체 이름')},
+      ...templates,
       {label: 'DDL 보기 · 복사', run: () => showDdl(connection.id, table)},
     ];
   };
@@ -152,10 +163,10 @@ function TableEntry({connection, table, schema}: {connection: Connection; table:
       <div className="table-row" onContextMenu={menu.onContextMenu}>
         <button className="column-toggle" aria-label={name + ' 컬럼 펼치기/접기'} aria-expanded={open}
           onClick={() => set(state => ({expanded: {...state.expanded, [key]: !open}}))}>{open ? '⌄' : '›'}</button>
-        <button className="table-select" data-connection={connection.id} data-schema={table.schema} data-table={table.name}
-          title={name + ' · 처음 500행 조회 · 우클릭: 행 수·이름 복사·SQL 만들기·DDL'} aria-label={name + ' 조회'} aria-pressed="false"
-          onClick={() => useTableConnection(connection.id)} onKeyDown={menu.onKeyDown}>
-          <span className="tree-icon">▦</span><span className="tree-label">{table.name}</span>
+        <button className={'table-select' + (selected ? ' active' : '')} data-connection={connection.id} data-schema={table.schema} data-table={table.name}
+          title={name + ' · 처음 500행 조회 · 우클릭: 행 수·이름 복사·SQL 만들기·DDL'} aria-label={name + ' 조회'} aria-pressed={selected} disabled={working}
+          onClick={browse} onKeyDown={menu.onKeyDown}>
+          {working ? '처리 중…' : <><span className="tree-icon">▦</span><span className="tree-label">{table.name}</span></>}
         </button>
       </div>
       <div className="table-columns" hidden={!open}><TableParts connection={connection} table={table} /></div>

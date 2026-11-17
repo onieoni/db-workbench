@@ -1,6 +1,6 @@
 // React UI step 4 (docs/superpowers/plans/2026-11-16-react-ui.md): explorer and connection management on the React
 // page. These are the parts of browser_explorer.cjs, browser_connection_tools.cjs and browser_workspace.cjs that do not
-// need the editor or the result grid (step 5); once those move, the original tests run against the React page.
+// need the right-hand panel or cell edits; browser_explorer.cjs itself also runs against the React page.
 // Synthetic local DB only. Needs `npm run build --prefix frontend` first.
 const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{once}=require('node:events'),assert=require('node:assert/strict'),path=require('node:path');
 const C=require('./connections.cjs');
@@ -58,9 +58,9 @@ assert.match(await page.locator('#notice').innerText(),/전체 이름을 복사�
 await menu('DDL 보기 · 복사');await page.locator('#ddl-dialog').waitFor();assert.match(await page.locator('#ddl-body').innerText(),/^CREATE TABLE `orders`/);
 assert.equal(await page.locator('#ddl-title').innerText(),'main.orders');await page.click('#ddl-copy');assert.match(await page.evaluate(()=>window.copied.at(-1)),/^CREATE TABLE/);
 await page.locator('#ddl-dialog [data-close]').click();assert.equal(await page.locator('#ddl-dialog').isVisible(),false);
-await ordersRow.locator('.table-select').focus();await page.keyboard.press('Shift+F10');assert.equal(await page.evaluate(()=>document.activeElement.textContent),'속성 보기');
+await ordersRow.locator('.table-select').focus();await page.keyboard.press('Shift+F10');assert.equal(await page.evaluate(()=>document.activeElement.textContent),'처음 500행 조회');
 await page.keyboard.press('End');assert.equal(await page.evaluate(()=>document.activeElement.textContent),'DDL 보기 · 복사');
-await page.keyboard.press('ArrowDown');assert.equal(await page.evaluate(()=>document.activeElement.textContent),'속성 보기','arrow keys wrap');
+await page.keyboard.press('ArrowDown');assert.equal(await page.evaluate(()=>document.activeElement.textContent),'처음 500행 조회','arrow keys wrap');
 await page.keyboard.press('Escape');assert.equal(await page.locator('[role="menu"]').count(),0);
 await ordersRow.click({button:'right'});await page.click('#connection-title');assert.equal(await page.locator('[role="menu"]').count(),0,'a click elsewhere closes the menu');
 await menu('속성 보기');await page.locator('#table-dialog').waitFor();assert.equal(await page.locator('#table-dialog-title').innerText(),'main.orders');
@@ -137,7 +137,7 @@ assert.match(await page.locator('#notice').innerText(),/연결을 삭제했습�
 // Groups fold.
 await page.locator('#schema > .explorer-group button:first-child').nth(1).click();assert.equal(await root(maria).isHidden(),true);
 assert.equal(await page.locator('#schema > .explorer-group button:first-child').nth(1).innerText(),'▸ 직접 연결 · 2');
-assert.equal(executions.length,0,'nothing in the explorer runs a query');
+assert.equal(executions.length,1,'only the table click ran a query (its first 500 rows)');
 assert.deepEqual(errors,[],JSON.stringify(errors));
 console.log('React explorer checks passed: groups and tree, filter, expand selects, failed switch, table menu (copy, DDL, properties, keyboard), reorder and reload, row tools, connection form (test, engine, Kubernetes, save, delete), scope onboarding and apply.');
 }finally{if(browser)await browser.close();child.kill();}

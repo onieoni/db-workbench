@@ -46,7 +46,10 @@ export function SettingsDialog() {
       <fieldset className="settings-theme">
         <legend>기본 AI 모델</legend>
         <select id="default-provider" aria-label="기본 AI 모델" value={provider} disabled={modelOff}
-          onChange={event => savePreference({defaultProvider: event.target.value}, '기본 AI 모델 설정을 저장하지 못했습니다')}>
+          onChange={event => {
+            set({provider: event.target.value});
+            savePreference({defaultProvider: event.target.value}, '기본 AI 모델 설정을 저장하지 못했습니다');
+          }}>
           {catalog.map(item => (
             <option key={item.id} value={item.id} disabled={!item.available}>{item.label + (item.available ? '' : ' · 미설치')}</option>
           ))}

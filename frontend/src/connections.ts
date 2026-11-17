@@ -9,6 +9,13 @@ export const route = (suffix = '') => path(get().active!, suffix);
 // Each selection gets a number; an answer for an older selection is dropped.
 let selectionVersion = 0;
 
+// The query screen (query.ts) prepares for a newly opened connection and may stop a disconnect (unsaved cell edits).
+export const screenHooks = {
+  opened: (_detail: Detail) => {},
+  mayClose: () => true,
+  closed: () => {},
+};
+
 // The query target's detail also fills its explorer tree, which stays when another connection becomes the target.
 function setDetail(detail: Detail) {
   const id = detail.connection.id;
@@ -30,6 +37,7 @@ export async function selectConnection(id: string) {
     if (version !== selectionVersion) return;
     set({active: id});
     setDetail(detail);
+    screenHooks.opened(detail);
     notice('');
     if (hasScopes(get()) && !detail.schema?.collectedAt) {
       notice('자동완성을 위해 테이블·컬럼 정보를 수집하는 중…');
@@ -62,8 +70,9 @@ export async function refreshDetail() {
 // Back to "no DB selected": the workspace closes; result tabs and saved passwords stay. Selecting again reopens it.
 export function disconnectConnection() {
   const state = get();
-  if (blocked(state) || !state.active) return;
+  if (blocked(state) || !state.active || !screenHooks.mayClose()) return;
   selectionVersion++;
+  screenHooks.closed();
   const name = state.detail?.connection.name || '';
   set({active: null, detail: null});
   notice(name + ' 연결을 해제했습니다. 저장한 비밀번호와 열린 결과 탭은 유지됩니다.');

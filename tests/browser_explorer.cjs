@@ -108,8 +108,9 @@ const path=require('node:path');
   const before=await sidebarWidth(),hb=await handle.boundingBox();await page.mouse.move(hb.x+hb.width/2,hb.y+300);await page.mouse.down();await page.mouse.move(hb.x+hb.width/2+120,hb.y+300,{steps:8});await page.mouse.up();
   assert(Math.abs(await sidebarWidth()-(before+120))<=2,'sidebar follows the drag');await page.waitForResponse(r=>r.url().endsWith('/api/preferences')).catch(()=>{});
   await handle.focus();await page.keyboard.press('ArrowLeft');const saved=await sidebarWidth();await page.waitForTimeout(200);
-  // Tree scroll position survives re-render now that the tree (not the whole sidebar) scrolls.
-  await page.evaluate(()=>{const f=document.createElement('div');f.id='tall';f.style.height='2000px';document.querySelector('#table-sidebar').append(f);document.querySelector('#table-sidebar').scrollTop=400;renderSchema();});
+  // Tree scroll position survives re-render now that the tree (not the whole sidebar) scrolls. (The React page has
+  // no full repaint to call: its updates keep the tree's elements.)
+  await page.evaluate(()=>{const f=document.createElement('div');f.id='tall';f.style.height='2000px';document.querySelector('#table-sidebar').append(f);document.querySelector('#table-sidebar').scrollTop=400;window.renderSchema?.();});
   assert.equal(await page.locator('#table-sidebar').evaluate(e=>e.scrollTop),400);await page.evaluate(()=>document.querySelector('#tall').remove());
   await page.reload();await require('./browser_start.cjs')(page);assert.deepEqual(await order(),[maria,pg]);assert.equal(await sidebarWidth(),saved,'width restored after reload (new origin in the desktop app)');
   assert.deepEqual(errors,[]);

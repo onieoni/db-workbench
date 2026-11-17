@@ -1,7 +1,357 @@
-import {useStore} from '../../store';
+import {useEffect, useRef, useState, type KeyboardEvent} from 'react';
+import {api} from '../../api';
+import {ResultGrid, type GridOptions} from '../../legacy';
+import {activateResultTab, cancelQuery, currentView, discardGridPrompt, editor, explainRequest, formatRequest, loadEditor, openSqlFile, pageResult,
+  refreshTable, removeResultTab, runScript, saveExport, saveSql, sqlFileChosen, startFreshQuestion, submitRequest, useCurrentResult, validExportTab} from '../../query';
+import {SqlCompletion} from '../../sqlCompletion';
+import {activeResult, blocked, engineName, get, hasScopes, noModel, notice, set, useStore, type AppState, type ResultTab} from '../../store';
+
+// Data 조회: result tabs above, the SQL editor below, conversation and request history on the right. The editor, the
+// result grid and the conversation panel are the current page's modules, hosted on these elements (plan step 5);
+// React renders the rest. The markup stays structurally fixed because those modules own parts of it.
+
+const NO_MODEL_HINT = 'AI 모델이 연결되지 않았습니다. SQL은 그대로 실행되고, 자연어 요청·자동 분석·대화는 Codex CLI 또는 Claude Code CLI를 설치하고 로그인한 뒤 사용할 수 있습니다.';
+
+const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+// Cell edits, sort, filter, record view and FK navigation join in later steps of plan step 5.
+const gridOptions = (): GridOptions => ({
+  sort: null, filterValue: null, references: null, record: null,
+  canEdit: () => false, blocked: () => blocked(get()), notice, preview: () => {},
+});
+
+function renderTable(target: HTMLElement, data: {columns?: (string | {name: string})[]; rows?: unknown[][]; rowCount?: number; edit?: {values?: string[][]}}, tab: ResultTab) {
+  if (data.rows?.length) { ResultGrid.render(target, data, tab, gridOptions()); return; }
+  const make = (tag: string, text?: string, className?: string) => {
+    const element = document.createElement(tag);
+    if (text !== undefined) element.textContent = text;
+    if (className) element.className = className;
+    return element;
+  };
+  if (!data.columns?.length) { target.replaceChildren(make('div', data.rowCount ? '결과 ' + data.rowCount + '행' : '조회 결과가 없습니다.', 'empty')); return; }
+  const table = make('table'), head = make('tr');
+  for (const column of data.columns) head.append(make('th', typeof column === 'string' ? column : column.name));
+  const thead = make('thead');
+  thead.append(head);
+  table.append(thead, make('tbody'));
+  target.replaceChildren(table, make('div', '조건에 맞는 행이 없습니다.', 'empty'));
+}
+
+// The active tab's rows; the grid keeps its own state on the tab.
+function paintResults(state: AppState) {
+  const target = byId('results'), tab = activeResult(state);
+  target.gridFinish?.();
+  target.gridUpdate = null;
+  target.gridFinish = null;
+  const empty = (text: string) => { const element = document.createElement('div'); element.className = 'empty'; element.textContent = text; target.replaceChildren(element); };
+  target.classList.toggle('explain-result', Boolean(tab?.response?.explain));
+  if (!state.active && !tab) return empty('테이블을 선택하거나 SQL·자연어로 요청해 보세요.');
+  if (!tab) return empty('조회할 때마다 새 결과 탭이 열립니다.');
+  if (tab.status === 'loading') return empty('요청을 처리하는 중…');
+  if (tab.status === 'error') return empty(tab.error || '');
+  const response = tab.response;
+  if (!response.result) return empty(response.hasPreview ? '변경 미리보기 요청입니다. 다시 실행하면 새 미리보기를 확인할 수 있습니다.' : '실행된 조회는 없습니다. 아래 답변을 확인해 주세요.');
+  renderTable(target, response.result, tab);
+}
+
+function syncCompletion(state: AppState) {
+  const index = SqlCompletion.buildIndex({connection: state.detail?.connection || {}, schema: state.detail?.schema || {}, dialectProfile: state.detail?.dialect});
+  editor.completion.setIndex(index);
+  editor.highlight.setKeywords(index.keywords);
+}
+
+// The editor, completion, highlighting and the conversation panel attach once; they follow the store from then on.
+function useHostedModules() {
+  useEffect(() => {
+    if (editor.sheets) return;
+    const input = byId<HTMLTextAreaElement>('request-input');
+    const engine = () => get().detail?.connection.engine || 'mariadb';
+    editor.sheets = window.Worksheets.attach({input, strip: byId('worksheet-tabs'), notice, engine,
+      save: (id, body) => api('/connections/' + encodeURIComponent(id) + '/worksheets', body)});
+    editor.completion = window.EditorCompletion.attach(input, byId('sql-completion'), byId('sql-suggestions'));
+    editor.highlight = window.EditorHighlight.attach(input, byId('editor-highlight'), engine);
+    editor.conversation = window.ConversationPanel.attach({
+      onLayout: () => {},
+      onShow: () => {},
+      onResult: id => {
+        const state = get(), tab = state.resultTabs.find(t => t.id === id);
+        if (blocked(state) || (tab && tab.connectionId !== state.active)) return;
+        set({activeResultId: id});
+      },
+      onNew: startFreshQuestion,
+    });
+    syncCompletion(get());
+    paintResults(get());
+    let resultKey: string | null = null;
+    return useStore.subscribe((state, prev) => {
+      const detail = state.detail, before = prev.detail;
+      if (detail?.connection !== before?.connection || detail?.schema !== before?.schema || detail?.dialect !== before?.dialect) syncCompletion(state);
+      if (detail !== before || state.resultTabs !== prev.resultTabs || state.activeResultId !== prev.activeResultId) {
+        editor.conversation.update(detail, state.resultTabs, activeResult(state));
+        // Switching to another result drops "새 질문".
+        const tab = activeResult(state), key = tab && (currentView() || validExportTab(tab)) ? tab.id + ':' + tab.connectionRevision : null;
+        if (key !== resultKey) { resultKey = key; if (state.mainFresh) set({mainFresh: false}); }
+      }
+      if (state.resultTabs !== prev.resultTabs || state.activeResultId !== prev.activeResultId || state.active !== prev.active) paintResults(state);
+      if (blocked(state) !== blocked(prev) || detail !== before) {
+        editor.conversation.setBlocked(blocked(state));
+        if (blocked(state)) editor.completion.close();
+        byId('results').gridUpdate?.();
+      }
+      // The conversation panel owns this button's disabled state; without a model it stays off.
+      if (noModel(state)) {
+        const run = byId<HTMLButtonElement>('run-conversation');
+        run.disabled = true;
+        run.title = NO_MODEL_HINT;
+      }
+    });
+  }, []);
+}
+
+function ResultTabs() {
+  const tabs = useStore(state => state.resultTabs);
+  const active = useStore(state => state.activeResultId);
+  const isBlocked = useStore(blocked);
+  const detailName = useStore(state => state.detail?.connection.name || '');
+  const ref = useRef<HTMLDivElement>(null);
+  // Keep the active tab in view.
+  useEffect(() => {
+    const root = ref.current!, current = root.querySelector('.result-tab.active');
+    if (!current) return;
+    const a = current.getBoundingClientRect(), r = root.getBoundingClientRect();
+    if (a.right > r.right) root.scrollLeft += a.right - r.right;
+    else if (a.left < r.left) root.scrollLeft -= r.left - a.left;
+  }, [tabs, active]);
+  const multiple = tabs.some(t => t.connectionId !== tabs[0]?.connectionId);
+  const close = async (tab: ResultTab) => {
+    if (blocked(get()) || !discardGridPrompt(tab)) return;
+    const index = get().resultTabs.findIndex(t => t.id === tab.id);
+    if (index < 0) return;
+    const wasActive = get().activeResultId === tab.id, remaining = get().resultTabs.filter(t => t.id !== tab.id);
+    removeResultTab(tab.id);
+    if (wasActive) {
+      const fallback = remaining[Math.min(index, remaining.length - 1)]?.id;
+      if (fallback) await activateResultTab(fallback);
+    } else if (get().activeResultId) byId(get().activeResultId!)?.focus();
+  };
+  return (
+    <div id="result-tabs" role="tablist" aria-label="조회 결과 탭" ref={ref} inert={isBlocked}>
+      {tabs.map(t => {
+        const kind = t.table ? 'table' : t.response?.inputType || 'query', selected = t.id === active;
+        const label = t.table ? t.table.name : t.scriptLabel || (kind === 'natural' ? t.input.replace(/\s+/g, ' ').trim() : '조회 ' + t.number);
+        const context = (t.table ? t.table.schema : kind === 'natural' ? '자연어' : 'SQL 쿼리') + (multiple ? ' · ' + (t.connectionName || t.connectionId) : '');
+        return (
+          <div key={t.id} className={'result-tab' + (selected ? ' active' : '')} data-kind={kind}>
+            <button className="result-tab-select" id={t.id} role="tab" aria-controls="result-panel" aria-selected={selected} tabIndex={selected ? 0 : -1}
+              aria-label={t.title + (t.status === 'loading' ? ' · 처리 중' : t.status === 'error' ? ' · 실패' : '')}
+              title={(t.connectionName || detailName) + ' · ' + t.title + '\n' + (t.input || '')}
+              onClick={() => { if (!blocked(get())) activateResultTab(t.id); }}
+              onKeyDown={event => {
+                if (blocked(get())) return;
+                const all = get().resultTabs, index = all.indexOf(t), count = all.length;
+                const next = ({ArrowRight: (index + 1) % count, ArrowLeft: (index + count - 1) % count, Home: 0, End: count - 1} as Record<string, number>)[event.key];
+                if (next === undefined) return;
+                event.preventDefault();
+                activateResultTab(all[next].id);
+              }}>
+              <span className="result-tab-icon" aria-hidden="true">{kind === 'table' ? '▦' : kind === 'natural' ? '◇' : 'SQL'}</span>
+              <span className="result-tab-labels"><span className="result-tab-name">{label}</span><small className="result-tab-context">{context}</small></span>
+              {(t.status === 'loading' || t.status === 'error') && <span className="result-tab-status">{t.status === 'loading' ? '…' : '!'}</span>}
+            </button>
+            <button className="close-result-tab" aria-label={t.title + ' 탭 닫기'} onClick={() => close(t)}>×</button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function resultMeta(tab: ResultTab) {
+  const result = tab.response.result, offset = result.offset || 0, count = result.rowCount ?? result.rows?.length ?? 0;
+  let meta = offset || result.truncated ? (count ? (offset + 1) + '–' + (offset + count) : '0') + '행' + (result.truncated ? ' · 아래 다음 500행으로 이어서 조회' : '') : count + '행';
+  if (tab.totalRows != null) meta += ' · 전체 ' + BigInt(tab.totalRows).toLocaleString() + '행';
+  if (tab.filter) meta += ' · 필터 적용';
+  if (tab.table) meta += tab.sort ? ' · 정렬 적용' : tab.table.primaryKey?.length ? ' · 기본키 순' : ' · 순서 미지정';
+  return meta;
+}
+
+function editHint(tab: ResultTab, allowWrites: boolean) {
+  const response = tab.response, result = response.result;
+  if (response.export) return (response.export.migration ? 'DDL + INSERT · ' : '') + response.export.tables.map((t: {schema: string; table: string; rowCount: number}) => t.schema + '.' + t.table + ' ' + t.rowCount + '행').join(' · ')
+    + ' · 파일 생성만 완료, DB 미적용 · 대상 DB의 제약·실행 순서·시퀀스는 별도 확인';
+  if (result.explain) return 'DB 최적화기의 실행 계획 · 조회는 실행하지 않았습니다 · ANALYZE(실제 실행)는 사용하지 않습니다';
+  if (result.edit) return '더블클릭 / F2 셀에서 편집 · ⤢ 또는 ⌘/Ctrl+Shift+Enter 크게 편집 · 방향키 / Tab / Enter 이동 · Shift 범위 선택 · 복사·붙여넣기 · 우클릭으로 행 삭제·추가 · PK 수정 가능 · ⌘/Ctrl+S 또는 ⌘/Ctrl+Enter 셀 변경 즉시 저장 · 행 추가·삭제는 미리보기 후 적용';
+  if (tab.editStale) return '변경 전 조회 결과입니다. 다시 조회하면 셀을 수정할 수 있습니다.';
+  return allowWrites ? '셀 수정은 기본키가 있는 단일 테이블 SELECT * 결과에서 지원합니다.' : '읽기 전용 · 연결 설정에서 데이터 변경을 허용할 수 있습니다.';
+}
+
+// Parts of the result heading that follow the active tab.
+function useResultHeader() {
+  useStore(state => state.resultTabs);
+  const tab = useStore(state => activeResult(state));
+  const connection = useStore(state => state.detail?.connection);
+  const busyKey = useStore(state => state.busyKey);
+  const response = tab?.status === 'success' ? tab.response : null, result = response?.result;
+  const migration = Boolean(response?.export?.migration), saveLabel = migration ? '마이그레이션 .sql 저장' : 'INSERT .sql 저장';
+  const offset = result?.offset || 0;
+  const pager = Boolean(result && !response.export && tab!.sql && (offset || result.truncated));
+  const continueHidden = !tab?.response?.result || tab.response.explain || !connection || tab.connectionId !== connection.id || tab.connectionRevision !== connection.revision;
+  const hint = result ? editHint(tab!, Boolean(connection?.allowWrites)) : '';
+  return {
+    title: <h2 id="result-title">{tab?.title || '조회 결과'}</h2>,
+    exportButton: (
+      <button id="export-download" type="button" className="quiet export-download" title={saveLabel} aria-label={saveLabel} hidden={!response?.export} onClick={saveExport}>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" />
+        </svg>
+      </button>
+    ),
+    meta: <small id="result-meta">{result ? resultMeta(tab!) : ''}</small>,
+    continueButton: (
+      <button id="continue-result" className="quiet" hidden={continueHidden} onClick={() => {
+        if (blocked(get()) || !(currentView() || validExportTab(activeResult()))) return;
+        const current = activeResult();
+        editor.conversation.follow({contextRequestId: current?.response?.inputType === 'natural' ? current.requestId || null : null, viewContext: currentView(), resultTabId: validExportTab(current) ? current!.id : null});
+      }}>이 결과로 이어서 질문</button>
+    ),
+    refreshHidden: !(result && tab!.table),
+    hint: <small id="result-edit-hint" className="result-edit-hint" hidden={!result} title={hint}>{hint}</small>,
+    pager: (
+      <div id="result-pager" className="result-pager" hidden={!pager}>
+        <button id="page-prev" className="quiet" type="button" disabled={!offset || busyKey === 'page-prev'} onClick={() => pageResult(-1)}>{busyKey === 'page-prev' ? '처리 중…' : '‹ 이전 500행'}</button>
+        <small id="page-range" aria-live="polite">{pager ? (result.rowCount ? (offset + 1) + '–' + (offset + result.rowCount) + '행' : '더 이상 행이 없습니다') + (result.truncated ? ' · 다음 행 있음' : ' · 마지막') : ''}</small>
+        <button id="page-next" className="quiet" type="button" disabled={!result?.truncated || busyKey === 'page-next'} onClick={() => pageResult(1)}>{busyKey === 'page-next' ? '처리 중…' : '다음 500행 ›'}</button>
+      </div>
+    ),
+  };
+}
+
+function RequestFeedback() {
+  useStore(state => state.resultTabs);
+  const tab = useStore(state => activeResult(state));
+  const response = tab?.status === 'success' ? tab.response : null;
+  const label = !response ? '' : response.explain ? '실행 계획 (EXPLAIN · 조회는 실행하지 않음)' : response.export ? (response.export.migration ? '마이그레이션 SQL' : 'INSERT 추출')
+    : response.inputType === 'sql' ? 'SQL 실행' : '자연어 → ' + (response.sql ? 'SQL' : '답변');
+  const generated = !response ? '' : response.export ? response.export.tables.map((t: {sql: string}) => t.sql + ';').join('\n\n') : response.formattedSql || response.sql || '';
+  return (
+    <div id="request-feedback" hidden={!response}>
+      <p id="answer-text">{label + (response?.message?.text ? ' · ' + response.message.text : '')}</p>
+      {/* A new result starts folded. */}
+      <details id="generated-details" key={tab?.id} hidden={!generated}>
+        <summary>실행 SQL 확인</summary>
+        <pre id="generated-sql">{generated}</pre>
+        <button id="edit-generated" className="quiet" hidden={Boolean(response?.export)} onClick={() => loadEditor(generated)}>입력창으로 가져오기</button>
+      </details>
+    </div>
+  );
+}
+
+function RequestProgress() {
+  const progress = useStore(state => state.progress);
+  const [now, setNow] = useState(() => performance.now());
+  const [ended, setEnded] = useState<number | null>(null);
+  useEffect(() => {
+    if (progress?.state !== 'pending') { setEnded(current => current ?? performance.now()); return; }
+    setEnded(null);
+    setNow(performance.now());
+    const timer = setInterval(() => setNow(performance.now()), 1000);
+    return () => clearInterval(timer);
+  }, [progress?.state, progress?.start]);
+  const seconds = progress ? Math.floor(((ended ?? now) - progress.start) / 1000) : 0;
+  return (
+    <div id="request-progress" className={'request-progress' + (progress?.leaving ? ' is-leaving' : '')} hidden={!progress} data-state={progress?.state}>
+      <span className="request-progress-dot" aria-hidden="true"></span>
+      <span id="request-progress-label" role="status">{progress?.label}</span>
+      <small id="request-progress-time" aria-live="off">{progress ? Math.max(0, seconds) + '초 경과' : ''}</small>
+    </div>
+  );
+}
+
+function MainContext() {
+  useStore(state => state.resultTabs);
+  const tab = useStore(state => activeResult(state));
+  const fresh = useStore(state => state.mainFresh);
+  const isBlocked = useStore(blocked);
+  useStore(state => state.detail);
+  const view = currentView(), localExport = validExportTab(tab), useView = Boolean((view || localExport) && !fresh);
+  return (
+    <div className="main-context">
+      <small id="main-context-label" title={localExport && useView ? '현재 INSERT 결과의 텍스트 표시만 로컬에서 처리할 수 있습니다.' : useView ? '현재 결과의 조회 SQL만 참조합니다. 결과 행과 이전 대화는 자동으로 보내지 않습니다.' : '선택한 DB의 스키마와 승인 지식은 계속 활용합니다.'}>
+        {useView ? '현재 결과 기준 · ' + tab!.title : '새 질문 · 이전 대화와 결과 조건 없음'}
+      </small>
+      <button id="main-new-question" type="button" className="quiet" hidden={!useView} disabled={isBlocked} onClick={startFreshQuestion}>새 질문</button>
+      <button id="main-use-result" type="button" className="quiet" hidden={!(view || localExport) || useView} disabled={isBlocked} onClick={useCurrentResult}>현재 결과 참조</button>
+    </div>
+  );
+}
+
+function ProviderOptions() {
+  const catalog = useStore(state => state.providerCatalog);
+  const off = useStore(noModel);
+  return (
+    <>
+      {off && <option value="">모델 없음 · SQL만</option>}
+      {catalog.map(p => <option key={p.id} value={p.id} disabled={!p.available}>{p.label + (p.available ? '' : ' · 미설치')}</option>)}
+    </>
+  );
+}
+
+// ⌘/Ctrl+Shift+F formats, Tab or → accepts the ghost SELECT, ⌘/Ctrl+Enter runs (with ⌥/Alt the whole tab), Tab indents.
+// The completion popup handles its keys first and marks them handled.
+function editorKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+  const native = event.nativeEvent, element = event.currentTarget;
+  if (native.isComposing) return;
+  if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'f') { event.preventDefault(); formatRequest(); return; }
+  const ghost = element.dataset.ghost;
+  if (!event.defaultPrevented && ghost && !element.value && ((event.key === 'Tab' && !event.shiftKey) || event.key === 'ArrowRight')) {
+    event.preventDefault();
+    element.value = ghost;
+    element.setSelectionRange(ghost.length, ghost.length);
+    element.dispatchEvent(new Event('input', {bubbles: true}));
+    return;
+  }
+  if (!editor.completion.composing && native.keyCode !== 229 && !event.defaultPrevented && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+    event.preventDefault();
+    if (event.altKey) runScript(); else submitRequest();
+    return;
+  }
+  if (!event.defaultPrevented && event.key === 'Tab' && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    event.preventDefault();
+    document.execCommand('insertText', false, '  ');
+  }
+}
 
 export function TabQuery() {
+  useHostedModules();
   const tab = useStore(state => state.tab);
+  const connection = useStore(state => state.detail?.connection);
+  const schema = useStore(state => state.detail?.schema);
+  const dialect = useStore(state => state.detail?.dialect as {blockingReason?: string; runtimeStatus?: string} | undefined);
+  const scoped = useStore(hasScopes);
+  const isBlocked = useStore(blocked);
+  const busy = useStore(state => state.busy);
+  const loading = useStore(state => state.loadingConnection);
+  const busyKey = useStore(state => state.busyKey);
+  const off = useStore(noModel);
+  const provider = useStore(state => state.provider);
+  const runInfo = useStore(state => state.editorRunInfo);
+  const inputChoice = useStore(state => state.inputChoice);
+  const fresh = useStore(state => state.mainFresh);
+  const active = useStore(state => state.active);
+  const current = useStore(state => activeResult(state));
+  useStore(state => state.resultTabs);
+  const header = useResultHeader();
+  const view = currentView(), useView = Boolean((view || validExportTab(current)) && !fresh);
+  // A browsed table's SELECT is offered as ghost text: typing covers it, Tab or → makes it real text.
+  const ghost = current?.table && current.connectionId === active ? current.response?.sql || '' : '';
+  const placeholder = ghost ? ghost + '   (Tab 또는 → 로 입력)' : off ? 'SQL을 입력하세요 · AI 모델이 연결되지 않아 자연어 요청은 처리할 수 없습니다'
+    : useView ? '현재 결과에 대해 질문하거나 SQL을 입력하세요' : '새 질문이나 SQL을 입력하세요';
+  const tables = (schema?.tables || []).filter(t => connection?.allowedSchemas.includes(t.schema));
+  const completionStatus = (dialect?.blockingReason ? '자동완성 중지 · SQL 모드 호환 확인 필요 · '
+    : engineName(connection?.engine || 'mariadb') + ' 문법 · ' + (dialect?.runtimeStatus === 'collected' ? '설정 확인됨' : '설정 미확인') + ' · ')
+    + tables.length + '개 테이블 · Ctrl + Space로 추천' + (!schema?.collectedAt && scoped ? ' · 탐색기에서 테이블을 갱신하세요.' : '');
+  const [cancelling, setCancelling] = useState(false);
+  const label = (key: string, idle: string) => busyKey === key ? '처리 중…' : idle;
   return (
     <div id="tab-query" className="tab-panel" hidden={tab !== 'query'}>
       <div id="query-work-grid" className="work-grid">
@@ -9,17 +359,13 @@ export function TabQuery() {
         <div className="query-column">
           {" "}
           <section className="card result-card">
-            <div id="result-tabs" role="tablist" aria-label="조회 결과 탭"></div>
-            <div id="result-panel" role="tabpanel" tabIndex={0}>
+            <ResultTabs />
+            <div id="result-panel" role="tabpanel" tabIndex={0} aria-busy={current?.status === 'loading'} aria-labelledby={current?.id}>
               <div className="card-heading">
                 <div>
                   <div className="result-title-row">
-                    <h2 id="result-title">조회 결과</h2>
-                    <button id="export-download" type="button" className="quiet export-download" title="INSERT .sql 저장" aria-label="INSERT .sql 저장" hidden>
-                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" />
-                      </svg>
-                    </button>
+                    {header.title}
+                    {header.exportButton}
                     <select id="result-download" className="result-download" aria-label="결과 다운로드" title="현재 결과 탭의 행을 파일로 저장" hidden>
                       <option value="">다운로드…</option>
                       <optgroup label="불러온 행">
@@ -33,17 +379,17 @@ export function TabQuery() {
                       </optgroup>
                     </select>
                   </div>
-                  <small id="result-meta"></small>
+                  {header.meta}
                   <button id="count-rows" className="quiet count-rows" type="button" title="필터를 포함한 전체 결과의 행 수 (COUNT)" hidden>전체 행 수</button>
                 </div>
                 <form id="result-filter" className="result-filter" hidden>
                   <label htmlFor="result-filter-input">WHERE</label>
-                  <input id="result-filter-input" type="text" autoComplete="off" spellCheck={false} maxLength={2000} placeholder="결과 필터 조건 · 예: amount > 1000 AND customer LIKE '%김%' · Enter로 적용" />
-                  <button id="result-filter-apply" className="quiet" type="submit">적용</button>
-                  <button id="result-filter-clear" className="quiet" type="button">지우기</button>
+                  <input id="result-filter-input" type="text" autoComplete="off" spellCheck={false} maxLength={2000} disabled={isBlocked} placeholder="결과 필터 조건 · 예: amount > 1000 AND customer LIKE '%김%' · Enter로 적용" />
+                  <button id="result-filter-apply" className="quiet" type="submit" disabled={isBlocked}>적용</button>
+                  <button id="result-filter-clear" className="quiet" type="button" disabled={isBlocked}>지우기</button>
                 </form>
-                <button id="continue-result" className="quiet" hidden>이 결과로 이어서 질문</button>
-                <button id="refresh-table" type="button" className="quiet" title="현재 탭 테이블 새로고침" aria-label="테이블 새로고침" hidden>
+                {header.continueButton}
+                <button id="refresh-table" type="button" className="quiet" title="현재 탭 테이블 새로고침" aria-label="테이블 새로고침" hidden={header.refreshHidden} onClick={refreshTable}>
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M1 4v6h6" />
                     <path d="M23 20v-6h-6" />
@@ -51,23 +397,11 @@ export function TabQuery() {
                   </svg>
                 </button>
               </div>
-              <small id="result-edit-hint" className="result-edit-hint" hidden></small>
-              <div id="results" className="table-wrap">
-                <div className="empty">테이블을 선택하거나 SQL·자연어로 요청해 보세요.</div>
-              </div>
-              <div id="result-pager" className="result-pager" hidden>
-                <button id="page-prev" className="quiet" type="button">‹ 이전 500행</button>
-                <small id="page-range" aria-live="polite"></small>
-                <button id="page-next" className="quiet" type="button">다음 500행 ›</button>
-              </div>
-              <div id="request-feedback" hidden>
-                <p id="answer-text"></p>
-                <details id="generated-details">
-                  <summary>실행 SQL 확인</summary>
-                  <pre id="generated-sql"></pre>
-                  <button id="edit-generated" className="quiet">입력창으로 가져오기</button>
-                </details>
-              </div>
+              {header.hint}
+              {/* Painted by paintResults(): the result grid owns this element's content. */}
+              <div id="results" className="table-wrap"></div>
+              {header.pager}
+              <RequestFeedback />
             </div>
           </section>
           {" "}
@@ -78,17 +412,9 @@ export function TabQuery() {
           <div id="composer-home">
             <section id="query-composer" className="card request-card" aria-label="쿼리 입력">
               {" "}
-              <div id="request-progress" className="request-progress" hidden>
-                <span className="request-progress-dot" aria-hidden="true"></span>
-                <span id="request-progress-label" role="status"></span>
-                <small id="request-progress-time" aria-live="off"></small>
-              </div>
-              <div className="main-context">
-                <small id="main-context-label"></small>
-                <button id="main-new-question" type="button" className="quiet" hidden>새 질문</button>
-                <button id="main-use-result" type="button" className="quiet" hidden>현재 결과 참조</button>
-              </div>
-              <form id="request-form">
+              <RequestProgress />
+              <MainContext />
+              <form id="request-form" onSubmit={event => { event.preventDefault(); submitRequest(); }}>
                 <label className="sr-only" htmlFor="request-input">SQL 또는 자연어 요청</label>
                 {" "}
                 <div className="composer-surface">
@@ -96,7 +422,10 @@ export function TabQuery() {
                   <div id="worksheet-tabs" className="worksheet-tabs" role="tablist" aria-label="SQL 편집기 탭"></div>
                   <div className="editor-wrap">
                     <pre id="editor-highlight" className="editor-highlight" aria-hidden="true"></pre>
-                    <textarea id="request-input" wrap="off" aria-autocomplete="list" aria-controls="sql-suggestions" aria-describedby="completion-status compose-shortcuts" className="sql-editor" rows={8} spellCheck={false} maxLength={200000} placeholder={"SQL이나 자연어 질문을 자유롭게 쓰세요. 문장은 ; 또는 빈 줄로 나뉩니다.\n⌘ / Ctrl + Enter: 커서가 있는 문장(또는 선택한 부분) 실행 · ⌥ / Alt + ⌘ / Ctrl + Enter: 탭 전체 실행"} required />
+                    {/* The text belongs to the editor tabs (worksheets.js), so React never sets the value. */}
+                    <textarea id="request-input" wrap="off" aria-autocomplete="list" aria-controls="sql-suggestions" aria-describedby="completion-status compose-shortcuts"
+                      className={'sql-editor' + (ghost ? ' ghost-sql' : '')} data-ghost={ghost} rows={8} spellCheck={false} maxLength={200000} placeholder={placeholder} required disabled={isBlocked}
+                      onInput={() => { editor.sheets?.changed(); set({inputChoice: false}); }} onKeyDown={editorKeyDown} />
                     <div id="sql-completion" className="sql-completion" hidden>
                       <div className="completion-heading">
                         {"SQL 자동완성 "}
@@ -112,28 +441,29 @@ export function TabQuery() {
                         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
                           <path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z" />
                         </svg>
-                        <select id="provider" aria-label="AI 제공자"></select>
+                        <select id="provider" aria-label="AI 제공자" value={provider} disabled={isBlocked} title={off ? NO_MODEL_HINT : ''} onChange={event => set({provider: event.target.value})}><ProviderOptions /></select>
                       </label>
-                      <button id="open-sql-file" className="quiet sql-file-button" type="button" title="SQL 파일을 새 편집기 탭으로 열기" aria-label="SQL 파일 열기">
+                      <button id="open-sql-file" className="quiet sql-file-button" type="button" title="SQL 파일을 새 편집기 탭으로 열기" aria-label="SQL 파일 열기" onClick={openSqlFile}>
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                           <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
                           <path d="M14 3v5h5M9 14l2 2-2 2m4 0h3" />
                         </svg>
                       </button>
-                      <button id="explain-request" className="quiet explain-button" type="button" title="입력한 조회 SQL의 실행 계획 보기 (EXPLAIN · 조회는 실행하지 않음)">실행 계획</button>
-                      <button id="format-request" className="quiet explain-button" type="button" title="입력한 SQL 정렬 (⌘ / Ctrl + Shift + F) · 실행하지 않음">정렬</button>
-                      <button id="save-sql" className="quiet sql-file-button" type="button" title="이 탭의 내용을 .sql 파일로 저장" aria-label="이 탭의 내용을 .sql 파일로 저장">
+                      <button id="explain-request" className="quiet explain-button" type="button" title="입력한 조회 SQL의 실행 계획 보기 (EXPLAIN · 조회는 실행하지 않음)" disabled={!connection || isBlocked || !scoped} onClick={explainRequest}>{label('explain-request', '실행 계획')}</button>
+                      <button id="format-request" className="quiet explain-button" type="button" title="입력한 SQL 정렬 (⌘ / Ctrl + Shift + F) · 실행하지 않음" disabled={!connection || isBlocked} onClick={formatRequest}>정렬</button>
+                      <button id="save-sql" className="quiet sql-file-button" type="button" title="이 탭의 내용을 .sql 파일로 저장" aria-label="이 탭의 내용을 .sql 파일로 저장" disabled={isBlocked} onClick={saveSql}>
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                           <path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" />
                         </svg>
                       </button>
                       <input id="import-file-input" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden />
-                      <input id="sql-file-input" type="file" accept=".sql,text/plain,application/sql" hidden />
-                      <span id="write-status" className="badge"></span>
+                      <input id="sql-file-input" type="file" accept=".sql,text/plain,application/sql" hidden onChange={event => sqlFileChosen(event.currentTarget)} />
+                      <span id="write-status" className="badge">{connection ? connection.allowWrites ? '변경 허용 · 적용 전 확인' : '읽기 전용' : ''}</span>
                     </div>
-                    <button id="cancel-query" className="quiet cancel-query" type="button" title="실행 중인 DB 조회 취소" hidden>조회 취소</button>
-                    <button id="run-script" className="quiet run-script" type="button" title="탭 전체를 스크립트로 실행 (⌥ / Alt + ⌘ / Ctrl + Enter)">전체 실행</button>
-                    <button id="run-request" className="primary" type="submit" aria-label="커서가 있는 문장 실행" title="커서가 있는 문장 또는 선택한 부분 실행 (⌘ / Ctrl + Enter)">
+                    <button id="cancel-query" className="quiet cancel-query" type="button" title="실행 중인 DB 조회 취소" hidden={!busy || loading} disabled={cancelling}
+                      onClick={async () => { setCancelling(true); try { await cancelQuery(); } finally { setCancelling(false); } }}>조회 취소</button>
+                    <button id="run-script" className="quiet run-script" type="button" title="탭 전체를 스크립트로 실행 (⌥ / Alt + ⌘ / Ctrl + Enter)" onClick={runScript}>{label('run-script', '전체 실행')}</button>
+                    <button id="run-request" className="primary" type="submit" aria-label={busy ? '요청 처리 중' : '쿼리 실행'} aria-busy={busy} title="커서가 있는 문장 또는 선택한 부분 실행 (⌘ / Ctrl + Enter)" disabled={!connection || isBlocked || !scoped}>
                       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
                         <path d="M12 19V5m-6 6 6-6 6 6" />
                       </svg>
@@ -143,18 +473,21 @@ export function TabQuery() {
                 </div>
                 {" "}
                 <div className="compose-caption">
-                  <small id="completion-status" className="completion-status"></small>
-                  <small id="editor-run-info" className="editor-run-info" aria-live="polite"></small>
+                  <small id="completion-status" className="completion-status">{completionStatus}</small>
+                  <small id="editor-run-info" className="editor-run-info" aria-live="polite">
+                    {runInfo?.text}
+                    {runInfo?.action && <>{' '}<button type="button" className="quiet editor-run-action" onClick={runInfo.action.run}>{runInfo.action.label}</button></>}
+                  </small>
                   <small id="compose-shortcuts">⌘ / Ctrl + Enter 문장 실행 · ⌥ / Alt + ⌘ / Ctrl + Enter 전체 실행 · ⌘ / Ctrl + Shift + F 정렬</small>
                 </div>
-                <small id="compose-model-note" className="compose-model-note" hidden>AI 모델 미연결 · SQL만 실행됩니다</small>
+                <small id="compose-model-note" className="compose-model-note" hidden={!off} title={NO_MODEL_HINT}>AI 모델 미연결 · SQL만 실행됩니다</small>
                 <small className="compose-help">SELECT 최대 500행 · 질문·참조 문서와 중간 대상 확인용 식별 정보(최대 10행)는 선택한 AI로 전송됩니다.</small>
               </form>
               {" "}
-              <div id="input-choice" className="input-choice" hidden>
+              <div id="input-choice" className="input-choice" hidden={!inputChoice}>
                 <p>입력 의도를 확인해 주세요.</p>
-                <button id="choose-sql">SQL로 실행</button>
-                <button id="choose-natural">자연어로 처리</button>
+                <button id="choose-sql" disabled={isBlocked} onClick={() => submitRequest('sql')}>SQL로 실행</button>
+                <button id="choose-natural" disabled={isBlocked} onClick={() => submitRequest('natural')}>자연어로 처리</button>
               </div>
               {" "}
             </section>
@@ -191,15 +524,21 @@ export function TabQuery() {
             <div id="request-history"></div>
           </section>
           <div id="side-composer" hidden>
-            <form id="conversation-form">
+            <form id="conversation-form" onSubmit={event => { event.preventDefault(); submitRequest('natural', true); }}>
               <label className="sr-only" htmlFor="conversation-input">현재 요청에 이어서 답변</label>
-              <textarea id="conversation-input" rows={3} maxLength={10000} placeholder="현재 요청에 이어서 답변하세요" required />
+              <textarea id="conversation-input" rows={3} maxLength={10000} required placeholder={off ? 'AI 모델이 연결되지 않아 대화를 사용할 수 없습니다' : '현재 요청에 이어서 답변하세요'}
+                onKeyDown={event => {
+                  if (!event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                    event.preventDefault();
+                    submitRequest('natural', true);
+                  }
+                }} />
               <div className="compose-footer">
                 <label className="model-picker side-model" title="대화에 사용할 AI (아래 입력창과 같은 설정)">
-                  <select id="side-provider" aria-label="대화 AI 제공자"></select>
+                  <select id="side-provider" aria-label="대화 AI 제공자" value={provider} onChange={event => set({provider: event.target.value})}><ProviderOptions /></select>
                 </label>
                 <small>⌘ / Ctrl + Enter 전송</small>
-                <button id="run-conversation" className="primary" type="submit">보내기</button>
+                <button id="run-conversation" className="primary" type="submit">{label('run-conversation', '보내기')}</button>
               </div>
             </form>
           </div>

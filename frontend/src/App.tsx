@@ -1,5 +1,5 @@
 import {useEffect} from 'react';
-import {get, loadState, notice, set, setExplorerCollapsed, useStore} from './store';
+import {defaultProvider, get, loadState, notice, set, setExplorerCollapsed, useStore} from './store';
 import {AppRail} from './components/AppRail';
 import {Sidebar} from './components/Sidebar';
 import {MainArea} from './components/MainArea';
@@ -25,7 +25,7 @@ export function App() {
       .then(() => {
         const {preferences} = get();
         if (preferences.theme) DbwTheme.set(preferences.theme);
-        set({explorerCollapsed: preferences.explorerCollapsed === true});
+        set({explorerCollapsed: preferences.explorerCollapsed === true, provider: defaultProvider(get())});
       })
       .catch(error => notice('앱을 불러오지 못했습니다: ' + error.message, true))
       .finally(() => { document.documentElement.dataset.loaded = 'true'; });

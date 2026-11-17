@@ -22,7 +22,17 @@ export interface TableSql {
   delete?: string;
 }
 
+export interface Statement {
+  text: string;
+  from: number;
+  to: number;
+  selection?: boolean;
+}
+
 export const SqlCompletion = shared as {
   tableInfo(table: Table, tables: Table[] | undefined): TableInfo;
   tableSql(engine: string, table: Table): TableSql;
+  buildIndex(input: {connection: unknown; schema: unknown; dialectProfile: unknown}): {keywords: string[]};
+  statementAt(engine: string, text: string, start: number, end: number): Statement | null;
+  statementRanges(engine: string, text: string): {from: number; to: number}[];
 };
