@@ -667,3 +667,56 @@ body{padding-left:60px}
 #schema>.connection-branch{margin:1px 0 1px 6px}#schema>.connection-branch>summary{padding:1px 4px;border-radius:var(--radius-sm)}.explorer-group button:first-child{flex:1;text-align:left}.explorer-group button:last-child{font-size:var(--text-md);line-height:1}.explorer-group button:hover{color:var(--text)}
 .k8s-mode label:has(>[name=host]),.k8s-mode details:has([name=sshEnabled]){display:none}
 #schema>.connection-branch[hidden]{display:none}
+
+/* DDS pass (docs/superpowers/plans/2026-11-23-dds-redesign.md): query screen. Later rules win over the layers above. */
+button.quiet:hover,button.quiet:focus-visible{background:var(--surface-hover);border-color:transparent}
+/* Inline alert (DDS Inline Alert · info). */
+#analysis-guidance{padding:var(--space-3) var(--space-3) var(--space-3) var(--space-5);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 22%,transparent);border-radius:var(--radius-md)}
+#analysis-guidance strong{color:var(--text-strong)}
+#analysis-guidance #review-analysis{color:var(--accent-text);font-weight:600;border-radius:var(--radius-md)}
+.request-progress{border-radius:var(--radius-md);background:var(--surface);box-shadow:none}
+/* Composer: tools on the left, run actions grouped on the right. */
+.request-card .composer-surface{border-radius:var(--radius-lg);border-color:var(--border-strong);box-shadow:var(--shadow-sm)}
+.request-card .composer-surface:focus-within{border-color:var(--primary);box-shadow:var(--focus-ring)}
+.request-card .compose-footer{justify-content:flex-end;gap:var(--space-3);padding:var(--space-2) var(--space-3)}
+.request-card .compose-tools{flex:1;gap:var(--space-2)}
+.request-card .compose-tools .quiet,.request-card .explain-button{height:32px;padding:0 var(--space-4);border-radius:var(--radius-md);font-size:var(--text-sm);color:var(--text-muted)}
+.request-card .compose-tools .sql-file-button{width:32px;padding:0}
+.request-card .compose-tools .quiet:hover,.request-card .explain-button:hover{color:var(--text)}
+#run-script{height:32px;padding:0 var(--space-4);border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--surface);font-size:var(--text-sm);font-weight:600;color:var(--text)}
+#run-script:hover{background:var(--surface-hover)}
+.request-card .cancel-query{margin:0;height:32px;padding:0 var(--space-4)}
+/* Shortcuts stay in titles and for screen readers; one caption line is enough on screen. */
+.request-card #compose-shortcuts{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+.request-card .compose-caption{padding:0 var(--space-3);color:var(--text-subtle)}
+.request-card .compose-help{margin:var(--space-1) var(--space-3) 0}
+/* Result header, filter and grid (DDS Datagrid). */
+.result-card{border-radius:var(--radius-lg)}
+.result-filter{min-height:32px;border-color:var(--border-strong);border-radius:var(--radius-md);background:var(--bg)}
+.result-filter:focus-within{outline:0;border-color:var(--primary);box-shadow:var(--focus-ring)}
+.result-filter label{color:var(--accent-text);font-weight:700}
+.grid-toolbar{gap:var(--space-2)}
+.grid-toolbar button{height:32px;border-radius:var(--radius-md)}
+.grid-toolbar .grid-icon{width:32px;height:32px}
+.result-grid thead th,:root[data-theme="light"] .result-grid th{background:var(--bg);color:var(--text-muted);font-weight:600}
+.result-grid td.grid-selected{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}
+/* Inputs: DDS focus is a 2px primary ring, not an outline. */
+input:focus,select:focus,textarea:focus{outline:0;border-color:var(--primary);box-shadow:var(--focus-ring)}
+.request-card .sql-editor:focus,.result-filter input:focus,.result-grid .grid-editor-inline:focus,#side-composer textarea:focus{box-shadow:none}
+
+/* DDS pass: explorer tree (DDS Tree · Navigation): 32px rows, selected row in primary-5. */
+.connection-row,.connection-item{height:32px;border-radius:var(--radius-md)}
+.table-row{min-height:30px}
+#schema>.connection-branch>summary{border-radius:var(--radius-md)}
+#schema>.connection-branch.query-target>summary{background:var(--accent-soft);color:var(--text-strong)}
+.table-select{border-radius:var(--radius-md)}
+.table-select.active{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
+
+/* DDS pass: dialogs (DDS Modal): header, body and action bar separated by hairlines. */
+dialog{border:1px solid var(--border);border-radius:var(--radius-xl);padding:var(--space-7);box-shadow:var(--shadow-lg)}
+.dialog-heading{margin-bottom:var(--space-6)}
+.dialog-actions{margin-top:var(--space-7);padding-top:var(--space-5);border-top:1px solid var(--border)}
+input,select{min-height:36px}
+
+/* DDS pass: cards on every screen (DDS Card, compact radius for a dense tool). */
+.card{border-radius:var(--radius-lg)}

@@ -4,7 +4,7 @@
 
 ## 토큰
 
-`dbworkbench/static/style.css` 맨 위 블록에 모두 있다. 다크가 기본이고 `<html data-theme="light">`이면 라이트 값으로 바뀐다. 새 규칙은 아래 이름만 쓴다. 색 값(`#...`, `rgb(...)`)이나 글자 크기·둥글기 숫자를 직접 쓰지 않는다.
+`dbworkbench/static/style.css` 맨 위 블록에 모두 있다. 라이트 값은 DAVinCI Design System(DDS) 팔레트(기본 색 `#065DFF`, coolgray 회색)이고, 다크 값은 같은 색상 계열로 만들었다. 다크가 기본이고 `<html data-theme="light">`이면 라이트 값으로 바뀐다. 새 규칙은 아래 이름만 쓴다. 색 값(`#...`, `rgb(...)`)이나 글자 크기·둥글기 숫자를 직접 쓰지 않는다.
 
 | 분류 | 토큰 | 쓰임 |
 |---|---|---|
@@ -17,9 +17,13 @@
 | | `--warning-text` `--warning-soft` `--success` `--success-text` `--success-soft` | 주의, 성공 |
 | 분류 색 | `--icon` `--tone-purple` `--tone-gold` | 탐색기 아이콘, 스키마·AI 질문, 테이블 묶음 |
 | 코드 | `--code-keyword` `--code-string` `--code-number` `--code-ident` `--code-comment` | 편집기 구문 강조 |
-| 글자 크기 | `--text-xs` 12 · `--text-sm` 13 · `--text-md` 14 · `--text-lg` 16 · `--text-xl` 20 · `--text-2xl` 26 · `--text-display` 36 | 12px 미만은 쓰지 않는다 |
-| 둥글기 | `--radius-sm` 4 · `--radius-md` 8 · `--radius-lg` 12 | 원형은 `50%` |
-| 그림자 | `--shadow-sm` `--shadow-md` `--shadow-lg` | 떠 있는 줄, 메뉴·팝업, 창 |
+| 글꼴 | Pretendard(설치된 경우) → 시스템 글꼴, 코드는 Menlo | 글꼴 파일은 앱에 넣지 않는다 |
+| 글자 크기 | `--text-xs` 12 · `--text-sm` 13 · `--text-md` 14 · `--text-lg` 16 · `--text-xl` 20 · `--text-2xl` 24 · `--text-display` 36 | 12px 미만은 쓰지 않는다 |
+| 간격 | `--space-1`~`--space-10`: 2 · 4 · 8 · 12 · 16 · 20 · 24 · 32 · 40 · 48 | 새 규칙의 여백·간격 |
+| 둥글기 | `--radius-sm` 4 · `--radius-md` 8 · `--radius-lg` 12 · `--radius-xl` 16 | 버튼·입력 8, 카드 12, 창 16, 원형은 `50%` |
+| 그림자 | `--shadow-sm` `--shadow-md` `--shadow-lg` | DDS 겹그림자. 떠 있는 줄, 메뉴·팝업, 창 |
+| 움직임 | `--ease` 200ms | 마우스 올림·상태 전환 |
+| 포커스 | `--focus-ring` | 입력·입력 묶음의 포커스(기본 색 2px 테두리) |
 | 기타 | `--backdrop` | 창 뒤 가림막 |
 
 반투명 색은 토큰을 섞어 만든다: `color-mix(in srgb,var(--accent) 20%,transparent)`.
