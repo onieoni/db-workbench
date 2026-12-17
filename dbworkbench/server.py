@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 from .store import Store
 from .tunnel import kube_discover
+from .ssh_host_keys import HostKeys
 from .knowledge import Knowledge, redact
 from .database import Database, now
 from . import providers, requests, location, exports, imports, dumps, schema_compare
@@ -35,6 +36,7 @@ class App:
         self.store=Store(root); self.db=Database(self.store); self.uploads={}; self.analysis=Analysis(self); self.knowledge=Knowledge(self.store,self.analysis)
         self.locks={}; self.lock=threading.Lock(); self.updates=Updates(); self.progress=Progress(); self.lookups=Lookups(self); self.knowledge_lookups=KnowledgeLookups(self)
         self.jev=JevClient()
+        self.ssh_host_keys=HostKeys()
         def secrets():
             try:return self.jev.secret_values()
             except JevUnavailable:return []
@@ -578,6 +580,8 @@ class Handler(BaseHTTPRequestHandler):
                 if path=='/api/connections/test' and self.command=='POST':
                     with a.connection_lock(data.get('id','new')): result=a.test_connection(data)
                     self.respond(200,result);return
+                if path=='/api/ssh/host-key' and self.command=='POST':
+                    self.respond(200,a.ssh_host_keys.check(data));return
                 if path=='/api/connections' and self.command=='POST':
                     with a.connection_lock(data.get('id','new')): result=a.store.save_connection(data)
                     self.respond(200,result);return

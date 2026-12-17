@@ -64,6 +64,7 @@ jobs:
           node tests/browser_dialects.cjs
           node tests/browser_panels.cjs
           node tests/browser_connection_tools.cjs
+          node tests/browser_ssh.cjs
           node tests/browser_editor.cjs
           node tests/browser_side_panel_width.cjs
           node tests/browser_grid_usability.cjs

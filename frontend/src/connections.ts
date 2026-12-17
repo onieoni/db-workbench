@@ -6,6 +6,22 @@ const path = (id: string, suffix = '') => '/connections/' + encodeURIComponent(i
 // Route of the query target (the previous page's route()).
 export const route = (suffix = '') => path(get().active!, suffix);
 
+// Check before the operation, so accepting a host never replays a query or a write.
+export async function ensureSshHostKey(ssh: Connection['ssh']) {
+  if (!ssh?.enabled) return;
+  const address = {host: ssh.host || '', port: ssh.port ?? 22};
+  const path = '/ssh/host-key';
+  const key = await api<{known: true} | {known: false; algorithm: string; fingerprint: string; token: string}>(path, address);
+  if (key.known) return;
+  if (get().sshHostKey) throw new Error('다른 SSH 호스트 키를 확인하고 있습니다. 잠시 후 다시 연결하세요.');
+  const trust = await new Promise<boolean>(decide => {
+    set({sshHostKey: {...address, algorithm: key.algorithm, fingerprint: key.fingerprint, decide}});
+  });
+  if (!trust) throw new Error('SSH 호스트 키 등록을 취소했습니다.');
+  const result = await api<{known: boolean}>(path, {...address, token: key.token});
+  if (!result.known) throw new Error('SSH 호스트 키를 등록하지 못했습니다.');
+}
+
 // Each selection gets a number; an answer for an older selection is dropped.
 let selectionVersion = 0;
 
@@ -31,18 +47,22 @@ function setDetail(detail: Detail) {
   }));
 }
 
-export async function selectConnection(id: string) {
+export async function selectConnection(id: string, forSettings = false) {
   const version = ++selectionVersion;
   set({loadingConnection: true});
   try {
     notice('연결 정보를 불러오는 중…');
     const detail = await api<Detail>(path(id));
     if (version !== selectionVersion) return;
+    // An unreachable SSH host must not prevent correcting its settings.
+    const editingSsh = forSettings && detail.connection.ssh?.enabled;
+    if (!editingSsh) await ensureSshHostKey(detail.connection.ssh);
+    if (version !== selectionVersion) return;
     set({active: id});
     setDetail(detail);
     for (const opened of screenHooks.opened) opened(detail);
     notice('');
-    if (hasScopes(get()) && !detail.schema?.collectedAt) {
+    if (!editingSsh && hasScopes(get()) && !detail.schema?.collectedAt) {
       notice('자동완성을 위해 테이블·컬럼 정보를 수집하는 중…');
       try {
         const schema = await api<Schema>(path(id, '/schema'), {});
@@ -106,7 +126,7 @@ export async function connectionAction(c: Connection, action: ConnectionAction) 
   }
   if (action === 'settings') {
     if (c.id !== get().active) {
-      await selectConnection(c.id);
+      await selectConnection(c.id, true);
       if (get().active !== c.id) return;
     }
     return openConnectionForm('edit');
@@ -129,6 +149,8 @@ export async function loadExplorer(id: string) {
     const detail = await api<Detail>(path(id));
     if (!current()) return;
     if (!detail.schema?.collectedAt && detail.connection.allowedSchemas.length) {
+      await ensureSshHostKey(detail.connection.ssh);
+      if (!current()) return;
       detail.schema = await api<Schema>(path(id, '/schema'), {});
       if (!current()) return;
     }
@@ -161,6 +183,7 @@ function ddlChangeText(changes: Schema['ddlChanges']) {
 // ↻: collects the query target's schema and DDL from the DB again.
 export function refreshSchema() {
   return runBusy('refresh-schema', '실제 DB 스키마와 DDL을 수집하는 중…', async () => {
+    await ensureSshHostKey(get().detail?.connection.ssh);
     const schema = await api<Schema>(route('/schema'), {});
     setDetail({...get().detail!, schema});
     await refreshDetail();
@@ -195,6 +218,7 @@ export function discoverScopes() {
   return runBusy('discover-scopes', '조회 가능한 목록을 확인하는 중…', async () => {
     set(state => ({scope: state.scope && {...state.scope, error: ''}}));
     try {
+      await ensureSshHostKey(get().detail?.connection.ssh);
       const catalog = await api<Detail['catalog']>(route('/discover-scopes'), {});
       set(state => ({detail: state.detail && {...state.detail, catalog}}));
       notice('목록을 불러왔습니다. 조회할 범위를 선택하고 적용하세요.');

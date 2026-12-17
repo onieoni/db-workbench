@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState, type FormEvent} from 'react';
 import {api} from '../../api';
-import {revokeKnowledgeLookup, route, selectConnection} from '../../connections';
+import {ensureSshHostKey, refreshDetail, revokeKnowledgeLookup, route, selectConnection} from '../../connections';
 import {blocked, get, loadState, notice, runBusy, set, useStore, type Connection, type ConnectionForm} from '../../store';
 import {useDialog} from '../../useDialog';
 import {Button, Check, DialogHeading, Field} from '../ui';
@@ -47,7 +47,7 @@ function requestValue(d: Draft) {
   const database = d.database.trim();
   let allowedSchemas = lines(d.allowedSchemas);
   if (!allowedSchemas.length) allowedSchemas = d.engine === 'postgres' ? ['public'] : database ? [database] : [];
-  const value: Record<string, unknown> = {
+  const value: Record<string, unknown> & {ssh: Connection['ssh']} = {
     id: d.id, name: d.name, environment: d.environment, company: d.company, project: d.project, engine: d.engine,
     port: Number(d.port), host: d.k8sEnabled ? d.k8sService.trim() : d.host, database, user: d.user, password: d.password,
     savePassword: d.savePassword, allowWrites: d.allowWrites, tls: d.tls, caFile: d.caFile,
@@ -154,7 +154,12 @@ function ConnectionFormBody({form}: {form: ConnectionForm}) {
         await loadState();
         close();
         await selectConnection(c.id);
-        notice('연결을 저장했습니다.');
+        const issue = get().notice;
+        if (issue?.error) {
+          // The save succeeded even when SSH trust was declined before selecting the new revision.
+          if (get().active === c.id && get().detail?.connection.revision !== c.revision) await refreshDetail();
+          notice('연결 설정은 저장했습니다. ' + issue.text, true);
+        } else notice('연결을 저장했습니다.');
       } catch (e) {
         setError((e as Error).message);
         throw e;
@@ -167,6 +172,7 @@ function ConnectionFormBody({form}: {form: ConnectionForm}) {
     runBusy('test-connection', '입력한 설정으로 DB 연결을 확인하는 중…', async () => {
       setTest({text: '연결 확인 중…', error: false});
       try {
+        await ensureSshHostKey(value.ssh);
         const result = await api<{version: string}>('/connections/test', value);
         setTest({text: '연결 성공 · ' + result.version + ' · 설정은 저장하지 않았습니다.', error: false});
         notice('연결 테스트가 완료되었습니다.');
@@ -284,19 +290,19 @@ function ConnectionFormBody({form}: {form: ConnectionForm}) {
         </label>
         <div className="form-grid">
           <Field label="SSH 호스트">
-            <input {...text('sshHost')} />
+            <input {...text('sshHost')} required={draft.sshEnabled} />
           </Field>
           <Field label="SSH 포트">
             <input {...text('sshPort')} type="number" min="1" max="65535" />
           </Field>
           <Field label="SSH 사용자">
-            <input {...text('sshUser')} />
+            <input {...text('sshUser')} required={draft.sshEnabled} />
           </Field>
           <Field label="키 파일 경로 (선택)">
             <input {...text('sshKeyFile')} placeholder="비워두면 ssh-agent 사용" />
           </Field>
         </div>
-        <small>시스템 known_hosts와 ssh-agent를 사용합니다.</small>
+        <small>처음 연결할 때 서버의 호스트 키 지문을 확인한 후 ~/.ssh/known_hosts에 등록할 수 있습니다.</small>
       </details>
       <label>
         조회할 데이터베이스/스키마 · 직접 입력 (줄바꿈 구분)
@@ -327,6 +333,32 @@ function ConnectionFormBody({form}: {form: ConnectionForm}) {
         <Button variant="primary" type="submit">{label('connection-save', '연결 저장')}</Button>
       </div>
     </form>
+  );
+}
+
+export function SshHostKeyDialog() {
+  const key = useStore(state => state.sshHostKey);
+  const ref = useDialog(key !== null);
+  const decide = (trust: boolean) => {
+    set({sshHostKey: null});
+    key?.decide(trust);
+  };
+  return (
+    <dialog id="ssh-host-key-dialog" ref={ref} aria-labelledby="ssh-host-key-title"
+      onCancel={event => { event.preventDefault(); decide(false); }}>
+      <DialogHeading title="SSH 호스트 키 확인" titleId="ssh-host-key-title" onClose={() => decide(false)} />
+      <p>처음 연결하는 서버입니다. 서버 관리자가 알려준 지문과 일치할 때만 등록하세요.</p>
+      <dl>
+        <dt>SSH 서버</dt><dd>{key?.host}:{key?.port}</dd>
+        <dt>키 종류</dt><dd>{key?.algorithm}</dd>
+        <dt>지문</dt><dd><code>{key?.fingerprint}</code></dd>
+      </dl>
+      <small>등록하면 이 Mac에서 <code>~/.ssh/known_hosts</code>를 사용하는 다른 앱도 이 키를 신뢰합니다.</small>
+      <div className="dialog-actions">
+        <Button onClick={() => decide(false)}>취소</Button>
+        <Button variant="primary" onClick={() => decide(true)}>등록하고 연결</Button>
+      </div>
+    </dialog>
   );
 }
 

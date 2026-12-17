@@ -163,6 +163,7 @@ export interface AppState {
   filterToggles: Record<string, boolean>;
   menu: {x: number; y: number; items: MenuItem[]} | null;
   connectionForm: ConnectionForm | null;
+  sshHostKey: {host: string; port: number; algorithm: string; fingerprint: string; decide: (trust: boolean) => void} | null;
   // DB / 스키마 선택 window: the checked names, kept while the list is loaded again.
   scope: {selected: string[]; error: string} | null;
   ddl: {title: string; meta: string; body: string} | null;
@@ -256,6 +257,7 @@ export const useStore = create<AppState>(() => ({
   filterToggles: {},
   menu: null,
   connectionForm: null,
+  sshHostKey: null,
   scope: null,
   ddl: null,
   tableProperties: null,

@@ -4,7 +4,7 @@ import {defaultProvider, get, loadState, notice, set, setExplorerCollapsed, useS
 import {AppRail} from './components/AppRail';
 import {Sidebar} from './components/Sidebar';
 import {MainArea} from './components/MainArea';
-import {ConnectionDialog} from './components/dialogs/ConnectionDialog';
+import {ConnectionDialog, SshHostKeyDialog} from './components/dialogs/ConnectionDialog';
 import {ScopeDialog} from './components/dialogs/ScopeDialog';
 import {PreviewDialog} from './components/dialogs/PreviewDialog';
 import {SettingsDialog} from './components/dialogs/SettingsDialog';
@@ -48,6 +48,7 @@ export function App() {
         <MainArea />
       </div>
       <ConnectionDialog />
+      <SshHostKeyDialog />
       <ScopeDialog />
       <PreviewDialog />
       <SettingsDialog />

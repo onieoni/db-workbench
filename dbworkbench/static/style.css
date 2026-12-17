@@ -716,6 +716,11 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--primary);bo
 dialog{border:1px solid var(--border);border-radius:var(--radius-xl);padding:var(--space-7);box-shadow:var(--shadow-lg)}
 .dialog-heading{margin-bottom:var(--space-6)}
 .dialog-actions{margin-top:var(--space-7);padding-top:var(--space-5);border-top:1px solid var(--border)}
+#ssh-host-key-dialog{max-width:560px;line-height:1.6}
+#ssh-host-key-dialog dl{display:grid;grid-template-columns:auto 1fr;gap:var(--space-3) var(--space-5);background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-md);padding:var(--space-5);font-size:var(--text-sm)}
+#ssh-host-key-dialog dt{color:var(--text-muted)}
+#ssh-host-key-dialog dd{margin:0;overflow-wrap:anywhere;user-select:text}
+#ssh-host-key-dialog code{font-size:var(--text-xs)}
 input,select{min-height:36px}
 
 /* DDS pass: cards on every screen (DDS Card, compact radius for a dense tool). */

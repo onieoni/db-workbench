@@ -6,6 +6,7 @@ class TunnelTests(unittest.TestCase):
   a=ssh_command(c,43100)
   self.assertIn('127.0.0.1:43100:db.internal:3306',a)
   self.assertIn('StrictHostKeyChecking=yes',a)
+  self.assertIn('UpdateHostKeys=no',a)
   self.assertIn('/tmp/my key',a)
   self.assertIn('BatchMode=yes',a)
  def test_option_and_forward_injection(self):

@@ -1,5 +1,7 @@
 """Local browser fixture: real HTTP app/SQLite, synthetic metadata and AI responses."""
+import base64
 import contextlib
+import hashlib
 import re
 import sqlite3
 import sys
@@ -9,6 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from dbworkbench import providers, dumps
 from dbworkbench.server import make_server
+from test_ssh_host_keys import public_key
 from test_transactions import Connection, Cursor
 
 LIVE={}
@@ -44,6 +47,11 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         conn.execute("INSERT INTO genai VALUES (52,'synthetic data')")
     server=make_server(Path(root)/'state',0)
     app=server.app
+    # Keep the real confirmation API and file lookup, with no network or personal SSH files.
+    app.ssh_host_keys.path=Path(root)/'.ssh'/'known_hosts'
+    key=public_key(b'a')
+    digest=hashlib.sha256(base64.b64decode(key.split()[1])).digest()
+    fingerprint='SHA256:'+base64.b64encode(digest).decode().rstrip('=')
     app.memory_jobs.enabled=False
     app.memory_jobs.evaluator=lambda *args:dict(choice='new',confidence=.9,grounded=.4,relevant=.9,targetId=None,targetVersion=None,model='fixture-jev',policyVersion='fixture')
     app.memory_jobs.reviewer=lambda *args:dict(choice='uncertain',confidence=.5,grounded=.5,relevant=.9,targetId=None,targetVersion=None,model='fixture-review',policyVersion='fixture',clarification='고객 조회 위치는 항상 orders인가요?')
@@ -123,6 +131,7 @@ with tempfile.TemporaryDirectory(prefix='dbw-browser-') as root:
         app.store.write(cid,'catalog',result)
         return result
     with patch.object(app.updates,'check',return_value={'currentVersion':'0.1.0','status':'current','latestVersion':'0.1.0'}), patch('dbworkbench.providers.describe_tables',describe), patch('dbworkbench.database.session',session), patch('dbworkbench.providers.available',return_value={'codex':'--no-model' not in sys.argv,'claude':'--no-model' not in sys.argv}), patch('dbworkbench.providers.propose',propose), patch.object(app.db,'_safe_write',return_value=None), patch.object(app.db,'schema',side_effect=collect_schema), patch.object(app.db,'discover_scopes',side_effect=discover_scopes), patch.object(dumps,'SEARCH_DIRS',[]):
-        print(server.server_port,flush=True)
-        try:server.serve_forever()
-        finally:server.server_close()
+        with patch('dbworkbench.ssh_host_keys._fetch', return_value=(key,'ssh-ed25519',fingerprint)):
+            print(server.server_port,flush=True)
+            try:server.serve_forever()
+            finally:server.server_close()

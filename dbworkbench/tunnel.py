@@ -20,7 +20,7 @@ def ssh_command(config, local_port):
     host=endpoint(s['host']); user=endpoint(s['user']); dest=endpoint(config['host'])
     for port in (s.get('port',22),config['port'],local_port):
         if not 1<=int(port)<=65535: raise ValueError('포트 범위를 확인하세요.')
-    args=['ssh','-F','/dev/null','-N','-T','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes',
+    args=['ssh','-F','/dev/null','-N','-T','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','UpdateHostKeys=no',
           '-o','ExitOnForwardFailure=yes','-o','ConnectTimeout=10','-o','ServerAliveInterval=15',
           '-o','ServerAliveCountMax=2','-p',str(s.get('port',22)),'-L',f'127.0.0.1:{local_port}:{dest}:{config["port"]}']
     if s.get('keyFile'): args += ['-i',str(Path(s['keyFile']).expanduser())]
@@ -81,6 +81,8 @@ def forward(args,ready,failed,env=None):
             while not ready(out):
                 if proc.poll() is not None:
                     err.seek(0); detail=err.read(1500).decode(errors='replace')
+                    if 'REMOTE HOST IDENTIFICATION HAS CHANGED' in detail or 'REVOKED HOST KEY' in detail:
+                        raise ValueError('등록된 SSH 호스트 키가 변경되었거나 폐기되어 연결을 차단했습니다. 서버 관리자에게 지문을 확인하세요.')
                     raise ValueError(failed+' '+detail)
                 if time.monotonic()>deadline: raise ValueError(failed+' 연결 시간이 초과됐습니다.')
                 time.sleep(.1)
