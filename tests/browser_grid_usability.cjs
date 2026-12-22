@@ -53,6 +53,12 @@ const [download]=await Promise.all([page.waitForEvent('download'),page.click('#e
 // Paging: next/previous 500 rows re-run the same SQL with an offset.
 await submit('SELECT a.id AS a_id, b.id AS b_id FROM main.orders a, main.orders b ORDER BY a.id, b.id');
 assert.equal(await page.locator('#result-pager').isVisible(),true);assert.match(await page.locator('#page-range').innerText(),/1–500행 · 다음 행 있음/);assert.equal(await page.locator('#page-prev').isDisabled(),true);
+assert.equal(await page.locator('#result-meta').innerText(),'1–500행','the pager, not the status, points to the next rows');
+// Every row number (1–500) is drawn whole: the rendered text fits its cell, so none is cut to "4…".
+assert.deepEqual(await page.locator('tbody .grid-row-header .grid-cell-value').evaluateAll(spans=>spans.map((span,i)=>{const range=document.createRange();range.selectNodeContents(span);
+  return span.textContent===String(i+1)&&range.getBoundingClientRect().width<=span.clientWidth&&span.scrollWidth<=span.clientWidth?null:span.textContent;}).filter(Boolean)),[]);
+assert.equal(await page.locator('tbody .grid-row-header').count(),500);assert.equal(await page.locator('tbody .grid-row-header').first().evaluate(e=>getComputedStyle(e).fontVariantNumeric),'tabular-nums');
+assert.equal(await page.getByRole('button',{name:'전체 행 수 세기',exact:true}).isVisible(),true,'row count offered for a truncated result');
 const firstCell=await page.locator('#results tbody tr').first().locator('td').first().innerText();
 await page.click('#page-next');await page.waitForFunction(()=>/501–1000행/.test(document.querySelector('#page-range').textContent));
 assert.notEqual(await page.locator('#results tbody tr').first().locator('td').nth(1).innerText(),firstCell+'x');assert.match(await page.locator('#result-meta').innerText(),/501–1000행/);

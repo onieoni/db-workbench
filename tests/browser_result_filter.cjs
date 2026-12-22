@@ -7,7 +7,16 @@ const submit=async text=>{await page.fill('#request-input',text);await page.clic
 const ids=()=>page.locator('#results tbody tr').evaluateAll(rows=>rows.map(r=>r.querySelector('td').textContent));
 const filterWith=async text=>{await page.fill('#result-filter-input',text);await page.press('#result-filter-input','Enter');await idle();};
 await submit('SELECT * FROM main.orders ORDER BY id');assert.equal(await page.locator('#result-filter').isVisible(),true);
-await filterWith('amount > 147000 OR id = 2');assert.deepEqual(await ids(),['2','148','149','150']);
+// Toolbar: filter first, then the status, then labelled icon actions; the result tab names the result, so no visible title.
+const box=sel=>page.locator(sel).boundingBox();
+const toolbar=async()=>{const [filter,meta,actions]=await Promise.all(['#result-filter','#result-meta','.result-actions'].map(box));
+  assert(filter.x<meta.x&&meta.x+meta.width<=actions.x+1,'filter, status, actions in order');
+  assert.equal(await page.locator('.result-toolbar').evaluate(e=>e.scrollWidth<=e.clientWidth&&[...e.children].every(c=>c.getBoundingClientRect().right<=e.getBoundingClientRect().right+1)),true,'toolbar does not overflow');};
+await toolbar();assert.equal(await page.locator('#result-title').evaluate(e=>e.parentElement.getBoundingClientRect().width<=1),true,'title is for screen readers only');assert.equal(await page.getByRole('heading',{name:/^SQL 조회 \d+$/}).count(),1);
+for(const name of ['필터 적용','필터 지우기','이 결과로 이어서 질문'])assert.equal(await page.getByRole('button',{name,exact:true}).isVisible(),true,name);
+assert.equal(await page.getByRole('combobox',{name:'결과 다운로드'}).isVisible(),true);assert.equal(await page.getByRole('group',{name:'결과 작업'}).getByRole('button').count(),1,'count and refresh hidden for a short non-table result');
+await page.setViewportSize({width:900,height:1000});await toolbar();await page.setViewportSize({width:1440,height:1000});
+await page.fill('#result-filter-input','amount > 147000 OR id = 2');await page.getByRole('button',{name:'필터 적용',exact:true}).click();await idle();assert.deepEqual(await ids(),['2','148','149','150']);
 assert.match(await page.locator('#result-meta').innerText(),/필터 적용/);assert.equal(await page.locator('#result-filter').evaluate(e=>e.classList.contains('active')),true);
 // Sort keeps the filter; editing stays available on the filtered single-table read.
 // Each click re-runs the query; a click while one runs is ignored, so wait for the first sort before the second.

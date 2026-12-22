@@ -9,7 +9,7 @@ import {importFileChosen} from '../../tools';
 import {SqlCompletion} from '../../sqlCompletion';
 import {refreshDetail} from '../../connections';
 import {activeResult, blocked, engineName, formatDate, get, hasScopes, NO_MODEL_HINT, noModel, notice, runBusy, savePreference, set, touchResults, useStore, type AppState, type ResultTab} from '../../store';
-import {Button, Badge, EmptyState} from '../ui';
+import {Button, Badge, EmptyState, IconButton} from '../ui';
 
 // Data 조회: result tabs above, the SQL editor below, conversation and request history on the right. The editor, the
 // result grid and the conversation panel are plain-script modules (dbworkbench/static), hosted on these elements;
@@ -377,9 +377,10 @@ function ResultTabs() {
   );
 }
 
+// The pager under the grid says where the next rows are, so the status only gives the range.
 function resultMeta(tab: ResultTab) {
   const result = tab.response.result, offset = result.offset || 0, count = result.rowCount ?? result.rows?.length ?? 0;
-  let meta = offset || result.truncated ? (count ? (offset + 1) + '–' + (offset + count) : '0') + '행' + (result.truncated ? ' · 아래 다음 500행으로 이어서 조회' : '') : count + '행';
+  let meta = offset || result.truncated ? (count ? (offset + 1) + '–' + (offset + count) : '0') + '행' : count + '행';
   if (tab.totalRows != null) meta += ' · 전체 ' + BigInt(tab.totalRows).toLocaleString() + '행';
   if (tab.filter) meta += ' · 필터 적용';
   if (tab.table) meta += tab.sort ? ' · 정렬 적용' : tab.table.primaryKey?.length ? ' · 기본키 순' : ' · 순서 미지정';
@@ -396,6 +397,11 @@ function editHint(tab: ResultTab, allowWrites: boolean) {
   return allowWrites ? '셀 수정은 기본키가 있는 단일 테이블 SELECT * 결과에서 지원합니다.' : '읽기 전용 · 연결 설정에서 데이터 변경을 허용할 수 있습니다.';
 }
 
+// A 16px line icon for the result toolbar buttons.
+const Icon = ({d}: {d: string}) => (
+  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
+);
+
 // Parts of the result heading that follow the active tab.
 function useResultHeader() {
   useStore(state => state.resultTabs);
@@ -409,26 +415,36 @@ function useResultHeader() {
   const continueHidden = !tab?.response?.result || tab.response.explain || !connection || tab.connectionId !== connection.id || tab.connectionRevision !== connection.revision;
   const hint = result ? editHint(tab!, Boolean(connection?.allowWrites)) : '';
   const whole = Boolean(result && sortable(tab) && !response.explain);
+  const counting = busyKey === 'count-rows', meta = result ? resultMeta(tab!) : '';
   return {
+    // The native select stays the control (keyboard, option groups); the icon and chevron are drawn over it.
     download: (
-      <select id="result-download" className="result-download" aria-label="결과 다운로드" title="현재 결과 탭의 행을 파일로 저장" hidden={!result?.columns?.length} value=""
-        onChange={event => { const format = event.target.value; if (format.startsWith('all-')) downloadAll(format.slice(4)); else if (format) downloadResult(format); }}>
-        <option value="">다운로드…</option>
-        <optgroup label="불러온 행">
-          <option value="csv">CSV</option>
-          <option value="xlsx">Excel (XLSX)</option>
-          <option value="json">JSON</option>
-        </optgroup>
-        <optgroup id="download-all" label="전체 결과 (모든 행)" hidden={!whole}>
-          <option value="all-csv" disabled={!whole}>전체 CSV</option>
-          <option value="all-json" disabled={!whole}>전체 JSON</option>
-        </optgroup>
-      </select>
+      <span className="result-download" hidden={!result?.columns?.length}>
+        <Icon d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" />
+        <svg className="result-download-chevron" viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+        <select id="result-download" aria-label="결과 다운로드" title="현재 결과 탭의 행을 파일로 저장" value=""
+          onChange={event => { const format = event.target.value; if (format.startsWith('all-')) downloadAll(format.slice(4)); else if (format) downloadResult(format); }}>
+          <option value="">다운로드…</option>
+          <optgroup label="불러온 행">
+            <option value="csv">CSV</option>
+            <option value="xlsx">Excel (XLSX)</option>
+            <option value="json">JSON</option>
+          </optgroup>
+          <optgroup id="download-all" label="전체 결과 (모든 행)" hidden={!whole}>
+            <option value="all-csv" disabled={!whole}>전체 CSV</option>
+            <option value="all-json" disabled={!whole}>전체 JSON</option>
+          </optgroup>
+        </select>
+      </span>
     ),
     count: (
-      <Button variant="quiet" className="count-rows" id="count-rows" title="필터를 포함한 전체 결과의 행 수 (COUNT)" onClick={countRows}
-        hidden={!whole || tab!.totalRows != null || !(result.truncated || result.offset)} disabled={busyKey === 'count-rows'}>{busyKey === 'count-rows' ? '처리 중…' : '전체 행 수'}</Button>
+      <IconButton id="count-rows" label={counting ? '전체 행 수 세는 중' : '전체 행 수 세기'} title="필터를 포함한 전체 결과의 행 수 (COUNT)" onClick={countRows}
+        hidden={!whole || tab!.totalRows != null || !(result.truncated || result.offset)} disabled={counting} aria-busy={counting}>
+        <Icon d="M18 5H6l6 7-6 7h12" />
+      </IconButton>
     ),
+    // The active result tab already shows the name; only an export result shows it here, beside its .sql save button.
+    exportResult: Boolean(response?.export),
     title: <h2 id="result-title">{tab?.title || '조회 결과'}</h2>,
     exportButton: (
       <Button variant="quiet" className="export-download" id="export-download" title={saveLabel} aria-label={saveLabel} hidden={!response?.export} onClick={saveExport}>
@@ -437,13 +453,15 @@ function useResultHeader() {
         </svg>
       </Button>
     ),
-    meta: <small id="result-meta">{result ? resultMeta(tab!) : ''}</small>,
+    meta: <small id="result-meta" title={meta || undefined}>{meta}</small>,
     continueButton: (
-      <Button variant="quiet" id="continue-result" hidden={continueHidden} onClick={() => {
+      <IconButton id="continue-result" label="이 결과로 이어서 질문" hidden={continueHidden} onClick={() => {
         if (blocked(get()) || !(currentView() || validExportTab(activeResult()))) return;
         const current = activeResult();
         editor.conversation.follow({contextRequestId: current?.response?.inputType === 'natural' ? current.requestId || null : null, viewContext: currentView(), resultTabId: validExportTab(current) ? current!.id : null});
-      }}>이 결과로 이어서 질문</Button>
+      }}>
+        <Icon d="M4 5h16v11H9l-5 4zM12 8v5m-2.5-2.5h5" />
+      </IconButton>
     ),
     refreshHidden: !(result && tab!.table),
     hint: <small id="result-edit-hint" className="result-edit-hint" hidden={!result} title={hint}>{hint}</small>,
@@ -476,14 +494,18 @@ function ResultFilter() {
       {/* A new tab or filter starts from the tab's draft or applied condition. */}
       <input id="result-filter-input" key={(tab?.id || '') + ':' + (tab?.filter || '')} ref={input} type="text" autoComplete="off" spellCheck={false} maxLength={2000} disabled={isBlocked}
         defaultValue={tab?.filterDraft ?? tab?.filter ?? ''} onInput={event => { if (tab) tab.filterDraft = event.currentTarget.value; }}
-        placeholder="결과 필터 조건 · 예: amount > 1000 AND customer LIKE '%김%' · Enter로 적용" />
-      <Button variant="quiet" id="result-filter-apply" type="submit" disabled={isBlocked}>적용</Button>
-      <Button variant="quiet" id="result-filter-clear" disabled={isBlocked} onClick={() => {
+        placeholder="예: amount > 1000" title="결과 필터 조건 (WHERE) · Enter로 적용 · 예: amount > 1000 AND customer LIKE '%김%'" />
+      <IconButton id="result-filter-apply" className="result-filter-apply" type="submit" label="필터 적용" disabled={isBlocked}>
+        <Icon d="m5 12 5 5 9-10" />
+      </IconButton>
+      <IconButton id="result-filter-clear" label="필터 지우기" disabled={isBlocked} onClick={() => {
         if (!tab) return;
         input.current!.value = '';
         tab.filterDraft = null;
         if (tab.filter) requery(tab, {sort: tab.sort as {column: number; desc: boolean} | null, filter: null}, '필터를 지우고 다시 조회하는 중…');
-      }}>지우기</Button>
+      }}>
+        <Icon d="M7 7l10 10M17 7 7 17" />
+      </IconButton>
     </form>
   );
 }
@@ -633,25 +655,21 @@ export function TabQuery() {
           <section className="card result-card">
             <ResultTabs />
             <div id="result-panel" role="tabpanel" tabIndex={0} aria-busy={current?.status === 'loading'} aria-labelledby={current?.id}>
-              <div className="card-heading">
-                <div>
-                  <div className="result-title-row">
-                    {header.title}
-                    {header.exportButton}
-                    {header.download}
-                  </div>
-                  {header.meta}
-                  {header.count}
+              <div className="card-heading result-toolbar">
+                <div className={'result-title-row' + (header.exportResult ? '' : ' sr-only')}>
+                  {header.title}
+                  {header.exportButton}
                 </div>
                 <ResultFilter />
-                {header.continueButton}
-                <Button variant="quiet" id="refresh-table" title="현재 탭 테이블 새로고침" aria-label="테이블 새로고침" hidden={header.refreshHidden} onClick={refreshTable}>
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M1 4v6h6" />
-                    <path d="M23 20v-6h-6" />
-                    <path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4-4.64 4.36A9 9 0 0 1 3.51 15" />
-                  </svg>
-                </Button>
+                {header.meta}
+                <div className="result-actions" role="group" aria-label="결과 작업">
+                  {header.count}
+                  {header.continueButton}
+                  <IconButton id="refresh-table" label="테이블 새로고침" title="현재 탭 테이블 새로고침" hidden={header.refreshHidden} onClick={refreshTable}>
+                    <Icon d="M1 4v6h6M23 20v-6h-6M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4-4.64 4.36A9 9 0 0 1 3.51 15" />
+                  </IconButton>
+                  {header.download}
+                </div>
               </div>
               {header.hint}
               {/* Painted by paintResults(): the result grid owns this element's content. */}
